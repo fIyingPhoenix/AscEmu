@@ -871,8 +871,8 @@ void BotMgr::update(uint32_t diff)
                 if (i < 2)
                 {
                     const auto& ms = loads[i].stageMs;
-                    sLogger.info("TestBots : stages map {}: players={:.1f} (botAI={:.1f}) allMoves={:.1f} creatures={:.1f} (taskWork={:.1f} critical={:.1f} lockWait={:.1f} moves={:.1f} leftover={:.1f}) awareness={:.1f} visibility={:.1f} sessions={:.1f} objects={:.1f} pets={:.1f} pre={:.1f} tail={:.1f}",
-                        loads[i].mapId, ms[3], ms[14], ms[15], ms[1], ms[9], ms[12], ms[13], ms[10], ms[11], ms[6], ms[7], ms[5], ms[2], ms[4], ms[0], ms[8]);
+                    sLogger.info("TestBots : stages map {}: players={:.1f} (botAI={:.1f} taskWork={:.1f} leftover={:.1f}) allMoves={:.1f} creatures={:.1f} (taskWork={:.1f} critical={:.1f} lockWait={:.1f} moves={:.1f} leftover={:.1f}) awareness={:.1f} visibility={:.1f} sessions={:.1f} objects={:.1f} pets={:.1f} pre={:.1f} tail={:.1f}",
+                        loads[i].mapId, ms[3], ms[14], ms[16], ms[17], ms[15], ms[1], ms[9], ms[12], ms[13], ms[10], ms[11], ms[6], ms[7], ms[5], ms[2], ms[4], ms[0], ms[8]);
                 }
             }
         }
@@ -1002,8 +1002,8 @@ void BotMgr::updateBot(Player& bot, BotState& state, uint32_t diff)
         thread_local std::vector<Player*> s_nearPlayers;
         s_near.clear();
         s_nearPlayers.clear();
-        bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Creature>(bot.GetPosition(), 40.0f, s_near);
-        bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Player>(bot.GetPosition(), 40.0f, s_nearPlayers);
+        bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Creature>(bot.GetPosition(), 60.0f, s_near);
+        bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Player>(bot.GetPosition(), 60.0f, s_nearPlayers);
 
         uint32_t checked = 0;
         uint32_t missing = 0;

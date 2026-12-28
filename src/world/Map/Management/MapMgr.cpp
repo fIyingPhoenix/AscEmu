@@ -46,6 +46,7 @@ void MapMgr::initialize()
     sLayerMgr.configure(worldConfig.layering.isEnabled, worldConfig.layering.maxPlayersPerLayer, worldConfig.layering.minPlayersPerLayer,
         worldConfig.layering.changeCooldown, worldConfig.layering.mergeInterval, worldConfig.layering.mapIds);
 
+    sMapPartitioning.setUpdatePlayers(worldConfig.partitioning.updatePlayers);
     sMapPartitioning.configure(worldConfig.partitioning.isEnabled, worldConfig.partitioning.mapIds,
         worldConfig.partitioning.minPopulationForFanout, worldConfig.partitioning.tileGrids, worldConfig.partitioning.workerThreads);
 
@@ -1055,7 +1056,7 @@ std::vector<MapMgr::MapLoad> MapMgr::takeMapLoads()
         load.updates = stats.updates;
         load.avgMs = stats.avgMs;
         load.maxMs = stats.maxMs;
-        static_assert(WorldMap::STAGE_COUNT == 16);
+        static_assert(WorldMap::STAGE_COUNT == 18);
         load.stageMs = stats.stageMs;
         loads.push_back(load);
     };

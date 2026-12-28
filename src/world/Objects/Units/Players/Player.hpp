@@ -113,6 +113,12 @@ public:
     //////////////////////////////////////////////////////////////////////////////////////////
     // Essential functions
     void Update(unsigned long time_passed) override;
+
+    /// Test bots, Map Partitioning: the decisions of a bot are made by the map thread, like
+    /// the packets of a client. It calls this before the players are updated in the tasks,
+    /// the Update() that follows then leaves the decisions out.
+    void updateBotAi(uint32_t diff);
+    bool m_botAiDone = false;
     void onPreAttachToWorld() override;
     void onAttachToWorld() override;
 
