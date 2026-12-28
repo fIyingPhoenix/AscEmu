@@ -49,6 +49,19 @@ void MapMgr::initialize()
     sMapPartitioning.configure(worldConfig.partitioning.isEnabled, worldConfig.partitioning.mapIds,
         worldConfig.partitioning.minPopulationForFanout, worldConfig.partitioning.tileGrids, worldConfig.partitioning.workerThreads);
 
+    // The collision manager keeps one tree per map in a list that every map thread reads
+    // without a lock. All maps are entered now: a map that was added by the thread of the
+    // first dungeon of its kind moved the list under the readers and crashed them.
+    {
+        std::vector<uint32_t> mapIds;
+        for (uint32_t i = 0; i < sMapStore.getNumRows(); ++i)
+        {
+            if (const auto* entry = sMapStore.lookupEntry(i))
+                mapIds.push_back(i);
+        }
+        VMAP::VMapFactory::createOrGetVMapManager()->InitializeThreadUnsafe(mapIds);
+    }
+
     // Generate Instances based on WorldMapInfo Table
     const auto mapInfoStore = sMySQLStore.getWorldMapInfoStore();
     for (auto mapInfo = mapInfoStore->begin(); mapInfo != mapInfoStore->end(); ++mapInfo)
