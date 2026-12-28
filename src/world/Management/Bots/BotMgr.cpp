@@ -871,8 +871,8 @@ void BotMgr::update(uint32_t diff)
                 if (i < 2)
                 {
                     const auto& ms = loads[i].stageMs;
-                    sLogger.info("TestBots : stages map {}: players={:.1f} creatures={:.1f} (taskWork={:.1f} critical={:.1f} lockWait={:.1f} moves={:.1f} leftover={:.1f}) awareness={:.1f} visibility={:.1f} sessions={:.1f} objects={:.1f} pets={:.1f} pre={:.1f} tail={:.1f}",
-                        loads[i].mapId, ms[3], ms[1], ms[9], ms[12], ms[13], ms[10], ms[11], ms[6], ms[7], ms[5], ms[2], ms[4], ms[0], ms[8]);
+                    sLogger.info("TestBots : stages map {}: players={:.1f} (botAI={:.1f}) allMoves={:.1f} creatures={:.1f} (taskWork={:.1f} critical={:.1f} lockWait={:.1f} moves={:.1f} leftover={:.1f}) awareness={:.1f} visibility={:.1f} sessions={:.1f} objects={:.1f} pets={:.1f} pre={:.1f} tail={:.1f}",
+                        loads[i].mapId, ms[3], ms[14], ms[15], ms[1], ms[9], ms[12], ms[13], ms[10], ms[11], ms[6], ms[7], ms[5], ms[2], ms[4], ms[0], ms[8]);
                 }
             }
         }
@@ -984,6 +984,14 @@ void BotMgr::updateBot(Player& bot, BotState& state, uint32_t diff)
     state.mapId = bot.GetMapId();
     state.instanceId = bot.GetInstanceID();
     state.lastUpdate = static_cast<uint32_t>(UNIXTIME);
+
+    // the time of the decisions of the bots, for the load numbers of the map
+    struct AiTimer
+    {
+        WorldMap* map;
+        std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+        ~AiTimer() { map->addStageMicros(WorldMap::STAGE_BOT_AI, static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count())); }
+    } const aiTimer{ bot.getWorldMap() };
 
     // Self check of the visibility, now and then: everything that stands next to the bot and
     // that it may see has to be known to its client. The numbers go to the log.

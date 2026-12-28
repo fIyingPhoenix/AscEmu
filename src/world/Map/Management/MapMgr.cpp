@@ -1055,7 +1055,7 @@ std::vector<MapMgr::MapLoad> MapMgr::takeMapLoads()
         load.updates = stats.updates;
         load.avgMs = stats.avgMs;
         load.maxMs = stats.maxMs;
-        static_assert(WorldMap::STAGE_COUNT == 14);
+        static_assert(WorldMap::STAGE_COUNT == 16);
         load.stageMs = stats.stageMs;
         loads.push_back(load);
     };
