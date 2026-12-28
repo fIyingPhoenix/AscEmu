@@ -8,6 +8,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Logging/Logger.hpp"
 #include "Management/Loot/Loot.hpp"
 #include "Management/ObjectMgr.hpp"
+#include "Map/Management/MapMgr.hpp"
 #include "Map/Maps/WorldMap.hpp"
 #include "Map/Visibility/SpatialIndex.hpp"
 #include "Movement/MovementManager.h"
@@ -188,7 +189,7 @@ uint32_t BotMgr::addBots(uint32_t count)
         record.loginRequested = false;
         startSession(record);
 
-        delay += 50;
+        delay += 20;
         ++started;
     };
 
@@ -446,8 +447,27 @@ void BotMgr::update(uint32_t diff)
         sLogger.info("TestBots : {} bots, {} in world, kills {}, casts {}, looted items {}, looted copper {}, deaths {}, walks {}",
             totals.bots, totals.inWorld, totals.kills, totals.casts, totals.lootedItems, totals.lootedCopper, totals.deaths, totals.walks);
 
-        for (const std::string& line : describeDistribution())
-            sLogger.info("TestBots : {}", line);
+        // how long the maps with players need for one pass of their loop
+        std::vector<MapMgr::MapLoad> loads = sMapMgr.takeMapLoads();
+        std::erase_if(loads, [](MapMgr::MapLoad const& load) { return load.players == 0 || load.updates == 0; });
+        std::sort(loads.begin(), loads.end(), [](MapMgr::MapLoad const& left, MapMgr::MapLoad const& right) { return left.avgMs > right.avgMs; });
+
+        if (!loads.empty())
+        {
+            float sum = 0.0f;
+            float highest = 0.0f;
+            for (const MapMgr::MapLoad& load : loads)
+            {
+                sum += load.avgMs;
+                highest = std::max(highest, load.maxMs);
+            }
+
+            sLogger.info("TestBots : load maps={} avgMs={:.2f} worstAvgMs={:.2f} maxMs={:.1f}", loads.size(), sum / static_cast<float>(loads.size()), loads.front().avgMs, highest);
+
+            for (size_t i = 0; i < loads.size() && i < 4; ++i)
+                sLogger.info("TestBots : map {} instance {}: {} players, update avg {:.2f} ms, max {:.1f} ms, {} updates",
+                    loads[i].mapId, loads[i].instanceId, loads[i].players, loads[i].avgMs, loads[i].maxMs, loads[i].updates);
+        }
     }
 }
 
