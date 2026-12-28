@@ -556,6 +556,10 @@ bool ChatCommandHandler::HandleBotStatusCommand(const char* /*args*/, WorldSessi
     greenSystemMessage(m_session, "Test bots: {} started, {} in world", totals.bots, totals.inWorld);
     systemMessage(m_session, "kills {}, casts {}, looted items {}, looted copper {}, deaths {}, walks {}",
         totals.kills, totals.casts, totals.lootedItems, totals.lootedCopper, totals.deaths, totals.walks);
+    systemMessage(m_session, "roles: solo {}, city {}, party {}, dungeon {}, raid {}, battleground {}",
+        totals.solo, totals.city, totals.party, totals.dungeon, totals.raid, totals.pvp);
+    systemMessage(m_session, "journeys {}, corpse runs {}, town visits {}, chats {}, logins {}, logouts {}, instance entries {}, battleground entries {}, pvp kills {}",
+        totals.journeys, totals.corpseRuns, totals.townVisits, totals.chats, totals.logins, totals.logouts, totals.dungeonEntries, totals.bgEntries, totals.pvpKills);
 
     for (const std::string& line : sBotMgr.describeDistribution())
         systemMessage(m_session, "{}", line);

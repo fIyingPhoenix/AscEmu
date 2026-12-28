@@ -63,6 +63,7 @@ namespace Bots
         [[nodiscard]] bool isReady() const { return m_ready; }
         [[nodiscard]] size_t grindSpotCount() const { return m_grind.size(); }
         [[nodiscard]] size_t dungeonCount() const { return m_dungeons.size(); }
+        [[nodiscard]] size_t raidCount() const { return m_raids.size(); }
 
         /// any place of the world for that team
         [[nodiscard]] GrindSpot const* pickGrind(uint32_t teamBit, std::mt19937& rng) const;
@@ -71,6 +72,8 @@ namespace Bots
         [[nodiscard]] TownSpot const* pickCity(uint32_t teamBit, std::mt19937& rng) const;
         [[nodiscard]] TownSpot const* nearestTown(uint32_t mapId, LocationVector const& pos, uint32_t teamBit, float maxDistance) const;
         [[nodiscard]] DungeonSpot const* pickDungeon(std::mt19937& rng) const;
+        /// a raid that needs no quest or key to get in
+        [[nodiscard]] DungeonSpot const* pickRaid(std::mt19937& rng) const;
 
         /// level, class spells, weapon skills and equipment for that level (map thread, in world)
         void prepareCharacter(Player& player, uint32_t level) const;
@@ -95,6 +98,7 @@ namespace Bots
         std::vector<TownSpot> m_towns;
         std::vector<size_t> m_cities;           // indexes into m_towns
         std::vector<DungeonSpot> m_dungeons;
+        std::vector<DungeonSpot> m_raids;
         std::vector<ClassSpell> m_classSpells[16];
         std::vector<GearItem> m_gear[32];       // by inventory type
     };

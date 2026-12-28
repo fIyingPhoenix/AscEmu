@@ -190,7 +190,15 @@ namespace Bots
         for (const auto& [mapId, info] : *sMySQLStore.getWorldMapInfoStore())
         {
             BaseMap* baseMap = sMapMgr.findBaseMap(mapId);
-            if (baseMap == nullptr || !baseMap->isDungeon() || baseMap->isRaid() || (info.flags & WMI_INSTANCE_ENABLED) == 0)
+            if (baseMap == nullptr || (info.flags & WMI_INSTANCE_ENABLED) == 0)
+                continue;
+
+            const bool raid = baseMap->isRaid();
+            if (!raid && !baseMap->isDungeon())
+                continue;
+
+            // a raid that asks for a quest or a key stays closed for the bots
+            if (raid && (info.required_quest_A != 0 || info.required_quest_H != 0 || info.required_item != 0))
                 continue;
 
             const auto* entrance = sMySQLStore.getMapEntranceTrigger(mapId);
@@ -223,10 +231,16 @@ namespace Bots
             dungeon.outsideMapId = outside->mapId;
             dungeon.outside = LocationVector(outside->x, outside->y, outside->z, outside->o);
             dungeon.level = std::max({ levels[levels.size() / 2] + 2, info.minlevel, entrance->requiredLevel });
-            if (dungeon.level > levelCap)
+            // the creatures of the last dungeons and raids are above the highest player level
+            if (dungeon.level > levelCap + 5)
                 continue;
 
-            m_dungeons.push_back(dungeon);
+            dungeon.level = std::min(dungeon.level, levelCap);
+
+            if (raid)
+                m_raids.push_back(dungeon);
+            else
+                m_dungeons.push_back(dungeon);
         }
 
         // what the class trainers teach
@@ -284,7 +298,7 @@ namespace Bots
 
         m_ready = !m_grind.empty();
 
-        sLogger.info("TestBots : world has {} hunting grounds, {} towns ({} cities), {} dungeons, {} items to wear", m_grind.size(), m_towns.size(), m_cities.size(), m_dungeons.size(), gearCount);
+        sLogger.info("TestBots : world has {} hunting grounds, {} towns ({} cities), {} dungeons, {} raids, {} items to wear", m_grind.size(), m_towns.size(), m_cities.size(), m_dungeons.size(), m_raids.size(), gearCount);
     }
 
     GrindSpot const* BotWorld::pickGrind(uint32_t teamBit, std::mt19937& rng) const
@@ -362,6 +376,11 @@ namespace Bots
         }
 
         return found;
+    }
+
+    DungeonSpot const* BotWorld::pickRaid(std::mt19937& rng) const
+    {
+        return m_raids.empty() ? nullptr : &m_raids[rng() % m_raids.size()];
     }
 
     DungeonSpot const* BotWorld::pickDungeon(std::mt19937& rng) const

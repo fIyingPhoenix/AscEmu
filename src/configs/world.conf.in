@@ -1171,7 +1171,8 @@
 #           the level of its place, the spells of its class trainers and
 #           equipment. Most hunt alone, rest, ride to the next place, sell in
 #           a town, run back to their corpse and talk. Some stand in cities,
-#           some hunt in parties, some parties go into dungeons.
+#           some hunt in parties, some parties go into dungeons, some raid
+#           groups into raids, some queue for battlegrounds and fight there.
 #        0: every bot stays at level 1 in its starting zone.
 #        Default: 1
 #

@@ -37,12 +37,14 @@ class SpellInfo;
 //   when they die, talk, and log out and in again
 // - some stand and walk around in the cities
 // - some hunt in parties
-// - some parties go into a dungeon
+// - some parties go into a dungeon, some raid groups into a raid
+// - some stand in a city, queue for a battleground and fight the other faction there
 //
 // Simple mode leaves every bot in its starting zone at level 1.
 //
 // This is a load and regression tool. The bots do not quest, trade or use the auction house,
-// and there are no battlegrounds, arenas or raids.
+// and there are no arenas (this core cannot start one). In a battleground they fight the
+// other side, they do not carry flags or take bases.
 
 namespace Bots
 {
@@ -56,7 +58,9 @@ namespace Bots
         Solo,       // hunts alone
         City,       // stands and walks in a city
         Party,      // hunts in a party
-        Dungeon     // party that goes into a dungeon
+        Dungeon,    // party that goes into a dungeon
+        Raid,       // raid group of up to ten that goes into a raid
+        Pvp         // waits in a city for a battleground and fights in it
     };
 
     /// what a bot is meant to do, decided once per server run from its number
@@ -124,6 +128,10 @@ namespace Bots
         uint8_t dungeonStage = 0;           // leader: 0 gathers, 1 on the way in, 2 inside
         uint32_t dungeonTimer = 0;
         uint8_t dungeonTries = 0;
+        uint32_t bgTimer = 0;               // ms until the next step for the battleground (queue, enter, leave)
+        uint32_t bgQueueTimer = 0;          // ms until it queues again when no battleground came up
+        uint32_t bgInside = 0;              // ms in the battleground
+        bool bgSpiritAsked = false;         // waits at the spirit guide
         uint32_t enterTimer = 0;            // member: ms until it may follow into the dungeon again
     };
 
@@ -135,6 +143,8 @@ namespace Bots
         uint32_t city = 0;
         uint32_t party = 0;
         uint32_t dungeon = 0;
+        uint32_t raid = 0;
+        uint32_t pvp = 0;
         uint64_t kills = 0;
         uint64_t casts = 0;
         uint64_t lootedItems = 0;
@@ -149,6 +159,11 @@ namespace Bots
         uint64_t logouts = 0;
         uint64_t partiesFormed = 0;
         uint64_t dungeonEntries = 0;
+        uint64_t bgQueues = 0;
+        uint64_t bgEntries = 0;
+        uint64_t pvpKills = 0;
+        uint64_t packets = 0;               // what the server would have sent to the clients of the bots
+        uint64_t packetBytes = 0;
     };
 }
 
@@ -181,6 +196,9 @@ public:
 
     /// map thread, from Player::Update
     void updateBot(Player& bot, Bots::BotState& state, uint32_t diff);
+
+    /// a packet for the client of a bot: there is none, it is counted (any thread)
+    void countPacket(size_t bytes) { m_packets.fetch_add(1, std::memory_order_relaxed); m_packetBytes.fetch_add(bytes, std::memory_order_relaxed); }
 
     /// a session with a bot state is being deleted
     void onSessionDestroyed(WorldSession const* session);
@@ -234,6 +252,8 @@ private:
     void updateSimple(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     void updateRealistic(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     bool handleDeath(Player& bot, Bots::BotState& state, uint32_t thinkTime);
+    bool updatePvp(Player& bot, Bots::BotState& state, uint32_t thinkTime);
+    [[nodiscard]] Player* findEnemyPlayer(Player& bot, float range) const;
     bool grindStep(Player& bot, Bots::BotState& state, bool searchNew, bool elitesToo);
     void updateSolo(Player& bot, Bots::BotState& state, uint32_t thinkTime, bool errands);
     void updateCity(Player& bot, Bots::BotState& state);
@@ -264,6 +284,9 @@ private:
     std::vector<Record> m_records;              // every bot character, by index
     std::map<uint32_t, Party> m_parties;
     uint32_t m_dungeonParties = 0;
+    uint32_t m_raidParties = 0;
+    uint64_t m_lastPackets = 0;
+    uint64_t m_lastPacketBytes = 0;
     bool m_initialized = false;
     bool m_stopped = false;
     bool m_realistic = true;
@@ -287,6 +310,11 @@ private:
     std::atomic<uint64_t> m_logouts = 0;
     std::atomic<uint64_t> m_partiesFormed = 0;
     std::atomic<uint64_t> m_dungeonEntries = 0;
+    std::atomic<uint64_t> m_bgQueues = 0;
+    std::atomic<uint64_t> m_bgEntries = 0;
+    std::atomic<uint64_t> m_pvpKills = 0;
+    std::atomic<uint64_t> m_packets = 0;
+    std::atomic<uint64_t> m_packetBytes = 0;
 };
 
 #define sBotMgr BotMgr::getInstance()

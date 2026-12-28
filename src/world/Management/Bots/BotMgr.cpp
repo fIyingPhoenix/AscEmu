@@ -8,6 +8,9 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "Chat/ChatDefines.hpp"
 #include "Logging/Logger.hpp"
+#include "Management/Battleground/Battleground.hpp"
+#include "Management/Battleground/BattlegroundDefines.hpp"
+#include "Management/Battleground/BattlegroundMgr.hpp"
 #include "Management/Group.h"
 #include "Management/ItemInterface.h"
 #include "Management/ItemProperties.hpp"
@@ -80,6 +83,16 @@ namespace
     constexpr uint32_t MountDisplay = 2404;        // a brown horse
     constexpr uint32_t HearthstoneEntry = 6948;
     constexpr uint32_t MaxDungeonParties = 60;     // every one is an instance with its own thread
+    constexpr uint32_t MaxRaidParties = 24;
+    constexpr uint32_t RaidSize = 10;
+
+    // out of 100 blocks of twenty bots
+    constexpr uint32_t RaidBlocks = 6;
+    // out of 100 bots that are not in a party
+    constexpr uint32_t PvpBots = 10;
+
+    // everybody queues for the same battleground, a new one every twenty minutes
+    constexpr uint32_t BattlegroundTypes[] = { 2, 3, 7 };  // Warsong Gulch, Arathi Basin, Eye of the Storm
 
     // out of 100 blocks of ten bots
     constexpr uint32_t DungeonBlocks = 8;
@@ -423,6 +436,45 @@ void BotMgr::makePlan(Record& record, uint32_t index)
     plan.teamBit = info->team == TEAM_ALLIANCE ? TeamBitAlliance : TeamBitHorde;
     const uint32_t team = info->team == TEAM_ALLIANCE ? 0 : 1;
 
+    // twenty bots in a row can be the two raid groups (one per side) of a raid
+    {
+        const uint32_t raidBlock = index / 20;
+        std::mt19937 raidRng(raidBlock * 97531u + 7u);
+        DungeonSpot const* raid = raidRng() % 100 < RaidBlocks ? s_world.pickRaid(raidRng) : nullptr;
+        if (raid != nullptr)
+        {
+            const uint32_t partyKey = 1000000 + raidBlock * 2 + team;
+
+            std::lock_guard<std::mutex> partyGuard(m_partyMutex);
+            Party& party = m_parties[partyKey];
+
+            const bool isMember = std::find(party.members.begin(), party.members.end(), record.guidLow) != party.members.end();
+            if (isMember || (party.members.size() < RaidSize && (!party.members.empty() || m_raidParties < MaxRaidParties)))
+            {
+                if (!isMember)
+                {
+                    if (party.members.empty())
+                    {
+                        party.leaderGuid = record.guidLow;
+                        ++m_raidParties;
+                    }
+
+                    party.members.push_back(record.guidLow);
+                }
+
+                plan.role = Role::Raid;
+                plan.partyKey = partyKey;
+                plan.leaderGuid = party.leaderGuid;
+                plan.level = raid->level;
+                plan.homeMap = raid->outsideMapId;
+                plan.home = raid->outside;
+                plan.dungeonMap = raid->mapId;
+                plan.dungeonEntrance = raid->entrance;
+                return;
+            }
+        }
+    }
+
     // ten bots in a row share a fate: a dungeon party, a hunting party, or each on its own
     const uint32_t block = index / 10;
     std::mt19937 blockRng(block * 2654435761u + 17u);
@@ -483,6 +535,20 @@ void BotMgr::makePlan(Record& record, uint32_t index)
     }
 
     std::mt19937 rng(index * 2246822519u + 101u);
+
+    // waits in a city for a battleground. Two level brackets, so that the queues fill.
+    if (rng() % 100 < PvpBots)
+    {
+        if (TownSpot const* city = s_world.pickCity(plan.teamBit, rng); city != nullptr && !city->points.empty())
+        {
+            plan.role = Role::Pvp;
+            plan.level = rng() % 2 == 0 ? m_levelCap : std::min<uint32_t>(m_levelCap, 75);
+            plan.homeMap = city->mapId;
+            plan.home = city->points[rng() % city->points.size()];
+            plan.cityPoints = city->points;
+            return;
+        }
+    }
 
     if (rng() % 100 < CityBots)
     {
@@ -761,6 +827,18 @@ void BotMgr::update(uint32_t diff)
                 totals.solo, totals.city, totals.party, totals.dungeon, totals.journeys, totals.corpseRuns, totals.townVisits, totals.chats, totals.logins, totals.logouts,
                 totals.partiesFormed, totals.dungeonEntries);
 
+        if (m_realistic)
+        {
+            // what would go over the network to the clients of the bots, in the last 30 seconds
+            const double packetsPerSecond = static_cast<double>(totals.packets - m_lastPackets) / 30.0;
+            const double megabitPerSecond = static_cast<double>(totals.packetBytes - m_lastPacketBytes) * 8.0 / 30.0 / 1000000.0;
+            m_lastPackets = totals.packets;
+            m_lastPacketBytes = totals.packetBytes;
+
+            sLogger.info("TestBots : more raid={} pvp={} bgQueues={} bgEntries={} pvpKills={} | net packetsPerSec={:.0f} mbitPerSec={:.1f}",
+                totals.raid, totals.pvp, totals.bgQueues, totals.bgEntries, totals.pvpKills, packetsPerSecond, megabitPerSecond);
+        }
+
         // how long the maps with players need for one pass of their loop
         std::vector<MapMgr::MapLoad> loads = sMapMgr.takeMapLoads();
         std::erase_if(loads, [](MapMgr::MapLoad const& load) { return load.players == 0 || load.updates == 0; });
@@ -805,6 +883,11 @@ Totals BotMgr::getTotals() const
     totals.logouts = m_logouts.load();
     totals.partiesFormed = m_partiesFormed.load();
     totals.dungeonEntries = m_dungeonEntries.load();
+    totals.bgQueues = m_bgQueues.load();
+    totals.bgEntries = m_bgEntries.load();
+    totals.pvpKills = m_pvpKills.load();
+    totals.packets = m_packets.load();
+    totals.packetBytes = m_packetBytes.load();
 
     const uint32_t now = static_cast<uint32_t>(UNIXTIME);
 
@@ -823,6 +906,8 @@ Totals BotMgr::getTotals() const
             case Role::City:    ++totals.city; break;
             case Role::Party:   ++totals.party; break;
             case Role::Dungeon: ++totals.dungeon; break;
+            case Role::Raid:    ++totals.raid; break;
+            case Role::Pvp:     ++totals.pvp; break;
             default: break;
         }
 
@@ -984,8 +1069,11 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
         state.bagTimer = 30000;
     }
 
+    if (plan.role == Role::Pvp && updatePvp(bot, state, thinkTime))
+        return;
+
     // not where it belongs (the first login of a character that was somewhere else)
-    const bool inDungeon = plan.role == Role::Dungeon && bot.GetMapId() == plan.dungeonMap;
+    const bool inDungeon = (plan.role == Role::Dungeon || plan.role == Role::Raid) && bot.GetMapId() == plan.dungeonMap;
     if (!state.hasHome)
     {
         if (inDungeon || (bot.GetMapId() == plan.homeMap && distance2d(bot.GetPosition(), plan.home) < 1500.0f))
@@ -1049,6 +1137,7 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
             break;
 
         case Role::City:
+        case Role::Pvp:
             updateCity(bot, state);
             break;
 
@@ -1075,6 +1164,7 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
             break;
 
         case Role::Dungeon:
+        case Role::Raid:
             if (plan.leaderGuid == bot.getGuidLow())
                 updateDungeonLeader(bot, state, thinkTime);
             else
@@ -1093,6 +1183,7 @@ bool BotMgr::handleDeath(Player& bot, BotState& state, uint32_t thinkTime)
         state.deadTimer = 0;
         state.ghostTimer = 0;
         state.repopAsked = false;
+        state.bgSpiritAsked = false;
         return false;
     }
 
@@ -1116,6 +1207,46 @@ bool BotMgr::handleDeath(Player& bot, BotState& state, uint32_t thinkTime)
     }
 
     state.deadTimer += thinkTime;
+
+    // in a battleground: to the graveyard, where the spirit guide brings everybody back
+    // every half minute
+    if (Battleground* battleground = bot.getBattleground())
+    {
+        if (battleground->isArena())
+            return true;
+
+        if (!battleground->hasStarted() || battleground->hasEnded() || state.deadTimer > 75000)
+        {
+            if (state.deadTimer >= 5000)
+                bot.setResurrect();
+            return true;
+        }
+
+        if (bot.getDeathState() == JUST_DIED)
+        {
+            if (state.deadTimer >= 2000 && !state.repopAsked)
+            {
+                state.repopAsked = true;
+
+                WorldMap* map = bot.getWorldMap();
+                const uint32_t guidLow = bot.getGuidLow();
+                map->queueMapTask([map, guidLow]()
+                {
+                    Player* player = sObjectMgr.getPlayer(guidLow);
+                    if (player != nullptr && player->IsInWorld() && player->getWorldMap() == map && player->getDeathState() == JUST_DIED)
+                        player->repopRequest();
+                });
+            }
+            return true;
+        }
+
+        if (!state.bgSpiritAsked)
+        {
+            state.bgSpiritAsked = true;
+            battleground->queueAtNearestSpiritGuide(&bot, nullptr);
+        }
+        return true;
+    }
 
     // in a dungeon somebody of the party brings it back
     if (!onContinent(bot))
@@ -1216,8 +1347,8 @@ bool BotMgr::grindStep(Player& bot, BotState& state, bool searchNew, bool elites
     // a healing potion when it gets close, once a minute
     if (bot.getHealthPct() < 35 && state.potionTimer == 0 && bot.isInCombat())
     {
-        state.potionTimer = 60000;
-        bot.setHealth(std::min(bot.getMaxHealth(), bot.getHealth() + bot.getMaxHealth() * 2 / 5));
+        state.potionTimer = 40000;
+        bot.setHealth(std::min(bot.getMaxHealth(), bot.getHealth() + bot.getMaxHealth() / 2));
     }
 
     Unit* victim = state.targetGuid != 0 ? bot.getWorldMapUnit(state.targetGuid) : nullptr;
@@ -1231,6 +1362,10 @@ bool BotMgr::grindStep(Player& bot, BotState& state, bool searchNew, bool elites
                 state.lootGuid = victim->getGuid();
                 state.lootTimer = 15000;
             }
+        }
+        else if (victim->isPlayer())
+        {
+            ++m_pvpKills;
         }
         victim = nullptr;
     }
@@ -1481,7 +1616,7 @@ void BotMgr::updateDungeonLeader(Player& bot, BotState& state, uint32_t thinkTim
     {
         // goes in with a party of three or more, or after a while with whoever came
         Group* group = bot.getGroup();
-        const bool enough = group != nullptr && group->MemberCount() >= 3;
+        const bool enough = group != nullptr && group->MemberCount() >= (plan.role == Role::Raid ? 6u : 3u);
         if ((enough && state.dungeonTimer >= 15000) || state.dungeonTimer >= 90000)
         {
             if (state.dungeonTries >= 3)
@@ -1541,6 +1676,144 @@ void BotMgr::updateDungeonMember(Player& bot, BotState& state, uint32_t /*thinkT
     chatter(bot, state);
 }
 
+bool BotMgr::updatePvp(Player& bot, BotState& state, uint32_t thinkTime)
+{
+    countDown(state.bgTimer, thinkTime);
+    countDown(state.bgQueueTimer, thinkTime);
+
+    WorldMap* map = bot.getWorldMap();
+    const uint32_t guidLow = bot.getGuidLow();
+
+    Battleground* battleground = bot.getBattleground();
+    if (battleground == nullptr)
+    {
+        state.bgInside = 0;
+
+        // The queue has a place: what a client answers with "enter battle". It takes the player
+        // out of its map, so the map does it between two updates.
+        if (bot.getPendingBattleground() != nullptr)
+        {
+            if (state.bgTimer == 0 && !bot.isInCombat())
+            {
+                state.bgTimer = 10000 + Util::getRandomUInt(10000);
+                map->queueMapTask([map, guidLow]()
+                {
+                    Player* player = sObjectMgr.getPlayer(guidLow);
+                    if (player == nullptr || !player->IsInWorld() || player->getWorldMap() != map || player->isTransferPending())
+                        return;
+
+                    Battleground* pending = player->getPendingBattleground();
+                    if (pending != nullptr && player->getBattleground() == nullptr)
+                        pending->portPlayer(player);
+                });
+            }
+            return false;
+        }
+
+        // in the city: into the queue, and again when it did not come up for a long time
+        if (state.bgQueueTimer == 0 && state.hasHome && onContinent(bot) && bot.isAlive())
+        {
+            state.bgQueueTimer = 300000 + Util::getRandomUInt(120000);
+
+            constexpr uint32_t typeCount = static_cast<uint32_t>(sizeof(BattlegroundTypes) / sizeof(BattlegroundTypes[0]));
+            const uint32_t type = BattlegroundTypes[(static_cast<uint32_t>(UNIXTIME) / 1200) % typeCount];
+
+            sBattlegroundManager.removePlayerFromQueues(&bot);
+            sBattlegroundManager.handleBattlegroundJoin(bot.getSession(), type, 0, false);
+            ++m_bgQueues;
+        }
+        return false;
+    }
+
+    if (state.bgInside == 0)
+    {
+        ++m_bgEntries;
+        state.bgTimer = 0;
+        state.home = bot.GetPosition();
+        state.travelling = false;
+        state.eating = false;
+        setSitting(bot, state, false);
+    }
+
+    state.bgInside += thinkTime;
+
+    // on a realm without world PvP the flag is taken away after a while
+    if (!bot.isPvpFlagSet())
+        bot.setPvpFlag();
+
+    // Over, or long enough: out. Nobody is sent home when a battleground ends, a client leaves
+    // with the button of the score board.
+    if (battleground->hasEnded() || state.bgInside > 900000)
+    {
+        if (state.bgTimer == 0 && (state.bgInside > 900000 || !bot.isInCombat()))
+        {
+            state.bgTimer = 20000;
+            state.bgQueueTimer = 30000 + Util::getRandomUInt(60000);
+            map->queueMapTask([map, guidLow]()
+            {
+                Player* player = sObjectMgr.getPlayer(guidLow);
+                if (player == nullptr || !player->IsInWorld() || player->getWorldMap() != map || player->isTransferPending())
+                    return;
+
+                if (Battleground* current = player->getBattleground())
+                    current->removePlayer(player, false);
+            });
+        }
+        return true;
+    }
+
+    if (!battleground->hasStarted())
+    {
+        chatter(bot, state);
+        return true;
+    }
+
+    if (state.targetGuid == 0)
+    {
+        if (Player* enemy = findEnemyPlayer(bot, 45.0f))
+            state.targetGuid = enemy->getGuid();
+    }
+
+    if (grindStep(bot, state, false, true))
+        return true;
+
+    // nobody here: to where the other side is
+    if (Player* enemy = findEnemyPlayer(bot, 2500.0f))
+        travelStep(bot, state, enemy->GetPosition());
+    else
+        wander(bot, state);
+
+    return true;
+}
+
+Player* BotMgr::findEnemyPlayer(Player& bot, float range) const
+{
+    thread_local std::vector<Player*> s_players;
+    s_players.clear();
+    bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Player>(bot.GetPosition(), range, s_players);
+
+    Player* nearest = nullptr;
+    float nearestDistance = range + 1.0f;
+
+    for (Player* player : s_players)
+    {
+        if (player == nullptr || player == &bot || !player->IsInWorld() || !player->isAlive() || player->getTeam() == bot.getTeam())
+            continue;
+
+        if (!bot.isValidAttackableTarget(player))
+            continue;
+
+        const float distance = bot.CalcDistance(player);
+        if (distance < nearestDistance)
+        {
+            nearestDistance = distance;
+            nearest = player;
+        }
+    }
+
+    return nearest;
+}
+
 void BotMgr::formParty(Player& leader, BotState& state)
 {
     const Party party = partyOf(state.plan.partyKey);
@@ -1567,6 +1840,10 @@ void BotMgr::formParty(Player& leader, BotState& state)
 
             ++m_partiesFormed;
         }
+
+        // more than five: a raid group. Once, it rebuilds the subgroups.
+        if (state.plan.role == Role::Raid && !group->isRaidGroup())
+            group->ExpandToRaid();
 
         if (group->IsFull())
             return;
@@ -1818,6 +2095,22 @@ Unit* BotMgr::findTarget(Player& bot, bool onlyAttackers, bool elitesToo) const
         }
 
         s_candidates.push_back({ creature, score });
+    }
+
+    // a creature that stands with others brings them along: the ones that stand alone first
+    for (Candidate& candidate : s_candidates)
+    {
+        if (candidate.score < 0.0f)
+            continue;
+
+        uint32_t company = 0;
+        for (const Candidate& other : s_candidates)
+        {
+            if (other.creature != candidate.creature && other.score >= 0.0f && candidate.creature->CalcDistance(other.creature) < 12.0f)
+                ++company;
+        }
+
+        candidate.score += 15.0f * static_cast<float>(company);
     }
 
     // hurt and left alone: eat first

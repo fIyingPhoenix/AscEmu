@@ -682,6 +682,13 @@ void WorldSession::SendPacket(WorldPacket* packet)
         return;
     }
 
+    // a test bot has no client: the packet is built like every other, and counted
+    if (m_botState != nullptr)
+    {
+        sBotMgr.countPacket(packet->size() + 4);
+        return;
+    }
+
     WorldSocket* socket = socketForServerPacket(packet->getOpcode());
     if (socket && socket->isConnected())
         socket->sendPacket(packet);
