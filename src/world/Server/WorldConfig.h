@@ -361,6 +361,7 @@ public:
     struct TestBotSettings
     {
         uint32_t autoSpawn;             // bots that log in when the server has started
+        uint32_t maxBots;               // most bots the server runs at once
         bool realistic;                 // spread over the world at matching levels, parties, dungeons, towns
         uint32_t sessionMinutes;        // average play session before a bot logs out for a while, 0: never
         std::vector<uint32_t> onlyMaps; // empty: all maps; else the bots are shared out evenly over these continents

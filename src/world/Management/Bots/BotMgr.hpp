@@ -50,7 +50,6 @@ namespace Bots
 {
     /// account ids of the bots, far above anything the logon server hands out
     inline constexpr uint32_t BotAccountBase = 0x70000000u;
-    inline constexpr uint32_t MaxBots = 5000;
 
     enum class Role : uint8_t
     {

@@ -17,6 +17,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Map/Maps/InstanceMap.hpp"
 #include "Map/Maps/InstanceMgr.hpp"
 #include "Objects/Units/Players/Player.hpp"
+#include "Server/World.h"
 #include "Server/WorldSession.h"
 #include "Server/WorldSessionLog.hpp"
 #include "Server/Packets/SmsgInstanceReset.h"
@@ -529,7 +530,7 @@ bool ChatCommandHandler::HandlePartitionStatusCommand(const char* /*args*/, Worl
 bool ChatCommandHandler::HandleBotAddCommand(const char* args, WorldSession* m_session)
 {
     const uint32_t count = (args ? static_cast<uint32_t>(atoi(args)) : 0);
-    if (count == 0 || count > Bots::MaxBots)
+    if (count == 0 || count > worldConfig.bots.maxBots)
         return false;
 
     sBotMgr.requestBots(count);

@@ -201,7 +201,7 @@ void BotMgr::initialize(uint32_t autoSpawn)
                 const uint32_t accountId = fields[1].asUint32();
 
                 const uint32_t index = accountId - BotAccountBase;
-                if (index >= MaxBots)
+                if (index >= worldConfig.bots.maxBots)
                     continue;
 
                 if (m_records.size() <= index)
@@ -241,7 +241,7 @@ void BotMgr::initialize(uint32_t autoSpawn)
 void BotMgr::requestBots(uint32_t count)
 {
     m_logging = true;
-    m_requested += std::min(count, Bots::MaxBots);
+    m_requested += std::min(count, worldConfig.bots.maxBots);
 }
 
 uint32_t BotMgr::addBots(uint32_t count)
@@ -288,7 +288,7 @@ uint32_t BotMgr::addBots(uint32_t count)
 
     // not enough characters: new ones. Their rows are written by the database threads, so the
     // login waits a few seconds.
-    for (uint32_t index = 0; index < MaxBots && started < count; ++index)
+    for (uint32_t index = 0; index < worldConfig.bots.maxBots && started < count; ++index)
     {
         if (index >= m_records.size())
         {

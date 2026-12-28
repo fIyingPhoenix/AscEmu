@@ -196,6 +196,7 @@ WorldConfig::WorldConfig() : mFloatRates{}, mIntRates{}
 
     // world.conf - TestBots
     bots.autoSpawn = 0;
+    bots.maxBots = 5000;
     bots.realistic = true;
     bots.sessionMinutes = 20;
 
@@ -570,7 +571,8 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         layering.testLayers = 8;
 
     // world.conf - TestBots, the section may be missing
-    bots.autoSpawn = static_cast<uint32_t>(std::max(0, Config.MainConfig.getIntDefault("TestBots", "AutoSpawn", 0)));
+    bots.maxBots = static_cast<uint32_t>(std::clamp(Config.MainConfig.getIntDefault("TestBots", "MaxBots", 5000), 1, 100000));
+    bots.autoSpawn = std::min(bots.maxBots, static_cast<uint32_t>(std::max(0, Config.MainConfig.getIntDefault("TestBots", "AutoSpawn", 0))));
     bots.realistic = Config.MainConfig.getBoolDefault("TestBots", "Realistic", true);
     bots.sessionMinutes = static_cast<uint32_t>(std::max(0, Config.MainConfig.getIntDefault("TestBots", "SessionMinutes", 20)));
     bots.onlyMaps.clear();
