@@ -315,6 +315,10 @@ private:
     std::atomic<uint64_t> m_pvpKills = 0;
     std::atomic<uint64_t> m_packets = 0;
     std::atomic<uint64_t> m_packetBytes = 0;
+
+    // self check of the visibility: units next to a bot, and those of them its client was not told about
+    std::atomic<uint64_t> m_visibilityChecked = 0;
+    std::atomic<uint64_t> m_visibilityMissing = 0;
 };
 
 #define sBotMgr BotMgr::getInstance()

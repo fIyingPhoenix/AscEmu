@@ -835,6 +835,9 @@ void BotMgr::update(uint32_t diff)
             m_lastPackets = totals.packets;
             m_lastPacketBytes = totals.packetBytes;
 
+            sLogger.info("TestBots : visibility check: {} units next to bots, {} of them not shown to the bot",
+                m_visibilityChecked.exchange(0, std::memory_order_relaxed), m_visibilityMissing.exchange(0, std::memory_order_relaxed));
+
             sLogger.info("TestBots : more raid={} pvp={} bgQueues={} bgEntries={} pvpKills={} | net packetsPerSec={:.0f} mbitPerSec={:.1f}",
                 totals.raid, totals.pvp, totals.bgQueues, totals.bgEntries, totals.pvpKills, packetsPerSecond, megabitPerSecond);
         }
@@ -860,8 +863,18 @@ void BotMgr::update(uint32_t diff)
             sLogger.info("TestBots : load maps={} avgMs={:.2f} worstAvgMs={:.2f} maxMs={:.1f} dungeonMaps={}", loads.size(), sum / static_cast<float>(loads.size()), loads.front().avgMs, highest, instances);
 
             for (size_t i = 0; i < loads.size() && i < 4; ++i)
+            {
                 sLogger.info("TestBots : map {} instance {}: {} players, update avg {:.2f} ms, max {:.1f} ms, {} updates",
                     loads[i].mapId, loads[i].instanceId, loads[i].players, loads[i].avgMs, loads[i].maxMs, loads[i].updates);
+
+                // where the time of a pass goes, for the two fullest maps
+                if (i < 2)
+                {
+                    const auto& ms = loads[i].stageMs;
+                    sLogger.info("TestBots : stages map {}: players={:.1f} creatures={:.1f} (taskWork={:.1f} critical={:.1f} lockWait={:.1f} moves={:.1f} leftover={:.1f}) awareness={:.1f} visibility={:.1f} sessions={:.1f} objects={:.1f} pets={:.1f} pre={:.1f} tail={:.1f}",
+                        loads[i].mapId, ms[3], ms[1], ms[9], ms[12], ms[13], ms[10], ms[11], ms[6], ms[7], ms[5], ms[2], ms[4], ms[0], ms[8]);
+                }
+            }
         }
     }
 }
@@ -971,6 +984,39 @@ void BotMgr::updateBot(Player& bot, BotState& state, uint32_t diff)
     state.mapId = bot.GetMapId();
     state.instanceId = bot.GetInstanceID();
     state.lastUpdate = static_cast<uint32_t>(UNIXTIME);
+
+    // Self check of the visibility, now and then: everything that stands next to the bot and
+    // that it may see has to be known to its client. The numbers go to the log.
+    thread_local uint32_t s_visibilityCheck = 0;
+    if (++s_visibilityCheck % 400 == 0 && bot.isAlive())
+    {
+        thread_local std::vector<Creature*> s_near;
+        thread_local std::vector<Player*> s_nearPlayers;
+        s_near.clear();
+        s_nearPlayers.clear();
+        bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Creature>(bot.GetPosition(), 40.0f, s_near);
+        bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Player>(bot.GetPosition(), 40.0f, s_nearPlayers);
+
+        uint32_t checked = 0;
+        uint32_t missing = 0;
+        const auto check = [&](Unit* unit)
+        {
+            if (unit == nullptr || unit == &bot || !unit->IsInWorld() || !bot.canSee(unit))
+                return;
+
+            ++checked;
+            if (!bot.seesGuid(unit->GetNewGUID()))
+                ++missing;
+        };
+
+        for (Creature* creature : s_near)
+            check(creature);
+        for (Player* player : s_nearPlayers)
+            check(player);
+
+        m_visibilityChecked.fetch_add(checked, std::memory_order_relaxed);
+        m_visibilityMissing.fetch_add(missing, std::memory_order_relaxed);
+    }
 
     countDown(state.wanderTimer, diff);
     countDown(state.moveTimer, diff);
