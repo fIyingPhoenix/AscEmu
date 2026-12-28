@@ -5,6 +5,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #pragma once
 
+#include <vector>
 #include "Platform/SymbolVisibility.hpp"
 
 #include <string>
@@ -362,6 +363,7 @@ public:
         uint32_t autoSpawn;             // bots that log in when the server has started
         bool realistic;                 // spread over the world at matching levels, parties, dungeons, towns
         uint32_t sessionMinutes;        // average play session before a bot logs out for a while, 0: never
+        std::vector<uint32_t> onlyMaps; // empty: all maps; else the bots are shared out evenly over these continents
     } bots;
 
     // world.conf - Map Partitioning

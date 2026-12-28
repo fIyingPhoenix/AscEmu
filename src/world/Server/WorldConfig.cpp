@@ -3,6 +3,7 @@ Copyright (c) 2014-2026 AscEmu Team <http://www.ascemu.org>
 This file is released under the MIT license. See README-MIT for more information.
 */
 
+#include <sstream>
 #include <algorithm>
 #include "WorldConfig.h"
 #include "ClientProtocol.hpp"
@@ -572,6 +573,16 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
     bots.autoSpawn = static_cast<uint32_t>(std::max(0, Config.MainConfig.getIntDefault("TestBots", "AutoSpawn", 0)));
     bots.realistic = Config.MainConfig.getBoolDefault("TestBots", "Realistic", true);
     bots.sessionMinutes = static_cast<uint32_t>(std::max(0, Config.MainConfig.getIntDefault("TestBots", "SessionMinutes", 20)));
+    bots.onlyMaps.clear();
+    {
+        std::stringstream mapList(Config.MainConfig.getStringDefault("TestBots", "OnlyMaps", ""));
+        std::string token;
+        while (std::getline(mapList, token, ','))
+        {
+            if (token.find_first_of("0123456789") != std::string::npos)
+                bots.onlyMaps.push_back(static_cast<uint32_t>(std::strtoul(token.c_str(), nullptr, 10)));
+        }
+    }
     if (layering.maxPlayersPerLayer == 0)
     {
         sLogger.failure("Layering MaxPlayersPerLayer is set to 0. Overriding it to the default value of 400");

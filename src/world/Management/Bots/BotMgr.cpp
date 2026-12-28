@@ -434,6 +434,10 @@ void BotMgr::makePlan(Record& record, uint32_t index)
 
     Plan& plan = record.plan;
     plan.teamBit = info->team == TEAM_ALLIANCE ? TeamBitAlliance : TeamBitHorde;
+
+    // TestBots.OnlyMaps: the continent of this bot, by turns
+    const auto& onlyMaps = worldConfig.bots.onlyMaps;
+    const int32_t wantMap = onlyMaps.empty() ? -1 : static_cast<int32_t>(onlyMaps[index % onlyMaps.size()]);
     const uint32_t team = info->team == TEAM_ALLIANCE ? 0 : 1;
 
     // twenty bots in a row can be the two raid groups (one per side) of a raid
@@ -486,7 +490,7 @@ void BotMgr::makePlan(Record& record, uint32_t index)
         DungeonSpot const* dungeon = dungeonBlock ? s_world.pickDungeon(blockRng) : nullptr;
 
         std::mt19937 teamRng(block * 40503u + team * 7919u + 3u);
-        GrindSpot const* ground = dungeon == nullptr ? s_world.pickGrind(plan.teamBit, teamRng) : nullptr;
+        GrindSpot const* ground = dungeon == nullptr ? s_world.pickGrind(plan.teamBit, teamRng, onlyMaps.empty() ? -1 : static_cast<int32_t>(onlyMaps[block % onlyMaps.size()])) : nullptr;
 
         const uint32_t partyKey = block * 2 + team + 1;
 
@@ -537,9 +541,9 @@ void BotMgr::makePlan(Record& record, uint32_t index)
     std::mt19937 rng(index * 2246822519u + 101u);
 
     // waits in a city for a battleground. Two level brackets, so that the queues fill.
-    if (rng() % 100 < PvpBots)
+    if (onlyMaps.empty() && rng() % 100 < PvpBots)
     {
-        if (TownSpot const* city = s_world.pickCity(plan.teamBit, rng); city != nullptr && !city->points.empty())
+        if (TownSpot const* city = s_world.pickCity(plan.teamBit, rng, wantMap); city != nullptr && !city->points.empty())
         {
             plan.role = Role::Pvp;
             plan.level = rng() % 2 == 0 ? m_levelCap : std::min<uint32_t>(m_levelCap, 75);
@@ -552,7 +556,7 @@ void BotMgr::makePlan(Record& record, uint32_t index)
 
     if (rng() % 100 < CityBots)
     {
-        if (TownSpot const* city = s_world.pickCity(plan.teamBit, rng); city != nullptr && !city->points.empty())
+        if (TownSpot const* city = s_world.pickCity(plan.teamBit, rng, wantMap); city != nullptr && !city->points.empty())
         {
             plan.role = Role::City;
             // half of the people in a city are at the top level
@@ -564,7 +568,7 @@ void BotMgr::makePlan(Record& record, uint32_t index)
         }
     }
 
-    if (GrindSpot const* ground = s_world.pickGrind(plan.teamBit, rng))
+    if (GrindSpot const* ground = s_world.pickGrind(plan.teamBit, rng, wantMap))
     {
         plan.role = Role::Solo;
         plan.level = std::min(ground->level + 2, m_levelCap);

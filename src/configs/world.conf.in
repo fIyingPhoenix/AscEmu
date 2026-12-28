@@ -1181,6 +1181,13 @@
 #        logs out and comes back one to three minutes later. 0: never.
 #        Default: 20
 #
+#    OnlyMaps
+#        Map ids, separated by commas: the bots are shared out evenly over
+#        these continents (0 Eastern Kingdoms, 1 Kalimdor, 530 Outland,
+#        571 Northrend) and none goes into a dungeon, raid or battleground.
+#        "0,1" with 5000 bots puts 2500 on each. For a load test of maps.
+#        Default: "" (all maps)
+#
 ################################################################################
 
 <TestBots AutoSpawn      = "0"

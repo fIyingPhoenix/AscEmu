@@ -3,6 +3,8 @@ Copyright (c) 2014-2026 AscEmu Team <http://www.ascemu.org>
 This file is released under the MIT license. See README-MIT for more information.
 */
 
+#include "Server/World.h"
+#include "Server/WorldConfig.h"
 #include "BotWorld.hpp"
 
 #include "Logging/Logger.hpp"
@@ -296,20 +298,46 @@ namespace Bots
         for (auto& gear : m_gear)
             std::sort(gear.begin(), gear.end(), [](GearItem const& left, GearItem const& right) { return std::tie(left.requiredLevel, left.itemId) < std::tie(right.requiredLevel, right.itemId); });
 
+        // TestBots.OnlyMaps: everything happens on these continents, no dungeons, raids or battlegrounds
+        if (const auto& onlyMaps = worldConfig.bots.onlyMaps; !onlyMaps.empty())
+        {
+            const auto allowed = [&onlyMaps](uint32_t mapId) { return std::find(onlyMaps.begin(), onlyMaps.end(), mapId) != onlyMaps.end(); };
+
+            std::erase_if(m_grind, [&allowed](GrindSpot const& spot) { return !allowed(spot.mapId); });
+
+            std::vector<TownSpot> towns;
+            std::vector<size_t> cities;
+            for (size_t i = 0; i < m_towns.size(); ++i)
+            {
+                if (!allowed(m_towns[i].mapId))
+                    continue;
+
+                if (std::find(m_cities.begin(), m_cities.end(), i) != m_cities.end())
+                    cities.push_back(towns.size());
+
+                towns.push_back(std::move(m_towns[i]));
+            }
+
+            m_towns = std::move(towns);
+            m_cities = std::move(cities);
+            m_dungeons.clear();
+            m_raids.clear();
+        }
+
         m_ready = !m_grind.empty();
 
         sLogger.info("TestBots : world has {} hunting grounds, {} towns ({} cities), {} dungeons, {} raids, {} items to wear", m_grind.size(), m_towns.size(), m_cities.size(), m_dungeons.size(), m_raids.size(), gearCount);
     }
 
-    GrindSpot const* BotWorld::pickGrind(uint32_t teamBit, std::mt19937& rng) const
+    GrindSpot const* BotWorld::pickGrind(uint32_t teamBit, std::mt19937& rng, int32_t mapId /*= -1*/) const
     {
         if (m_grind.empty())
             return nullptr;
 
-        for (int attempt = 0; attempt < 64; ++attempt)
+        for (int attempt = 0; attempt < (mapId < 0 ? 64 : 2000); ++attempt)
         {
             GrindSpot const& spot = m_grind[rng() % m_grind.size()];
-            if ((spot.teams & teamBit) != 0)
+            if ((spot.teams & teamBit) != 0 && (mapId < 0 || spot.mapId == static_cast<uint32_t>(mapId)))
                 return &spot;
         }
 
@@ -342,15 +370,15 @@ namespace Bots
         return found;
     }
 
-    TownSpot const* BotWorld::pickCity(uint32_t teamBit, std::mt19937& rng) const
+    TownSpot const* BotWorld::pickCity(uint32_t teamBit, std::mt19937& rng, int32_t mapId /*= -1*/) const
     {
         if (m_cities.empty())
             return nullptr;
 
-        for (int attempt = 0; attempt < 64; ++attempt)
+        for (int attempt = 0; attempt < (mapId < 0 ? 64 : 500); ++attempt)
         {
             TownSpot const& town = m_towns[m_cities[rng() % m_cities.size()]];
-            if ((town.teams & teamBit) != 0)
+            if ((town.teams & teamBit) != 0 && (mapId < 0 || town.mapId == static_cast<uint32_t>(mapId)))
                 return &town;
         }
 
