@@ -1153,23 +1153,38 @@
 ################################################################################
 # Test Bots
 #
-#    FOR TESTING ONLY. Characters that the server plays itself: they walk
-#    around their starting zone, attack creatures, cast their spells and loot.
-#    They are real players for the rest of the server and put load on maps,
-#    layers and the database. Their characters are named Botaaaaa, Botaaaab,
-#    ... and belong to account ids from 1879048192 up, which do not exist on
-#    the logon server.
+#    FOR TESTING ONLY. Characters that the server plays itself. They are real
+#    players for the rest of the server and put load on maps, layers and the
+#    database, but they have no connection: nothing is sent to a client.
+#    Their characters are named Botaaaaa, Botaaaab, ... and belong to account
+#    ids from 1879048192 up, which do not exist on the logon server.
 #
 #    This section is optional.
 #
 #    AutoSpawn
-#        Number of bots that log in when the server has started.
+#        Number of bots that log in when the server has started (at most 5000).
 #        GM commands: .bot add <count>, .bot remove [count], .bot status
 #        Default: 0 (no bots)
 #
+#    Realistic
+#        1: the bots are spread over all continents like players. Each gets
+#           the level of its place, the spells of its class trainers and
+#           equipment. Most hunt alone, rest, ride to the next place, sell in
+#           a town, run back to their corpse and talk. Some stand in cities,
+#           some hunt in parties, some parties go into dungeons.
+#        0: every bot stays at level 1 in its starting zone.
+#        Default: 1
+#
+#    SessionMinutes
+#        Average length of a play session. After it a bot that plays alone
+#        logs out and comes back one to three minutes later. 0: never.
+#        Default: 20
+#
 ################################################################################
 
-<TestBots AutoSpawn = "0">
+<TestBots AutoSpawn      = "0"
+          Realistic      = "1"
+          SessionMinutes = "20">
 
 ################################################################################
 # Map Partitioning

@@ -360,6 +360,8 @@ public:
     struct TestBotSettings
     {
         uint32_t autoSpawn;             // bots that log in when the server has started
+        bool realistic;                 // spread over the world at matching levels, parties, dungeons, towns
+        uint32_t sessionMinutes;        // average play session before a bot logs out for a while, 0: never
     } bots;
 
     // world.conf - Map Partitioning

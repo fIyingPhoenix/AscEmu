@@ -195,6 +195,8 @@ WorldConfig::WorldConfig() : mFloatRates{}, mIntRates{}
 
     // world.conf - TestBots
     bots.autoSpawn = 0;
+    bots.realistic = true;
+    bots.sessionMinutes = 20;
 
     // world.conf - Map Partitioning
     partitioning.isEnabled = false;
@@ -567,6 +569,8 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
 
     // world.conf - TestBots, the section may be missing
     bots.autoSpawn = static_cast<uint32_t>(std::max(0, Config.MainConfig.getIntDefault("TestBots", "AutoSpawn", 0)));
+    bots.realistic = Config.MainConfig.getBoolDefault("TestBots", "Realistic", true);
+    bots.sessionMinutes = static_cast<uint32_t>(std::max(0, Config.MainConfig.getIntDefault("TestBots", "SessionMinutes", 20)));
     if (layering.maxPlayersPerLayer == 0)
     {
         sLogger.failure("Layering MaxPlayersPerLayer is set to 0. Overriding it to the default value of 400");

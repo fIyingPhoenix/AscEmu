@@ -4,20 +4,29 @@ This file is released under the MIT license. See README-MIT for more information
 */
 
 #include "BotMgr.hpp"
+#include "BotWorld.hpp"
 
+#include "Chat/ChatDefines.hpp"
 #include "Logging/Logger.hpp"
+#include "Management/Group.h"
+#include "Management/ItemInterface.h"
+#include "Management/ItemProperties.hpp"
 #include "Management/Loot/Loot.hpp"
 #include "Management/ObjectMgr.hpp"
 #include "Map/Management/MapMgr.hpp"
+#include "Map/Maps/BaseMap.hpp"
 #include "Map/Maps/WorldMap.hpp"
 #include "Map/Visibility/SpatialIndex.hpp"
 #include "Movement/MovementManager.h"
 #include "Movement/Spline/MoveSpline.h"
 #include "Network/WorldPacket.hpp"
+#include "Objects/Item.hpp"
+#include "Objects/ItemDefines.hpp"
 #include "Objects/Units/Creatures/Creature.h"
 #include "Objects/Units/Players/Player.hpp"
 #include "Server/DatabaseDefinition.hpp"
 #include "Server/World.h"
+#include "Server/WorldConfig.h"
 #include "Server/WorldSession.h"
 #include "Spell/Definitions/SpellEffects.hpp"
 #include "Spell/Definitions/SpellFailure.hpp"
@@ -30,6 +39,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include <cmath>
 #include <map>
 #include <memory>
+#include <random>
 
 using namespace Bots;
 
@@ -65,6 +75,37 @@ namespace
 
     constexpr uint32_t MoveIdChase = 0xB071;
     constexpr uint32_t MoveIdWander = 0xB072;
+    constexpr uint32_t MoveIdTravel = 0xB073;
+
+    constexpr uint32_t MountDisplay = 2404;        // a brown horse
+    constexpr uint32_t HearthstoneEntry = 6948;
+    constexpr uint32_t MaxDungeonParties = 60;     // every one is an instance with its own thread
+
+    // out of 100 blocks of ten bots
+    constexpr uint32_t DungeonBlocks = 8;
+    constexpr uint32_t PartyBlocks = 20;
+    // out of 100 bots that are not in a party
+    constexpr uint32_t CityBots = 20;
+
+    const char* const Phrases[] =
+    {
+        "anyone seen the quest giver around here?",
+        "lfg, dps here",
+        "how do i get to the flight master",
+        "selling leather, whisper me",
+        "is this mob bugged or is it me",
+        "brb",
+        "nice, new boots",
+        "where does this drop?",
+        "need one more for the elite quest",
+        "anyone else lagging?",
+        "ty",
+        "gz!",
+        "wts some greens, cheap",
+        "which way to the inn",
+    };
+
+    Bots::BotWorld s_world;
 
     // "Botaaaab": letters only, one name per index
     std::string botName(uint32_t index)
@@ -99,6 +140,19 @@ namespace
     {
         timer = timer > diff ? timer - diff : 0;
     }
+
+    float distance2d(LocationVector const& left, LocationVector const& right)
+    {
+        const float dx = left.x - right.x;
+        const float dy = left.y - right.y;
+        return std::sqrt(dx * dx + dy * dy);
+    }
+
+    bool onContinent(Player& bot)
+    {
+        WorldMap* map = bot.getWorldMap();
+        return map != nullptr && map->getBaseMap() != nullptr && map->getBaseMap()->isWorldMap();
+    }
 }
 
 BotMgr& BotMgr::getInstance()
@@ -118,11 +172,14 @@ void BotMgr::initialize(uint32_t autoSpawn)
             return;
 
         m_initialized = true;
+        m_realistic = worldConfig.bots.realistic;
+        m_sessionMinutes = worldConfig.bots.sessionMinutes;
+        m_levelCap = worldConfig.player.playerLevelCap != 0 ? worldConfig.player.playerLevelCap : 80;
 
         // a bot that was online when the server stopped would be refused at its next login
-        CharacterDatabase.execute("UPDATE characters SET online = 0 WHERE acct >= %u", BotAccountBase);
+        CharacterDatabase.waitExecute("UPDATE characters SET online = 0 WHERE acct >= %u", BotAccountBase);
 
-        if (auto result = CharacterDatabase.query("SELECT guid, acct FROM characters WHERE acct >= %u ORDER BY acct", BotAccountBase))
+        if (auto result = CharacterDatabase.query("SELECT guid, acct, mapId, positionX, positionY FROM characters WHERE acct >= %u ORDER BY acct", BotAccountBase))
         {
             do
             {
@@ -140,8 +197,13 @@ void BotMgr::initialize(uint32_t autoSpawn)
                 // one character per bot account
                 if (m_records[index].guidLow == 0)
                 {
-                    m_records[index].accountId = accountId;
-                    m_records[index].guidLow = guidLow;
+                    Record& record = m_records[index];
+                    record.accountId = accountId;
+                    record.guidLow = guidLow;
+                    record.savedKnown = true;
+                    record.savedMap = fields[2].asUint32();
+                    record.savedX = fields[3].asFloat();
+                    record.savedY = fields[4].asFloat();
                 }
             } while (result->nextRow());
         }
@@ -154,7 +216,7 @@ void BotMgr::initialize(uint32_t autoSpawn)
             known += record.guidLow != 0 ? 1 : 0;
 
         if (known != 0 || autoSpawn != 0)
-            sLogger.info("TestBots : {} bot characters in the database, {} are started now", known, autoSpawn);
+            sLogger.info("TestBots : {} bot characters in the database, {} are started now ({} mode)", known, autoSpawn, m_realistic ? "realistic" : "simple");
 
         m_logging = autoSpawn != 0;
     }
@@ -175,6 +237,13 @@ uint32_t BotMgr::addBots(uint32_t count)
     if (m_stopped || !m_initialized)
         return 0;
 
+    if (m_realistic && !s_world.isReady())
+    {
+        s_world.build(m_levelCap);
+        if (!s_world.isReady())
+            m_realistic = false;
+    }
+
     uint32_t started = 0;
     uint32_t delay = 500;
 
@@ -184,9 +253,11 @@ uint32_t BotMgr::addBots(uint32_t count)
         if (sWorld.getSessionByAccountId(record.accountId) != nullptr)
             return;
 
+        record.wanted = true;
         record.loginDelay = delay;
         record.loginWait = 0;
         record.loginRequested = false;
+        record.restartIn = 0;
         startSession(record);
 
         delay += 20;
@@ -198,7 +269,7 @@ uint32_t BotMgr::addBots(uint32_t count)
         if (started >= count)
             break;
 
-        if (record.session == nullptr && record.guidLow != 0)
+        if (!record.wanted && record.guidLow != 0)
             startOne(record);
     }
 
@@ -213,7 +284,7 @@ uint32_t BotMgr::addBots(uint32_t count)
         }
 
         Record& record = m_records[index];
-        if (record.session != nullptr || record.guidLow != 0)
+        if (record.wanted || record.guidLow != 0)
             continue;
 
         if (sWorld.getSessionByAccountId(record.accountId) != nullptr)
@@ -224,10 +295,20 @@ uint32_t BotMgr::addBots(uint32_t count)
         if (started == before)
             continue;
 
-        if (!createCharacter(record, index))
+        WorldSession* session = nullptr;
         {
-            record.session->SetLogoutTimer(1);
+            std::lock_guard<std::mutex> sessionGuard(m_sessionMutex);
+            session = record.session;
+        }
+
+        // the session is new and belongs to this thread until its character is in the world
+        if (session == nullptr || !createCharacter(record, index, session))
+        {
+            std::lock_guard<std::mutex> sessionGuard(m_sessionMutex);
+            if (record.session != nullptr)
+                record.session->SetLogoutTimer(1);
             record.session = nullptr;
+            record.wanted = false;
             --started;
             continue;
         }
@@ -240,7 +321,9 @@ uint32_t BotMgr::addBots(uint32_t count)
 
 void BotMgr::startSession(Record& record)
 {
-    auto session = std::make_unique<WorldSession>(record.accountId, "TESTBOT" + std::to_string(record.accountId - BotAccountBase), nullptr);
+    const uint32_t index = record.accountId - BotAccountBase;
+
+    auto session = std::make_unique<WorldSession>(record.accountId, "TESTBOT" + std::to_string(index), nullptr);
     WorldSession* raw = session.get();
 
     raw->setBotState(std::make_unique<BotState>());
@@ -250,13 +333,18 @@ void BotMgr::startSession(Record& record)
     for (uint8_t i = 0; i < 8; ++i)
         raw->SetAccountData(i, nullptr, true, 0);
 
+    {
+        std::lock_guard<std::mutex> sessionGuard(m_sessionMutex);
+        record.session = raw;
+    }
+
+    record.countedLogin = false;
+
     sWorld.addGlobalSession(raw);
     sWorld.addSession(std::move(session));
-
-    record.session = raw;
 }
 
-bool BotMgr::createCharacter(Record& record, uint32_t index)
+bool BotMgr::createCharacter(Record& record, uint32_t index, WorldSession* session)
 {
     std::string name = botName(index);
     if (sObjectMgr.getCachedCharacterInfoByName(name) != nullptr)
@@ -280,7 +368,7 @@ bool BotMgr::createCharacter(Record& record, uint32_t index)
         create._class = combo.cls;
         create.gender = static_cast<uint8_t>(index % 2);
 
-        newPlayer->setSession(record.session);
+        newPlayer->setSession(session);
         if (!newPlayer->create(create))
         {
             newPlayer->m_isReadyToBeRemoved = true;
@@ -308,6 +396,10 @@ bool BotMgr::createCharacter(Record& record, uint32_t index)
         sObjectMgr.addCachedCharacterInfo(std::move(playerInfo));
 
         record.guidLow = newPlayer->getGuidLow();
+        record.savedKnown = true;
+        record.savedMap = newPlayer->GetMapId();
+        record.savedX = newPlayer->GetPositionX();
+        record.savedY = newPlayer->GetPositionY();
 
         newPlayer->m_isReadyToBeRemoved = true;
         delete newPlayer;
@@ -316,6 +408,136 @@ bool BotMgr::createCharacter(Record& record, uint32_t index)
 
     sLogger.failure("TestBots : no race and class of the bot list can be created on this realm");
     return false;
+}
+
+void BotMgr::makePlan(Record& record, uint32_t index)
+{
+    record.planned = true;
+    record.plan = Plan{};
+
+    CachedCharacterInfo const* info = sObjectMgr.getCachedCharacterInfo(record.guidLow);
+    if (!m_realistic || info == nullptr)
+        return;
+
+    Plan& plan = record.plan;
+    plan.teamBit = info->team == TEAM_ALLIANCE ? TeamBitAlliance : TeamBitHorde;
+    const uint32_t team = info->team == TEAM_ALLIANCE ? 0 : 1;
+
+    // ten bots in a row share a fate: a dungeon party, a hunting party, or each on its own
+    const uint32_t block = index / 10;
+    std::mt19937 blockRng(block * 2654435761u + 17u);
+    const uint32_t blockRoll = blockRng() % 100;
+
+    if (blockRoll < DungeonBlocks + PartyBlocks)
+    {
+        const bool dungeonBlock = blockRoll < DungeonBlocks;
+        DungeonSpot const* dungeon = dungeonBlock ? s_world.pickDungeon(blockRng) : nullptr;
+
+        std::mt19937 teamRng(block * 40503u + team * 7919u + 3u);
+        GrindSpot const* ground = dungeon == nullptr ? s_world.pickGrind(plan.teamBit, teamRng) : nullptr;
+
+        const uint32_t partyKey = block * 2 + team + 1;
+
+        std::lock_guard<std::mutex> partyGuard(m_partyMutex);
+        Party& party = m_parties[partyKey];
+
+        const bool isMember = std::find(party.members.begin(), party.members.end(), record.guidLow) != party.members.end();
+        const bool newDungeonParty = dungeon != nullptr && party.members.empty();
+
+        if ((isMember || party.members.size() < 5) && (dungeon != nullptr || ground != nullptr) && !(newDungeonParty && m_dungeonParties >= MaxDungeonParties))
+        {
+            if (!isMember)
+            {
+                if (party.members.empty())
+                {
+                    party.leaderGuid = record.guidLow;
+                    if (dungeon != nullptr)
+                        ++m_dungeonParties;
+                }
+
+                party.members.push_back(record.guidLow);
+            }
+
+            plan.partyKey = partyKey;
+            plan.leaderGuid = party.leaderGuid;
+
+            if (dungeon != nullptr)
+            {
+                plan.role = Role::Dungeon;
+                plan.level = dungeon->level;
+                plan.homeMap = dungeon->outsideMapId;
+                plan.home = dungeon->outside;
+                plan.dungeonMap = dungeon->mapId;
+                plan.dungeonEntrance = dungeon->entrance;
+            }
+            else
+            {
+                plan.role = Role::Party;
+                plan.level = std::min(ground->level + 2, m_levelCap);
+                plan.homeMap = ground->mapId;
+                plan.home = ground->pos;
+            }
+
+            return;
+        }
+    }
+
+    std::mt19937 rng(index * 2246822519u + 101u);
+
+    if (rng() % 100 < CityBots)
+    {
+        if (TownSpot const* city = s_world.pickCity(plan.teamBit, rng); city != nullptr && !city->points.empty())
+        {
+            plan.role = Role::City;
+            // half of the people in a city are at the top level
+            plan.level = rng() % 2 == 0 ? m_levelCap : 10 + rng() % (m_levelCap > 10 ? m_levelCap - 9 : 1);
+            plan.homeMap = city->mapId;
+            plan.home = city->points[rng() % city->points.size()];
+            plan.cityPoints = city->points;
+            return;
+        }
+    }
+
+    if (GrindSpot const* ground = s_world.pickGrind(plan.teamBit, rng))
+    {
+        plan.role = Role::Solo;
+        plan.level = std::min(ground->level + 2, m_levelCap);
+        plan.homeMap = ground->mapId;
+        plan.home = ground->pos;
+    }
+}
+
+void BotMgr::placeCharacter(Record& record)
+{
+    record.placed = true;
+
+    if (record.plan.role == Role::Simple)
+        return;
+
+    Plan const& plan = record.plan;
+
+    if (record.savedKnown && record.savedMap == plan.homeMap)
+    {
+        const float dx = record.savedX - plan.home.x;
+        const float dy = record.savedY - plan.home.y;
+        if (dx * dx + dy * dy < 700.0f * 700.0f)
+            return;
+    }
+
+    // The character is offline: it logs in where its row says. A login also puts it into a
+    // layer, which a teleport after the login would not do.
+    CharacterDatabase.waitExecute("UPDATE characters SET mapId = %u, positionX = %f, positionY = %f, positionZ = %f, instance_id = 0 WHERE guid = %u AND online = 0",
+        plan.homeMap, plan.home.x, plan.home.y, plan.home.z + 0.5f, record.guidLow);
+}
+
+uint32_t BotMgr::sessionLength(Record const& record) const
+{
+    // a party stays together
+    if (m_sessionMinutes == 0 || (record.plan.role != Role::Solo && record.plan.role != Role::City))
+        return 0;
+
+    const uint32_t base = m_sessionMinutes * 60000u;
+    return base / 2 + Util::getRandomUInt(base);
 }
 
 uint32_t BotMgr::removeBots(uint32_t count)
@@ -328,14 +550,18 @@ uint32_t BotMgr::removeBots(uint32_t count)
         if (count != 0 && removed >= count)
             break;
 
-        if (itr->session == nullptr)
+        if (!itr->wanted)
             continue;
 
-        // the thread that updates the session logs the character out and deletes the session
-        itr->session->SetLogoutTimer(1);
-        itr->session = nullptr;
+        itr->wanted = false;
         itr->loginRequested = false;
         ++removed;
+
+        // the thread that updates the session logs the character out and deletes the session
+        std::lock_guard<std::mutex> sessionGuard(m_sessionMutex);
+        if (itr->session != nullptr)
+            itr->session->SetLogoutTimer(1);
+        itr->session = nullptr;
     }
 
     return removed;
@@ -343,14 +569,12 @@ uint32_t BotMgr::removeBots(uint32_t count)
 
 void BotMgr::onSessionDestroyed(WorldSession const* session)
 {
-    std::lock_guard<std::recursive_mutex> guard(m_mutex);
+    // called with locks of the world held: only the session mutex here
+    std::lock_guard<std::mutex> sessionGuard(m_sessionMutex);
     for (Record& record : m_records)
     {
         if (record.session == session)
-        {
             record.session = nullptr;
-            record.loginRequested = false;
-        }
     }
 }
 
@@ -358,6 +582,8 @@ void BotMgr::shutdown()
 {
     std::lock_guard<std::recursive_mutex> guard(m_mutex);
     m_stopped = true;
+
+    std::lock_guard<std::mutex> sessionGuard(m_sessionMutex);
     for (Record& record : m_records)
         record.session = nullptr;
 }
@@ -377,11 +603,52 @@ void BotMgr::update(uint32_t diff)
         if (m_stopped || !m_initialized)
             return;
 
-        for (Record& record : m_records)
+        for (uint32_t index = 0; index < m_records.size(); ++index)
         {
-            WorldSession* session = record.session;
-            if (session == nullptr || record.guidLow == 0)
+            Record& record = m_records[index];
+            if (!record.wanted || record.guidLow == 0)
                 continue;
+
+            // what the session is doing. A session that belongs to a map can be deleted by that
+            // map at any time, so nothing of it is touched outside the lock. One that belongs to
+            // the world (before the login, between two maps) is only deleted by this thread.
+            WorldSession* session = nullptr;
+            Player* player = nullptr;
+            bool worldOwned = false;
+            bool loggingIn = false;
+            {
+                std::lock_guard<std::mutex> sessionGuard(m_sessionMutex);
+                session = record.session;
+                if (session != nullptr)
+                {
+                    worldOwned = session->IsGlobalUpdateOwner();
+                    player = session->GetPlayer();
+                    loggingIn = session->m_loggingInPlayer != nullptr;
+                }
+            }
+
+            // logged out for a while: back when the old session is gone
+            if (session == nullptr)
+            {
+                if (record.restartIn > diff)
+                {
+                    record.restartIn -= diff;
+                    continue;
+                }
+
+                if (sWorld.getSessionByAccountId(record.accountId) != nullptr)
+                {
+                    record.restartIn = 2000;
+                    continue;
+                }
+
+                record.loginDelay = 3000;      // the save of the logout is written first
+                record.loginWait = 0;
+                record.loginRequested = false;
+                record.restartIn = 0;
+                startSession(record);
+                continue;
+            }
 
             if (!record.loginRequested)
             {
@@ -391,21 +658,33 @@ void BotMgr::update(uint32_t diff)
                     continue;
                 }
 
+                if (!worldOwned)
+                    continue;
+
+                if (!record.planned)
+                    makePlan(record, index);
+
+                if (!record.placed)
+                    placeCharacter(record);
+
+                if (BotState* state = session->getBotState())
+                    state->plan = record.plan;
+
                 record.loginDelay = 0;
                 record.loginRequested = true;
                 record.loginWait = 0;
+                record.sessionLeft = sessionLength(record);
 
-                if (session->GetPlayer() == nullptr && session->m_loggingInPlayer == nullptr && sObjectMgr.getPlayer(record.guidLow) == nullptr)
+                if (player == nullptr && !loggingIn && sObjectMgr.getPlayer(record.guidLow) == nullptr)
                     session->continuePlayerLogin(record.guidLow);
 
                 continue;
             }
 
-            Player* player = session->GetPlayer();
             if (player == nullptr)
             {
                 // the login did not get through (the character row was not written yet): again
-                if (session->m_loggingInPlayer == nullptr)
+                if (!loggingIn)
                 {
                     record.loginWait += diff;
                     if (record.loginWait >= 30000)
@@ -419,14 +698,44 @@ void BotMgr::update(uint32_t diff)
 
             record.loginWait = 0;
 
+            if (!record.countedLogin)
+            {
+                record.countedLogin = true;
+                ++m_logins;
+            }
+
             // A change of map or layer waits for the client to say that it has loaded the new
             // world. A bot has no client. Between two maps the session belongs to the world
             // thread, which is this one.
-            if (session->IsGlobalUpdateOwner() && !player->IsInWorld() && player->isTransferPending() &&
-                player->getTeleportState() == Player::TeleportState::PENDING_ACK)
+            if (worldOwned)
             {
-                WorldPacket noData;
-                session->handleMoveWorldportAckOpcode(noData);
+                if (!player->IsInWorld() && player->isTransferPending() && player->getTeleportState() == Player::TeleportState::PENDING_ACK)
+                {
+                    WorldPacket noData;
+                    session->handleMoveWorldportAckOpcode(noData);
+                }
+                continue;
+            }
+
+            // the end of a play session: out, and back after a break
+            if (record.sessionLeft != 0)
+            {
+                if (record.sessionLeft > diff)
+                {
+                    record.sessionLeft -= diff;
+                }
+                else
+                {
+                    record.sessionLeft = 0;
+                    record.restartIn = 30000 + Util::getRandomUInt(150000);
+                    record.loginRequested = false;
+                    ++m_logouts;
+
+                    std::lock_guard<std::mutex> sessionGuard(m_sessionMutex);
+                    if (record.session != nullptr)
+                        record.session->SetLogoutTimer(1);
+                    record.session = nullptr;
+                }
             }
         }
 
@@ -447,6 +756,11 @@ void BotMgr::update(uint32_t diff)
         sLogger.info("TestBots : {} bots, {} in world, kills {}, casts {}, looted items {}, looted copper {}, deaths {}, walks {}",
             totals.bots, totals.inWorld, totals.kills, totals.casts, totals.lootedItems, totals.lootedCopper, totals.deaths, totals.walks);
 
+        if (m_realistic)
+            sLogger.info("TestBots : roles solo={} city={} party={} dungeon={} | journeys={} corpseRuns={} townVisits={} chats={} logins={} logouts={} parties={} dungeonEntries={}",
+                totals.solo, totals.city, totals.party, totals.dungeon, totals.journeys, totals.corpseRuns, totals.townVisits, totals.chats, totals.logins, totals.logouts,
+                totals.partiesFormed, totals.dungeonEntries);
+
         // how long the maps with players need for one pass of their loop
         std::vector<MapMgr::MapLoad> loads = sMapMgr.takeMapLoads();
         std::erase_if(loads, [](MapMgr::MapLoad const& load) { return load.players == 0 || load.updates == 0; });
@@ -456,13 +770,16 @@ void BotMgr::update(uint32_t diff)
         {
             float sum = 0.0f;
             float highest = 0.0f;
+            uint32_t instances = 0;
             for (const MapMgr::MapLoad& load : loads)
             {
                 sum += load.avgMs;
                 highest = std::max(highest, load.maxMs);
+                if (load.mapId != 0 && load.mapId != 1 && load.mapId != 530 && load.mapId != 571)
+                    ++instances;
             }
 
-            sLogger.info("TestBots : load maps={} avgMs={:.2f} worstAvgMs={:.2f} maxMs={:.1f}", loads.size(), sum / static_cast<float>(loads.size()), loads.front().avgMs, highest);
+            sLogger.info("TestBots : load maps={} avgMs={:.2f} worstAvgMs={:.2f} maxMs={:.1f} dungeonMaps={}", loads.size(), sum / static_cast<float>(loads.size()), loads.front().avgMs, highest, instances);
 
             for (size_t i = 0; i < loads.size() && i < 4; ++i)
                 sLogger.info("TestBots : map {} instance {}: {} players, update avg {:.2f} ms, max {:.1f} ms, {} updates",
@@ -480,15 +797,39 @@ Totals BotMgr::getTotals() const
     totals.lootedCopper = m_lootedCopper.load();
     totals.deaths = m_deaths.load();
     totals.walks = m_walks.load();
+    totals.journeys = m_journeys.load();
+    totals.corpseRuns = m_corpseRuns.load();
+    totals.townVisits = m_townVisits.load();
+    totals.chats = m_chats.load();
+    totals.logins = m_logins.load();
+    totals.logouts = m_logouts.load();
+    totals.partiesFormed = m_partiesFormed.load();
+    totals.dungeonEntries = m_dungeonEntries.load();
+
+    const uint32_t now = static_cast<uint32_t>(UNIXTIME);
 
     std::lock_guard<std::recursive_mutex> guard(m_mutex);
+    std::lock_guard<std::mutex> sessionGuard(m_sessionMutex);
     for (const Record& record : m_records)
     {
-        if (record.session == nullptr)
+        if (!record.wanted)
             continue;
 
         ++totals.bots;
-        if (BotState const* state = record.session->getBotState(); state != nullptr && state->lastUpdate.load() + 5 >= static_cast<uint32_t>(UNIXTIME))
+
+        switch (record.plan.role)
+        {
+            case Role::Solo:    ++totals.solo; break;
+            case Role::City:    ++totals.city; break;
+            case Role::Party:   ++totals.party; break;
+            case Role::Dungeon: ++totals.dungeon; break;
+            default: break;
+        }
+
+        if (record.session == nullptr)
+            continue;
+
+        if (BotState const* state = record.session->getBotState(); state != nullptr && state->lastUpdate.load() + 5 >= now)
             ++totals.inWorld;
     }
 
@@ -498,24 +839,40 @@ Totals BotMgr::getTotals() const
 std::vector<std::string> BotMgr::describeDistribution() const
 {
     std::map<std::pair<uint32_t, int32_t>, uint32_t> perMap;
+    const uint32_t now = static_cast<uint32_t>(UNIXTIME);
 
     {
         std::lock_guard<std::recursive_mutex> guard(m_mutex);
+        std::lock_guard<std::mutex> sessionGuard(m_sessionMutex);
         for (const Record& record : m_records)
         {
             if (record.session == nullptr)
                 continue;
 
-            if (BotState const* state = record.session->getBotState(); state != nullptr && state->lastUpdate.load() + 5 >= static_cast<uint32_t>(UNIXTIME))
+            if (BotState const* state = record.session->getBotState(); state != nullptr && state->lastUpdate.load() + 5 >= now)
                 ++perMap[{ state->mapId.load(), state->instanceId.load() }];
         }
     }
 
     std::vector<std::string> lines;
     for (const auto& [where, count] : perMap)
+    {
         lines.push_back("map " + std::to_string(where.first) + " instance " + std::to_string(where.second) + ": " + std::to_string(count) + " bots");
+        if (lines.size() >= 40)
+        {
+            lines.push_back("... and " + std::to_string(perMap.size() - lines.size()) + " more maps");
+            break;
+        }
+    }
 
     return lines;
+}
+
+BotMgr::Party BotMgr::partyOf(uint32_t partyKey) const
+{
+    std::lock_guard<std::mutex> partyGuard(m_partyMutex);
+    const auto itr = m_parties.find(partyKey);
+    return itr != m_parties.end() ? itr->second : Party{};
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////
@@ -523,7 +880,7 @@ std::vector<std::string> BotMgr::describeDistribution() const
 
 void BotMgr::updateBot(Player& bot, BotState& state, uint32_t diff)
 {
-    if (!bot.IsInWorld() || bot.getSession() == nullptr)
+    if (!bot.IsInWorld() || bot.getSession() == nullptr || bot.getWorldMap() == nullptr)
         return;
 
     state.mapId = bot.GetMapId();
@@ -534,6 +891,7 @@ void BotMgr::updateBot(Player& bot, BotState& state, uint32_t diff)
     countDown(state.moveTimer, diff);
     countDown(state.lootTimer, diff);
     countDown(state.healTimer, diff);
+    countDown(state.potionTimer, diff);
 
     if (state.thinkTimer > diff)
     {
@@ -545,6 +903,14 @@ void BotMgr::updateBot(Player& bot, BotState& state, uint32_t diff)
     const uint32_t thinkTime = 400 + Util::getRandomUInt(200);
     state.thinkTimer = thinkTime;
 
+    if (state.plan.role == Role::Simple)
+        updateSimple(bot, state, thinkTime);
+    else
+        updateRealistic(bot, state, thinkTime);
+}
+
+void BotMgr::updateSimple(Player& bot, BotState& state, uint32_t thinkTime)
+{
     if (!state.hasHome)
     {
         state.home = bot.GetPosition();
@@ -552,7 +918,7 @@ void BotMgr::updateBot(Player& bot, BotState& state, uint32_t diff)
     }
 
     // dead: wait a moment, then stand up where it fell
-    if (bot.isDead())
+    if (!bot.isAlive())
     {
         if (state.deadTimer == 0)
         {
@@ -572,6 +938,263 @@ void BotMgr::updateBot(Player& bot, BotState& state, uint32_t diff)
     }
     state.deadTimer = 0;
 
+    if (grindStep(bot, state, true, false))
+        return;
+
+    wander(bot, state);
+}
+
+void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
+{
+    countDown(state.homeTimer, thinkTime);
+    countDown(state.travelTimer, thinkTime);
+    countDown(state.errandTimer, thinkTime);
+    countDown(state.bagTimer, thinkTime);
+    countDown(state.chatTimer, thinkTime);
+    countDown(state.idleTimer, thinkTime);
+    countDown(state.partyTimer, thinkTime);
+    countDown(state.enterTimer, thinkTime);
+
+    if (handleDeath(bot, state, thinkTime))
+        return;
+
+    Plan const& plan = state.plan;
+
+    // once per session: the level of the place, the spells and equipment for it
+    if (!state.prepared)
+    {
+        if (bot.isInCombat())
+        {
+            grindStep(bot, state, false, false);
+            return;
+        }
+
+        if (bot.getLevel() != plan.level)
+            s_world.prepareCharacter(bot, plan.level);
+
+        // logs in rested, whatever state it was saved in
+        bot.setHealth(bot.getMaxHealth());
+        if (bot.getPowerType() == POWER_TYPE_MANA)
+            bot.setPower(POWER_TYPE_MANA, bot.getMaxPower(POWER_TYPE_MANA));
+
+        state.prepared = true;
+        state.spellLevel = 0;
+        state.travelTimer = 120000 + Util::getRandomUInt(480000);
+        state.chatTimer = 30000 + Util::getRandomUInt(600000);
+        state.bagTimer = 30000;
+    }
+
+    // not where it belongs (the first login of a character that was somewhere else)
+    const bool inDungeon = plan.role == Role::Dungeon && bot.GetMapId() == plan.dungeonMap;
+    if (!state.hasHome)
+    {
+        if (inDungeon || (bot.GetMapId() == plan.homeMap && distance2d(bot.GetPosition(), plan.home) < 1500.0f))
+        {
+            state.home = bot.GetPosition();
+            state.hasHome = true;
+        }
+        else
+        {
+            if (state.homeTimer == 0 && !bot.isInCombat())
+            {
+                state.homeTimer = 60000;
+                queueTeleport(bot, plan.homeMap, 0, plan.home, false);
+            }
+            return;
+        }
+    }
+
+    // Sits down to eat and drink like a player after a fight. Food gives back about four
+    // percent of health and mana with every bite.
+    if (state.sitting)
+    {
+        if (!bot.isInCombat() && state.eating)
+        {
+            const bool usesMana = bot.getPowerType() == POWER_TYPE_MANA;
+            if (bot.getHealthPct() < 90 || (usesMana && bot.getPowerPct(POWER_TYPE_MANA) < 85))
+            {
+                bot.setHealth(std::min(bot.getMaxHealth(), bot.getHealth() + bot.getMaxHealth() / 25 + 1));
+                if (usesMana)
+                    bot.setPower(POWER_TYPE_MANA, std::min(bot.getMaxPower(POWER_TYPE_MANA), bot.getPower(POWER_TYPE_MANA) + bot.getMaxPower(POWER_TYPE_MANA) / 25 + 1));
+                return;
+            }
+        }
+
+        // a bot that sits in a city gets up when its pause is over
+        if (!bot.isInCombat() && !state.eating && state.idleTimer != 0)
+        {
+            chatter(bot, state);
+            return;
+        }
+
+        state.eating = false;
+        setSitting(bot, state, false);
+    }
+    else if (!bot.isInCombat() && state.targetGuid == 0
+        && (bot.getHealthPct() < 60 || (bot.getPowerType() == POWER_TYPE_MANA && bot.getPowerPct(POWER_TYPE_MANA) < 30)))
+    {
+        if (!bot.movespline->Finalized())
+            bot.stopMoving();
+
+        setMounted(bot, state, false);
+        state.eating = true;
+        setSitting(bot, state, true);
+        return;
+    }
+
+    switch (plan.role)
+    {
+        case Role::Solo:
+            updateSolo(bot, state, thinkTime, true);
+            break;
+
+        case Role::City:
+            updateCity(bot, state);
+            break;
+
+        case Role::Party:
+            if (plan.leaderGuid == bot.getGuidLow())
+            {
+                if (state.partyTimer == 0)
+                {
+                    state.partyTimer = 10000;
+                    formParty(bot, state);
+                }
+                updateSolo(bot, state, thinkTime, false);
+            }
+            else if (Player* leader = playerOnSameMap(bot, plan.leaderGuid))
+            {
+                updateMember(bot, state, *leader);
+            }
+            else
+            {
+                // the leader is not here (yet): hunt on the spot
+                if (!grindStep(bot, state, true, false))
+                    wander(bot, state);
+            }
+            break;
+
+        case Role::Dungeon:
+            if (plan.leaderGuid == bot.getGuidLow())
+                updateDungeonLeader(bot, state, thinkTime);
+            else
+                updateDungeonMember(bot, state, thinkTime);
+            break;
+
+        default:
+            break;
+    }
+}
+
+bool BotMgr::handleDeath(Player& bot, BotState& state, uint32_t thinkTime)
+{
+    if (bot.isAlive())
+    {
+        state.deadTimer = 0;
+        state.ghostTimer = 0;
+        state.repopAsked = false;
+        return false;
+    }
+
+    // saved dead when the server stopped: up again, this is not a death of this run
+    if (!state.prepared && state.deadTimer == 0)
+    {
+        bot.setResurrect();
+        return true;
+    }
+
+    if (state.deadTimer == 0)
+    {
+        ++m_deaths;
+        bot.eventAttackStop();
+        state.targetGuid = 0;
+        state.lootGuid = 0;
+        state.travelling = false;
+        state.errand = 0;
+        setMounted(bot, state, false);
+        state.sitting = false;
+    }
+
+    state.deadTimer += thinkTime;
+
+    // in a dungeon somebody of the party brings it back
+    if (!onContinent(bot))
+    {
+        if (state.deadTimer >= 8000)
+            bot.setResurrect();
+        return true;
+    }
+
+    if (bot.getDeathState() == JUST_DIED)
+    {
+        if (state.deadTimer >= 3000 && !state.repopAsked)
+        {
+            // releases the spirit: a corpse stays and the ghost stands at the graveyard. It moves
+            // the player, so it runs between two updates of the map.
+            state.repopAsked = true;
+
+            WorldMap* map = bot.getWorldMap();
+            const uint32_t guidLow = bot.getGuidLow();
+            map->queueMapTask([map, guidLow]()
+            {
+                Player* player = sObjectMgr.getPlayer(guidLow);
+                if (player != nullptr && player->IsInWorld() && player->getWorldMap() == map && player->getDeathState() == JUST_DIED)
+                    player->repopRequest();
+            });
+        }
+        else if (state.deadTimer >= 30000)
+        {
+            bot.setResurrect();
+        }
+        return true;
+    }
+
+    // a ghost: back to the corpse
+    if (state.ghostTimer == 0)
+    {
+        state.ghostLastPos = bot.GetPosition();
+        state.ghostStuckTimer = 0;
+    }
+
+    state.ghostTimer += thinkTime;
+
+    if (!bot.hasCorpseData() || bot.getCorpseMapId() != bot.GetMapId() || state.ghostTimer > 240000)
+    {
+        bot.setResurrect();
+        return true;
+    }
+
+    const LocationVector corpse = bot.getCorpseLocation();
+    if (distance2d(bot.GetPosition(), corpse) < 25.0f)
+    {
+        // the corpse can be taken back half a minute after the death
+        if (state.ghostTimer >= 32000)
+        {
+            bot.resurrect();
+            bot.setHealth(bot.getMaxHealth() / 4 * 3);
+            ++m_corpseRuns;
+        }
+        return true;
+    }
+
+    travelStep(bot, state, corpse);
+
+    // a ghost that does not get ahead is put next to its corpse
+    state.ghostStuckTimer += thinkTime;
+    if (state.ghostStuckTimer >= 8000)
+    {
+        if (distance2d(bot.GetPosition(), state.ghostLastPos) < 5.0f)
+            bot.teleport(corpse, bot.getWorldMap());
+
+        state.ghostLastPos = bot.GetPosition();
+        state.ghostStuckTimer = 0;
+    }
+
+    return true;
+}
+
+bool BotMgr::grindStep(Player& bot, BotState& state, bool searchNew, bool elitesToo)
+{
     if (state.spellLevel != bot.getLevel())
         rebuildSpells(bot, state);
 
@@ -584,10 +1207,17 @@ void BotMgr::updateBot(Player& bot, BotState& state, uint32_t diff)
             {
                 ++m_casts;
                 state.healTimer = 6000;
-                return;
+                return true;
             }
         }
         state.healTimer = 2000;
+    }
+
+    // a healing potion when it gets close, once a minute
+    if (bot.getHealthPct() < 35 && state.potionTimer == 0 && bot.isInCombat())
+    {
+        state.potionTimer = 60000;
+        bot.setHealth(std::min(bot.getMaxHealth(), bot.getHealth() + bot.getMaxHealth() * 2 / 5));
     }
 
     Unit* victim = state.targetGuid != 0 ? bot.getWorldMapUnit(state.targetGuid) : nullptr;
@@ -619,20 +1249,478 @@ void BotMgr::updateBot(Player& bot, BotState& state, uint32_t diff)
     if (victim == nullptr)
     {
         if (state.lootGuid != 0 && !bot.isInCombat() && tryLoot(bot, state))
-            return;
+            return true;
 
-        victim = findTarget(bot);
+        victim = findTarget(bot, !searchNew, elitesToo);
         if (victim != nullptr)
             state.targetGuid = victim->getGuid();
     }
 
-    if (victim != nullptr)
+    if (victim == nullptr)
+        return false;
+
+    setSitting(bot, state, false);
+    setMounted(bot, state, false);
+    fight(bot, state, *victim);
+    return true;
+}
+
+void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bool errands)
+{
+    // on the road only what attacks is fought
+    if (grindStep(bot, state, !state.travelling, false))
+        return;
+
+    if (state.travelling)
     {
-        fight(bot, state, *victim);
+        setMounted(bot, state, true);
+
+        if (!travelStep(bot, state, state.travelTarget))
+            return;
+
+        state.travelling = false;
+        setMounted(bot, state, false);
+        state.home = bot.GetPosition();
+
+        if (state.errand == 1)
+        {
+            // in the town: sell, repair, look around
+            sellAndRepair(bot);
+            ++m_townVisits;
+            state.errand = 2;
+            state.errandTimer = 20000 + Util::getRandomUInt(40000);
+        }
+        else
+        {
+            state.errand = 0;
+            ++m_journeys;
+        }
         return;
     }
 
+    if (state.errand == 2)
+    {
+        if (state.errandTimer != 0)
+        {
+            chatter(bot, state);
+            return;
+        }
+
+        state.errand = 3;
+        state.travelling = true;
+        state.travelTarget = state.huntingGround;
+        return;
+    }
+
+    if (errands && state.bagTimer == 0)
+    {
+        state.bagTimer = 30000;
+
+        if (usedBackpackSlots(bot) >= 12)
+        {
+            if (TownSpot const* town = s_world.nearestTown(bot.GetMapId(), bot.GetPosition(), state.plan.teamBit, 2500.0f))
+            {
+                state.errand = 1;
+                state.huntingGround = state.home;
+                state.travelling = true;
+                state.travelTarget = town->points.empty() ? town->pos : town->points[Util::getRandomUInt(static_cast<uint32_t>(town->points.size()) - 1)];
+                return;
+            }
+
+            // no town in reach: the junk is thrown away
+            sellAndRepair(bot);
+        }
+    }
+
+    // the creatures here are known by now: on to the next place
+    if (state.travelTimer == 0)
+    {
+        state.travelTimer = 240000 + Util::getRandomUInt(480000);
+
+        std::mt19937 rng(Util::getRandomUInt(0x7FFFFFFF));
+        if (GrindSpot const* next = s_world.pickGrindNear(bot.GetMapId(), bot.GetPosition(), bot.getLevel(), state.plan.teamBit, rng))
+        {
+            state.travelling = true;
+            state.travelTarget = next->pos;
+            return;
+        }
+    }
+
+    chatter(bot, state);
     wander(bot, state);
+}
+
+void BotMgr::updateCity(Player& bot, BotState& state)
+{
+    if (grindStep(bot, state, false, false))
+        return;
+
+    if (state.travelling)
+    {
+        if (travelStep(bot, state, state.travelTarget))
+        {
+            state.travelling = false;
+            state.idleTimer = 15000 + Util::getRandomUInt(75000);
+            if (Util::getRandomUInt(4) == 0)
+                setSitting(bot, state, true);
+        }
+        return;
+    }
+
+    if (state.idleTimer != 0)
+    {
+        chatter(bot, state);
+        return;
+    }
+
+    if (state.plan.cityPoints.empty())
+        return;
+
+    // to the next vendor, trainer, banker: a few steps beside it
+    const LocationVector& point = state.plan.cityPoints[Util::getRandomUInt(static_cast<uint32_t>(state.plan.cityPoints.size()) - 1)];
+    state.travelTarget = LocationVector(point.x + Util::getRandomFloat(-4.0f, 4.0f), point.y + Util::getRandomFloat(-4.0f, 4.0f), point.z, 0.0f);
+    state.travelling = true;
+    setSitting(bot, state, false);
+}
+
+void BotMgr::updateMember(Player& bot, BotState& state, Player& leader)
+{
+    // what the leader fights is fought first
+    if (state.targetGuid == 0 && leader.isInCombat() && leader.getTargetGuid() != 0)
+    {
+        Unit* target = bot.getWorldMapUnit(leader.getTargetGuid());
+        if (target != nullptr && target->isAlive() && bot.isValidAttackableTarget(target) && bot.CalcDistance(target) < LeashRange)
+            state.targetGuid = target->getGuid();
+    }
+
+    if (grindStep(bot, state, false, true))
+        return;
+
+    const float distance = bot.CalcDistance(&leader);
+
+    // rides when the leader rides
+    setMounted(bot, state, leader.isMounted() && distance > 8.0f);
+
+    if (distance > 250.0f)
+    {
+        bot.teleport(leader.GetPosition(), bot.getWorldMap());
+        return;
+    }
+
+    if (distance > 9.0f)
+        moveNear(bot, state, leader, 4.0f);
+    else
+        chatter(bot, state);
+}
+
+void BotMgr::updateDungeonLeader(Player& bot, BotState& state, uint32_t thinkTime)
+{
+    Plan const& plan = state.plan;
+    const bool inside = bot.GetMapId() == plan.dungeonMap;
+
+    if (state.partyTimer == 0)
+    {
+        state.partyTimer = 10000;
+        formParty(bot, state);
+    }
+
+    if (inside)
+    {
+        if (state.dungeonStage != 2)
+        {
+            state.dungeonStage = 2;
+            state.home = bot.GetPosition();
+            ++m_dungeonEntries;
+        }
+
+        if (grindStep(bot, state, true, true))
+            return;
+
+        // nothing left here: on to the next group of creatures
+        thread_local std::vector<Creature*> s_ahead;
+        s_ahead.clear();
+        bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Creature>(bot.GetPosition(), 150.0f, s_ahead);
+
+        Creature* next = nullptr;
+        float nearest = 1000.0f;
+        for (Creature* creature : s_ahead)
+        {
+            if (creature == nullptr || !creature->IsInWorld() || !creature->isAlive() || creature->isPet() || !bot.isValidAttackableTarget(creature))
+                continue;
+
+            if (std::fabs(creature->GetPositionZ() - bot.GetPositionZ()) > 25.0f)
+                continue;
+
+            const float distance = bot.CalcDistance(creature);
+            if (distance < nearest)
+            {
+                nearest = distance;
+                next = creature;
+            }
+        }
+
+        if (next != nullptr)
+            travelStep(bot, state, next->GetPosition());
+
+        return;
+    }
+
+    // outside
+    if (state.dungeonStage == 2)
+    {
+        state.dungeonStage = 0;
+        state.dungeonTimer = 0;
+    }
+
+    if (grindStep(bot, state, false, false))
+        return;
+
+    state.dungeonTimer += thinkTime;
+
+    if (state.dungeonStage == 0)
+    {
+        // goes in with a party of three or more, or after a while with whoever came
+        Group* group = bot.getGroup();
+        const bool enough = group != nullptr && group->MemberCount() >= 3;
+        if ((enough && state.dungeonTimer >= 15000) || state.dungeonTimer >= 90000)
+        {
+            if (state.dungeonTries >= 3)
+            {
+                // the dungeon does not take this party: it hunts outside like every other party
+                if (!grindStep(bot, state, true, false))
+                    wander(bot, state);
+                return;
+            }
+
+            ++state.dungeonTries;
+            state.dungeonStage = 1;
+            state.dungeonTimer = 0;
+            queueTeleport(bot, plan.dungeonMap, 0, plan.dungeonEntrance, true);
+        }
+        else
+        {
+            chatter(bot, state);
+        }
+        return;
+    }
+
+    // on the way in: when it did not work, it starts over
+    if (state.dungeonTimer >= 60000)
+    {
+        state.dungeonStage = 0;
+        state.dungeonTimer = 0;
+    }
+}
+
+void BotMgr::updateDungeonMember(Player& bot, BotState& state, uint32_t /*thinkTime*/)
+{
+    Plan const& plan = state.plan;
+
+    if (Player* leader = playerOnSameMap(bot, plan.leaderGuid))
+    {
+        updateMember(bot, state, *leader);
+        return;
+    }
+
+    if (grindStep(bot, state, false, bot.GetMapId() == plan.dungeonMap))
+        return;
+
+    // The leader went in: after it, into its instance. The leader is on another map, only
+    // where it is gets read here.
+    if (bot.GetMapId() != plan.dungeonMap && bot.getGroup() != nullptr && state.enterTimer == 0)
+    {
+        Player* leader = sObjectMgr.getPlayer(plan.leaderGuid);
+        if (leader != nullptr && leader->IsInWorld() && leader->GetMapId() == plan.dungeonMap && leader->GetInstanceID() > 0)
+        {
+            state.enterTimer = 30000;
+            queueTeleport(bot, plan.dungeonMap, static_cast<uint32_t>(leader->GetInstanceID()), plan.dungeonEntrance, true);
+            return;
+        }
+    }
+
+    chatter(bot, state);
+}
+
+void BotMgr::formParty(Player& leader, BotState& state)
+{
+    const Party party = partyOf(state.plan.partyKey);
+    if (party.leaderGuid != leader.getGuidLow())
+        return;
+
+    // The same steps as the handler of an accepted invitation. Like there, the member can be
+    // on any map.
+    for (const uint32_t memberGuid : party.members)
+    {
+        if (memberGuid == leader.getGuidLow())
+            continue;
+
+        Player* member = sObjectMgr.getPlayer(memberGuid);
+        if (member == nullptr || !member->IsInWorld() || member->getGroup() != nullptr || member->getTeam() != leader.getTeam())
+            continue;
+
+        Group* group = leader.getGroup();
+        if (group == nullptr)
+        {
+            group = sObjectMgr.createGroup();
+            if (group == nullptr || !group->AddMember(leader.getPlayerInfo()))
+                return;
+
+            ++m_partiesFormed;
+        }
+
+        if (group->IsFull())
+            return;
+
+        group->AddMember(member->getPlayerInfo());
+    }
+}
+
+Player* BotMgr::playerOnSameMap(Player& bot, uint32_t guidLow) const
+{
+    Player* other = sObjectMgr.getPlayer(guidLow);
+    if (other == nullptr || other == &bot || !other->IsInWorld() || other->getWorldMap() != bot.getWorldMap())
+        return nullptr;
+
+    return other;
+}
+
+void BotMgr::queueTeleport(Player& bot, uint32_t mapId, uint32_t instanceId, LocationVector const& position, bool intoInstance)
+{
+    // A change of map takes the player out of its map. That must not happen in the middle of
+    // the update of that player, so the map does it before its next update.
+    WorldMap* map = bot.getWorldMap();
+    const uint32_t guidLow = bot.getGuidLow();
+    const LocationVector target(position.x, position.y, position.z + 0.5f, position.o);
+
+    map->queueMapTask([map, guidLow, mapId, instanceId, target, intoInstance]()
+    {
+        Player* player = sObjectMgr.getPlayer(guidLow);
+        if (player == nullptr || !player->IsInWorld() || player->getWorldMap() != map || player->isTransferPending() || !player->isAlive() || player->isInCombat())
+            return;
+
+        if (intoInstance)
+            player->setMapEntryPoint(mapId);
+
+        player->safeTeleport(mapId, instanceId, target);
+    });
+}
+
+bool BotMgr::travelStep(Player& bot, BotState& state, LocationVector const& target)
+{
+    const LocationVector own = bot.GetPosition();
+    const float distance = distance2d(own, target);
+    if (distance < 8.0f)
+        return true;
+
+    if (!bot.movespline->Finalized() || state.moveTimer != 0 || bot.isCastingSpell())
+        return false;
+
+    state.moveTimer = 400;
+
+    const float step = std::min(distance, 35.0f);
+    const float x = own.x + (target.x - own.x) / distance * step;
+    const float y = own.y + (target.y - own.y) / distance * step;
+
+    // the ground at the next step, searched from above the head
+    const float ground = bot.getMapHeight(LocationVector(x, y, own.z + 12.0f, 0.0f));
+
+    // no ground, a cliff or a wall of rock: this stretch is not walked (as if by flight master)
+    if (ground < -5000.0f || std::fabs(ground - own.z) > 30.0f)
+    {
+        setMounted(bot, state, false);
+        bot.teleport(target, bot.getWorldMap());
+        return false;
+    }
+
+    bot.getMovementManager()->movePoint(MoveIdTravel, x, y, ground, true);
+    return false;
+}
+
+void BotMgr::setMounted(Player& bot, BotState& state, bool mounted)
+{
+    if (state.mounted == mounted)
+        return;
+
+    if (mounted)
+    {
+        if (bot.getLevel() < 20 || bot.isInCombat() || !onContinent(bot))
+            return;
+
+        bot.mount(MountDisplay);
+        bot.setSpeedRate(TYPE_RUN, bot.getLevel() >= 40 ? 2.0f : 1.6f, true);
+    }
+    else
+    {
+        bot.dismount();
+        bot.setSpeedRate(TYPE_RUN, bot.getSpeedRate(TYPE_RUN, false), true);
+    }
+
+    state.mounted = mounted;
+}
+
+void BotMgr::setSitting(Player& bot, BotState& state, bool sitting)
+{
+    if (state.sitting == sitting)
+        return;
+
+    bot.setStandState(sitting ? STANDSTATE_SIT : STANDSTATE_STAND);
+    state.sitting = sitting;
+}
+
+void BotMgr::chatter(Player& bot, BotState& state)
+{
+    if (state.chatTimer != 0)
+        return;
+
+    state.chatTimer = 180000 + Util::getRandomUInt(600000);
+
+    constexpr uint32_t phraseCount = static_cast<uint32_t>(sizeof(Phrases) / sizeof(Phrases[0]));
+    bot.sendChatMessage(CHAT_MSG_SAY, LANG_UNIVERSAL, Phrases[Util::getRandomUInt(phraseCount - 1)]);
+    bot.emote(Util::getRandomUInt(1) == 0 ? EMOTE_ONESHOT_TALK : EMOTE_ONESHOT_WAVE);
+    ++m_chats;
+}
+
+uint32_t BotMgr::usedBackpackSlots(Player& bot) const
+{
+    ItemInterface* items = bot.getItemInterface();
+    if (items == nullptr)
+        return 0;
+
+    uint32_t used = 0;
+    for (int16_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    {
+        if (items->GetInventoryItem(slot) != nullptr)
+            ++used;
+    }
+
+    return used;
+}
+
+void BotMgr::sellAndRepair(Player& bot)
+{
+    ItemInterface* items = bot.getItemInterface();
+    if (items == nullptr)
+        return;
+
+    // everything in the backpack but the hearthstone goes to the vendor
+    for (int16_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    {
+        Item* item = items->GetInventoryItem(slot);
+        if (item == nullptr || item->getEntry() == HearthstoneEntry)
+            continue;
+
+        const uint32_t price = item->getSellPrice(item->getStackCount());
+        if (price != 0)
+            bot.modCoinage(price);
+
+        items->SafeFullRemoveItemFromSlot(INVENTORY_SLOT_NOT_SET, slot);
+    }
+
+    for (int16_t slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+    {
+        if (Item* item = items->GetInventoryItem(slot))
+            item->repairItem(&bot);
+    }
 }
 
 void BotMgr::rebuildSpells(Player& bot, BotState& state) const
@@ -658,13 +1746,19 @@ void BotMgr::rebuildSpells(Player& bot, BotState& state) const
             state.attackSpells.push_back(spell);
     }
 
-    // the same order on every run
-    const auto byId = [](SpellInfo const* left, SpellInfo const* right) { return left->getId() < right->getId(); };
+    // the same order on every run, the highest (newest) spells first
+    const auto byId = [](SpellInfo const* left, SpellInfo const* right) { return left->getId() > right->getId(); };
     std::sort(state.attackSpells.begin(), state.attackSpells.end(), byId);
     std::sort(state.healSpells.begin(), state.healSpells.end(), byId);
+
+    // a character of level 80 knows every rank of every spell: the best dozen is what it uses
+    if (state.attackSpells.size() > 12)
+        state.attackSpells.resize(12);
+    if (state.healSpells.size() > 4)
+        state.healSpells.resize(4);
 }
 
-Unit* BotMgr::findTarget(Player& bot) const
+Unit* BotMgr::findTarget(Player& bot, bool onlyAttackers, bool elitesToo) const
 {
     thread_local std::vector<Creature*> s_creatures;
     s_creatures.clear();
@@ -691,11 +1785,18 @@ Unit* BotMgr::findTarget(Player& bot) const
 
         if (!attacksBot)
         {
-            CreatureProperties const* properties = creature->GetCreatureProperties();
-            if (properties == nullptr || properties->Type == UNIT_TYPE_CRITTER)
+            if (onlyAttackers)
                 continue;
 
-            if (creature->getLevel() > ownLevel + 2)
+            CreatureProperties const* properties = creature->GetCreatureProperties();
+            if (properties == nullptr || properties->Type == UNIT_TYPE_CRITTER || properties->NPCFLags != 0)
+                continue;
+
+            if (!elitesToo && properties->Rank != 0)
+                continue;
+
+            // alone a player hunts what is at or below its own level
+            if (creature->getLevel() > ownLevel)
                 continue;
 
             // somebody else fights it
@@ -719,8 +1820,8 @@ Unit* BotMgr::findTarget(Player& bot) const
         s_candidates.push_back({ creature, score });
     }
 
-    // hurt and left alone: rest first
-    if (!attacked && bot.getHealthPct() < 50)
+    // hurt and left alone: eat first
+    if (!attacked && bot.getHealthPct() < 60)
         return nullptr;
 
     std::sort(s_candidates.begin(), s_candidates.end(), [](Candidate const& left, Candidate const& right) { return left.score < right.score; });

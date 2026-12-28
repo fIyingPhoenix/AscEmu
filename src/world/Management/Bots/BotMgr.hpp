@@ -10,6 +10,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include <atomic>
 #include <cstdint>
+#include <map>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -24,13 +25,24 @@ class SpellInfo;
 //////////////////////////////////////////////////////////////////////////////////////////
 // Test bots
 //
-// Characters that play by themselves, to put load on a realm without clients: they walk
-// around, attack the creatures near them, cast their spells and loot what they kill.
-// A bot is a normal Player with a normal WorldSession that has no network socket. It has
-// its own characters in the database (account ids from BotAccountBase up, no row in the
-// accounts table) and takes every code path a player takes.
+// Characters that play by themselves, to put load on a realm without clients. A bot is a
+// normal Player with a normal WorldSession that has no network socket. It has its own
+// characters in the database (account ids from BotAccountBase up, no row in the accounts
+// table) and takes every code path a player takes.
 //
-// This is a load and regression tool. The bots do not quest, trade, group or use trainers.
+// Realistic mode (TestBots.Realistic, the default) spreads the bots over the world the way
+// players are spread:
+// - most of them hunt alone somewhere on a continent, at the level of that place. They rest,
+//   walk or ride to the next place, go to a town to sell and repair, run back to their corpse
+//   when they die, talk, and log out and in again
+// - some stand and walk around in the cities
+// - some hunt in parties
+// - some parties go into a dungeon
+//
+// Simple mode leaves every bot in its starting zone at level 1.
+//
+// This is a load and regression tool. The bots do not quest, trade or use the auction house,
+// and there are no battlegrounds, arenas or raids.
 
 namespace Bots
 {
@@ -38,15 +50,42 @@ namespace Bots
     inline constexpr uint32_t BotAccountBase = 0x70000000u;
     inline constexpr uint32_t MaxBots = 5000;
 
+    enum class Role : uint8_t
+    {
+        Simple,     // starting zone, level 1 (the old behaviour)
+        Solo,       // hunts alone
+        City,       // stands and walks in a city
+        Party,      // hunts in a party
+        Dungeon     // party that goes into a dungeon
+    };
+
+    /// what a bot is meant to do, decided once per server run from its number
+    struct Plan
+    {
+        Role role = Role::Simple;
+        uint32_t level = 0;
+        uint32_t teamBit = 1;
+        uint32_t homeMap = 0;
+        LocationVector home;                    // for a dungeon party: in front of the door
+        uint32_t partyKey = 0;
+        uint32_t leaderGuid = 0;                // low guid, the bot itself when it leads
+        uint32_t dungeonMap = 0;
+        LocationVector dungeonEntrance;
+        std::vector<LocationVector> cityPoints;
+    };
+
     /// what a bot remembers between two updates, owned by its session
     struct BotState
     {
+        Plan plan;
+
         uint32_t thinkTimer = 0;            // ms until the bot decides again
         uint32_t wanderTimer = 0;           // ms until the next walk
         uint32_t moveTimer = 0;             // ms until a new move order may be given
         uint32_t deadTimer = 0;             // ms the bot has been dead
         uint32_t lootTimer = 0;             // ms left to reach the corpse
         uint32_t healTimer = 0;             // ms until the bot may heal itself again
+        uint32_t potionTimer = 0;
         uint64_t targetGuid = 0;
         uint64_t lootGuid = 0;
         uint32_t spellCursor = 0;
@@ -56,22 +95,60 @@ namespace Bots
         std::atomic<uint32_t> mapId = 0;
         std::atomic<int32_t> instanceId = 0;
         std::atomic<uint32_t> lastUpdate = 0;   // unix time of the last update in world
+
         bool hasHome = false;
         LocationVector home;                // the bot stays around this place
         std::vector<SpellInfo const*> attackSpells;
         std::vector<SpellInfo const*> healSpells;
+
+        // realistic mode
+        bool prepared = false;              // level, spells and equipment are checked
+        uint32_t homeTimer = 0;             // ms until the bot may be sent home again
+        bool sitting = false;
+        bool eating = false;            // sits to eat and drink after a fight
+        bool mounted = false;
+        bool travelling = false;
+        LocationVector travelTarget;
+        uint32_t travelTimer = 0;           // ms until the bot moves on to another place
+        uint8_t errand = 0;                 // 1: on the way to a town, 2: in the town, 3: on the way back
+        uint32_t errandTimer = 0;
+        LocationVector huntingGround;       // where the errand started
+        uint32_t bagTimer = 0;
+        uint32_t chatTimer = 0;
+        uint32_t idleTimer = 0;             // city: ms left to stand around
+        bool repopAsked = false;
+        uint32_t ghostTimer = 0;
+        uint32_t ghostStuckTimer = 0;
+        LocationVector ghostLastPos;
+        uint32_t partyTimer = 0;            // ms until the leader looks for its members again
+        uint8_t dungeonStage = 0;           // leader: 0 gathers, 1 on the way in, 2 inside
+        uint32_t dungeonTimer = 0;
+        uint8_t dungeonTries = 0;
+        uint32_t enterTimer = 0;            // member: ms until it may follow into the dungeon again
     };
 
     struct Totals
     {
         uint32_t bots = 0;
         uint32_t inWorld = 0;
+        uint32_t solo = 0;
+        uint32_t city = 0;
+        uint32_t party = 0;
+        uint32_t dungeon = 0;
         uint64_t kills = 0;
         uint64_t casts = 0;
         uint64_t lootedItems = 0;
         uint64_t lootedCopper = 0;
         uint64_t deaths = 0;
         uint64_t walks = 0;
+        uint64_t journeys = 0;
+        uint64_t corpseRuns = 0;
+        uint64_t townVisits = 0;
+        uint64_t chats = 0;
+        uint64_t logins = 0;
+        uint64_t logouts = 0;
+        uint64_t partiesFormed = 0;
+        uint64_t dungeonEntries = 0;
     };
 }
 
@@ -99,7 +176,7 @@ public:
     /// logs out `count` bots (0 = all), returns how many
     uint32_t removeBots(uint32_t count);
 
-    /// world thread: logins, map changes, the log line
+    /// world thread: logins, map changes, sessions that end and start, the log line
     void update(uint32_t diff);
 
     /// map thread, from Player::Update
@@ -112,7 +189,7 @@ public:
     void shutdown();
 
     [[nodiscard]] Bots::Totals getTotals() const;
-    /// "map 0 layer 0: 12 bots" lines for .bot status
+    /// "map 0 instance 0: 12 bots" lines for .bot status
     [[nodiscard]] std::vector<std::string> describeDistribution() const;
 
 private:
@@ -120,27 +197,78 @@ private:
     {
         uint32_t accountId = 0;
         uint32_t guidLow = 0;
-        WorldSession* session = nullptr;    // nullptr: not started
+        WorldSession* session = nullptr;    // nullptr: not started. Guarded by m_sessionMutex.
+        bool wanted = false;                // asked for and not removed (it may be logged out for a while)
         uint32_t loginDelay = 0;            // ms until the login may be asked for
         uint32_t loginWait = 0;             // ms since the login was asked for
         bool loginRequested = false;
+        bool countedLogin = false;
+
+        bool planned = false;
+        bool placed = false;                // the character stands where its plan wants it
+        Bots::Plan plan;
+        uint32_t sessionLeft = 0;           // ms until the bot logs out for a while (0: stays)
+        uint32_t restartIn = 0;             // ms until a logged out bot comes back
+
+        // where the character was saved, read at the start
+        bool savedKnown = false;
+        uint32_t savedMap = 0;
+        float savedX = 0.0f;
+        float savedY = 0.0f;
+    };
+
+    struct Party
+    {
+        uint32_t leaderGuid = 0;
+        std::vector<uint32_t> members;      // low guids, the leader first
     };
 
     uint32_t addBots(uint32_t count);
-    bool createCharacter(Record& record, uint32_t index);
+    bool createCharacter(Record& record, uint32_t index, WorldSession* session);
     void startSession(Record& record);
+    void makePlan(Record& record, uint32_t index);
+    void placeCharacter(Record& record);
+    [[nodiscard]] uint32_t sessionLength(Record const& record) const;
+
+    // map thread
+    void updateSimple(Player& bot, Bots::BotState& state, uint32_t thinkTime);
+    void updateRealistic(Player& bot, Bots::BotState& state, uint32_t thinkTime);
+    bool handleDeath(Player& bot, Bots::BotState& state, uint32_t thinkTime);
+    bool grindStep(Player& bot, Bots::BotState& state, bool searchNew, bool elitesToo);
+    void updateSolo(Player& bot, Bots::BotState& state, uint32_t thinkTime, bool errands);
+    void updateCity(Player& bot, Bots::BotState& state);
+    void updateMember(Player& bot, Bots::BotState& state, Player& leader);
+    void updateDungeonLeader(Player& bot, Bots::BotState& state, uint32_t thinkTime);
+    void updateDungeonMember(Player& bot, Bots::BotState& state, uint32_t thinkTime);
+    void formParty(Player& leader, Bots::BotState& state);
+    bool travelStep(Player& bot, Bots::BotState& state, LocationVector const& target);
+    void setMounted(Player& bot, Bots::BotState& state, bool mounted);
+    void setSitting(Player& bot, Bots::BotState& state, bool sitting);
+    void chatter(Player& bot, Bots::BotState& state);
+    uint32_t usedBackpackSlots(Player& bot) const;
+    void sellAndRepair(Player& bot);
+    void queueTeleport(Player& bot, uint32_t mapId, uint32_t instanceId, LocationVector const& position, bool intoInstance);
+    [[nodiscard]] Player* playerOnSameMap(Player& bot, uint32_t guidLow) const;
+    [[nodiscard]] Party partyOf(uint32_t partyKey) const;
 
     void rebuildSpells(Player& bot, Bots::BotState& state) const;
-    Unit* findTarget(Player& bot) const;
+    Unit* findTarget(Player& bot, bool onlyAttackers, bool elitesToo) const;
     bool tryLoot(Player& bot, Bots::BotState& state);
     void fight(Player& bot, Bots::BotState& state, Unit& victim);
     void wander(Player& bot, Bots::BotState& state);
     void moveNear(Player& bot, Bots::BotState& state, Unit const& target, float distance);
 
-    mutable std::recursive_mutex m_mutex;
-    std::vector<Record> m_records;          // every bot character, by index
+    mutable std::recursive_mutex m_mutex;       // the records. World thread and GM commands.
+    mutable std::mutex m_sessionMutex;          // Record::session. Nothing else is locked while it is held.
+    mutable std::mutex m_partyMutex;            // m_parties. Leaf.
+    std::vector<Record> m_records;              // every bot character, by index
+    std::map<uint32_t, Party> m_parties;
+    uint32_t m_dungeonParties = 0;
     bool m_initialized = false;
     bool m_stopped = false;
+    bool m_realistic = true;
+    uint32_t m_sessionMinutes = 20;
+    uint32_t m_levelCap = 80;
     uint32_t m_logTimer = 0;
     bool m_logging = false;
     std::atomic<uint32_t> m_requested = 0;
@@ -151,6 +279,14 @@ private:
     std::atomic<uint64_t> m_lootedCopper = 0;
     std::atomic<uint64_t> m_deaths = 0;
     std::atomic<uint64_t> m_walks = 0;
+    std::atomic<uint64_t> m_journeys = 0;
+    std::atomic<uint64_t> m_corpseRuns = 0;
+    std::atomic<uint64_t> m_townVisits = 0;
+    std::atomic<uint64_t> m_chats = 0;
+    std::atomic<uint64_t> m_logins = 0;
+    std::atomic<uint64_t> m_logouts = 0;
+    std::atomic<uint64_t> m_partiesFormed = 0;
+    std::atomic<uint64_t> m_dungeonEntries = 0;
 };
 
 #define sBotMgr BotMgr::getInstance()
