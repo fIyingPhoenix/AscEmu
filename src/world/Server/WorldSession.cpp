@@ -18,6 +18,7 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "Management/Bots/BotMgr.hpp"
 #include "WorldSession.h"
 
 #include "DatabaseDefinition.hpp"
@@ -92,8 +93,16 @@ WorldSession::WorldSession(uint32_t id, std::string name, WorldSocket* sock) :
         sAccountData[x].data = nullptr;
 }
 
+void WorldSession::setBotState(std::unique_ptr<Bots::BotState> state)
+{
+    m_botState = std::move(state);
+}
+
 WorldSession::~WorldSession()
 {
+    if (m_botState != nullptr)
+        sBotMgr.onSessionDestroyed(this);
+
     std::lock_guard guard(deleteMutex);
 
     if (_player)
@@ -154,8 +163,8 @@ uint8_t WorldSession::Update(uint32_t InstanceID)
         return 2;
     }
 
-    // Socket disconnection.
-    if (!_socket)
+    // Socket disconnection. A test bot never has a socket.
+    if (!_socket && !isBot())
     {
         // Check if the player is in the process of being moved. We can't delete him if we are.
         if (_player && _player->m_beingPushed)
@@ -213,7 +222,7 @@ uint8_t WorldSession::Update(uint32_t InstanceID)
             LogoutPlayer(true);
     }
 
-    if (m_lastPing + WORLDSOCKET_TIMEOUT < static_cast<uint32_t>(UNIXTIME))
+    if (!isBot() && m_lastPing + WORLDSOCKET_TIMEOUT < static_cast<uint32_t>(UNIXTIME))
     {
         // Check if the player is in the process of being moved. We can't delete him if we are.
         if (_player && _player->m_beingPushed)

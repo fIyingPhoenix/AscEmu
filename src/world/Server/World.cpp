@@ -3,6 +3,7 @@ Copyright (c) 2014-2026 AscEmu Team <http://www.ascemu.org>
 This file is released under the MIT license. See README-MIT for more information.
 */
 
+#include "Management/Bots/BotMgr.hpp"
 #include "World.h"
 #include "Server/PacketBroadcast.hpp"
 
@@ -127,6 +128,8 @@ void World::finalize()
 {
     // The maps first: their threads still update objects, and those use the data of the
     // managers that are taken apart below (transport paths, quests, weather, ...).
+    sBotMgr.shutdown();
+
     sLogger.info("MapMgr : ~MapMgr()");
     sMapMgr.shutdown();
 

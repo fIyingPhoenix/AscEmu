@@ -8,6 +8,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Logging/Logger.hpp"
 #include "Management/ObjectMgr.hpp"
 #include "Map/Management/MapMgr.hpp"
+#include "Management/Bots/BotMgr.hpp"
 #include "Map/Management/LayerMgr.hpp"
 #include "Map/Management/MapPartitioning.hpp"
 #include "Map/Maps/BaseMap.hpp"
@@ -518,6 +519,46 @@ bool ChatCommandHandler::HandlePartitionStatusCommand(const char* /*args*/, Worl
         systemMessage(m_session, "Reached outside of their tile: {} range searches were cut short, {} moves were applied by the map thread.",
             stats.clippedQueries, stats.deferredMoves);
     }
+
+    return true;
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////
+// Test bots
+
+bool ChatCommandHandler::HandleBotAddCommand(const char* args, WorldSession* m_session)
+{
+    const uint32_t count = (args ? static_cast<uint32_t>(atoi(args)) : 0);
+    if (count == 0 || count > Bots::MaxBots)
+        return false;
+
+    sBotMgr.requestBots(count);
+
+    greenSystemMessage(m_session, "{} test bots requested. Existing bot characters log in within seconds, new ones are created first. See .bot status", count);
+    sGMLog.writefromsession(m_session, "requested {} test bots", count);
+    return true;
+}
+
+bool ChatCommandHandler::HandleBotRemoveCommand(const char* args, WorldSession* m_session)
+{
+    const uint32_t count = (args ? static_cast<uint32_t>(atoi(args)) : 0);
+    const uint32_t removed = sBotMgr.removeBots(count);
+
+    greenSystemMessage(m_session, "{} test bots are logging out.", removed);
+    sGMLog.writefromsession(m_session, "removed {} test bots", removed);
+    return true;
+}
+
+bool ChatCommandHandler::HandleBotStatusCommand(const char* /*args*/, WorldSession* m_session)
+{
+    const Bots::Totals totals = sBotMgr.getTotals();
+
+    greenSystemMessage(m_session, "Test bots: {} started, {} in world", totals.bots, totals.inWorld);
+    systemMessage(m_session, "kills {}, casts {}, looted items {}, looted copper {}, deaths {}, walks {}",
+        totals.kills, totals.casts, totals.lootedItems, totals.lootedCopper, totals.deaths, totals.walks);
+
+    for (const std::string& line : sBotMgr.describeDistribution())
+        systemMessage(m_session, "{}", line);
 
     return true;
 }

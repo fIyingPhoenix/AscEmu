@@ -2284,6 +2284,10 @@ void WorldSession::sendAccountDataTimes(uint32_t mask)
 
 void WorldSession::sendMOTD()
 {
+    // nobody reads it (a session without a connection, such as a test bot)
+    if (_socket == nullptr)
+        return;
+
     std::vector<std::string> motdLines;
     std::string str_motd = worldConfig.getMessageOfTheDay();
     std::string::size_type nextpos;

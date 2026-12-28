@@ -3,6 +3,7 @@ Copyright (c) 2014-2026 AscEmu Team <http://www.ascemu.org>
 This file is released under the MIT license. See README-MIT for more information.
 */
 
+#include <algorithm>
 #include "WorldConfig.h"
 #include "ClientProtocol.hpp"
 #include "ConfigMgr.hpp"
@@ -191,6 +192,9 @@ WorldConfig::WorldConfig() : mFloatRates{}, mIntRates{}
     layering.mergeInterval = 300;
     layering.mapIds.clear();
     layering.testLayers = 0;
+
+    // world.conf - TestBots
+    bots.autoSpawn = 0;
 
     // world.conf - Map Partitioning
     partitioning.isEnabled = false;
@@ -560,6 +564,9 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
     Config.MainConfig.tryGetInt("Layering", "TestLayers", &layering.testLayers);
     if (layering.testLayers > 8)
         layering.testLayers = 8;
+
+    // world.conf - TestBots, the section may be missing
+    bots.autoSpawn = static_cast<uint32_t>(std::max(0, Config.MainConfig.getIntDefault("TestBots", "AutoSpawn", 0)));
     if (layering.maxPlayersPerLayer == 0)
     {
         sLogger.failure("Layering MaxPlayersPerLayer is set to 0. Overriding it to the default value of 400");

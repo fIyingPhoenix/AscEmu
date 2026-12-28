@@ -3,6 +3,7 @@ Copyright (c) 2014-2026 AscEmu Team <http://www.ascemu.org>
 This file is released under the MIT license. See README-MIT for more information.
 */
 
+#include "Management/Bots/BotMgr.hpp"
 #include "Utilities/Util.hpp"
 #include "Debugging/CrashHandler.hpp"
 #include "WorldRunnable.h"
@@ -45,6 +46,7 @@ void WorldRunnable::threadRunner(AEThread& /*thread*/)
         diff = now - m_lastSessionsUpdate;
 
     sWorld.updateGlobalSession(diff);
+    sBotMgr.update(diff);
     m_lastSessionsUpdate = now;
 }
 

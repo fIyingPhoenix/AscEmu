@@ -396,6 +396,11 @@ public:
     bool HandleLayerCreateCommand(const char* /*args*/, WorldSession* m_session);
     bool HandleLayerMergeCommand(const char* /*args*/, WorldSession* m_session);
 
+    // Test bots
+    bool HandleBotAddCommand(const char* args, WorldSession* m_session);
+    bool HandleBotRemoveCommand(const char* args, WorldSession* m_session);
+    bool HandleBotStatusCommand(const char* /*args*/, WorldSession* m_session);
+
     // Map Partitioning
     bool HandlePartitionStatusCommand(const char* /*args*/, WorldSession* m_session);
 

@@ -55,6 +55,8 @@ struct LfgRoleCheck;
 struct Loot;
 class WoWGuid;
 class BattlePetCollection;
+class BotMgr;
+namespace Bots { struct BotState; }
 
 namespace Achievements
 {
@@ -98,10 +100,22 @@ extern CharacterErrorCodes VerifyName(utf8_string name);
 class SERVER_DECL WorldSession
 {
     friend class WorldSocket;
+    friend class BotMgr;
 
 public:
     WorldSession(uint32_t id, std::string name, WorldSocket* sock);
     ~WorldSession();
+
+    // Test bots (Management/Bots): a session without a socket that the server plays itself.
+    // It is not logged out for the missing connection.
+    [[nodiscard]] bool isBot() const noexcept { return m_botState != nullptr; }
+    [[nodiscard]] Bots::BotState* getBotState() const noexcept { return m_botState.get(); }
+    void setBotState(std::unique_ptr<Bots::BotState> state);
+
+private:
+    std::unique_ptr<Bots::BotState> m_botState;
+
+public:
 
     Player* m_loggingInPlayer;
 

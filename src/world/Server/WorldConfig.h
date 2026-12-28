@@ -356,6 +356,12 @@ public:
         uint32_t testLayers;            // testing: extra layers created and removed without players
     } layering;
 
+    // world.conf - TestBots (optional section, an older world.conf works without it)
+    struct TestBotSettings
+    {
+        uint32_t autoSpawn;             // bots that log in when the server has started
+    } bots;
+
     // world.conf - Map Partitioning
     struct PartitioningSettings
     {

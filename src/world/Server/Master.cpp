@@ -18,6 +18,7 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "Management/Bots/BotMgr.hpp"
 #include "Server/Master.h"
 #include "Server/PacketBroadcast.hpp"
 
@@ -519,6 +520,9 @@ bool Master::run(int /*argc*/, char** /*argv*/)
 
     // the script and spell tables are complete, the maps may use them from here on
     sMapMgr.startContinentThreads();
+
+    // test bots (off unless TestBots.AutoSpawn is set or a GM asks for them)
+    sBotMgr.initialize(worldConfig.bots.autoSpawn);
 
     if (worldConfig.startup.enableSpellIdDump)
         sScriptMgr.DumpUnimplementedSpells();

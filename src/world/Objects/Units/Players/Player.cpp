@@ -3,6 +3,7 @@ Copyright (c) 2014-2026 AscEmu Team <http://www.ascemu.org>
 This file is released under the MIT license. See README-MIT for more information.
 */
 
+#include "Management/Bots/BotMgr.hpp"
 #include <charconv>
 #include <zlib.h>
 
@@ -549,7 +550,7 @@ void Player::clearVisibleObjectCachesForRelocation()
 // Essential functions
 void Player::Update(unsigned long time_passed)
 {
-    if (getSession() && !getSession()->GetSocket())
+    if (getSession() && !getSession()->GetSocket() && !getSession()->isBot())
     {
         // Lost connection: save like the session's own logout paths do, otherwise the character keeps
         // online = 1 in the database and loses everything since its last save.
@@ -559,6 +560,10 @@ void Player::Update(unsigned long time_passed)
 
     if (!IsInWorld())
         return;
+
+    // a test bot decides what it does next, the code below then runs as for every player
+    if (Bots::BotState* botState = getSession() ? getSession()->getBotState() : nullptr)
+        sBotMgr.updateBot(*this, *botState, static_cast<uint32_t>(time_passed));
 
     Unit::Update(time_passed);
     uint32_t mstime = Util::getMSTime();

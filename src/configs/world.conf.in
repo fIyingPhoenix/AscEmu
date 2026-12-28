@@ -1151,6 +1151,27 @@
           TestLayers         = "0">
 
 ################################################################################
+# Test Bots
+#
+#    FOR TESTING ONLY. Characters that the server plays itself: they walk
+#    around their starting zone, attack creatures, cast their spells and loot.
+#    They are real players for the rest of the server and put load on maps,
+#    layers and the database. Their characters are named Botaaaaa, Botaaaab,
+#    ... and belong to account ids from 1879048192 up, which do not exist on
+#    the logon server.
+#
+#    This section is optional.
+#
+#    AutoSpawn
+#        Number of bots that log in when the server has started.
+#        GM commands: .bot add <count>, .bot remove [count], .bot status
+#        Default: 0 (no bots)
+#
+################################################################################
+
+<TestBots AutoSpawn = "0">
+
+################################################################################
 # Map Partitioning
 #
 #    EXPERIMENTAL. Updates the creatures of a continent on several threads

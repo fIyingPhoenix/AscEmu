@@ -280,6 +280,11 @@ CommandTableStorage::CommandTableStorage()
         {"layer create",                  "z", 0, wrap(&ChatCommandHandler::HandleLayerCreateCommand),            "Testing: creates a new empty layer of the current map." },
         {"layer merge",                   "z", 0, wrap(&ChatCommandHandler::HandleLayerMergeCommand),             "Testing: runs the layer merge and cleanup sweep now." },
 
+        {"bot",                           "0", 0 },
+        {"bot add",                       "z", 1, wrap(&ChatCommandHandler::HandleBotAddCommand),                 "Testing: logs in x more test bots (they walk, fight, cast and loot)." },
+        {"bot remove",                    "z", 0, wrap(&ChatCommandHandler::HandleBotRemoveCommand),              "Testing: logs out x test bots, without a number all of them." },
+        {"bot status",                    "z", 0, wrap(&ChatCommandHandler::HandleBotStatusCommand),              "Testing: shows the test bots per map and what they did." },
+
         {"partition",                     "0", 0 },
         {"partition status",              "m", 0, wrap(&ChatCommandHandler::HandlePartitionStatusCommand),        "Shows how the creature update of the map you stand on is spread over the worker threads." },
 
