@@ -1467,6 +1467,14 @@ void Item::removeFromWorld()
     if (!IsInWorld())
         return;
 
+    // An item is freed by its owner at once, not by the map between two updates. A changed
+    // field of this update would leave it in the list the map sends at the end of the update.
+    if (m_objectUpdated)
+    {
+        getWorldMap()->forgetUpdatedObject(this);
+        m_objectUpdated = false;
+    }
+
     unregisterFromWorld();
 }
 
