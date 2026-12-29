@@ -2101,7 +2101,7 @@ void AIInterface::updateAgent(uint32_t p_time)
 
 void AIInterface::handleAgentMelee()
 {
-    if (getUnit()->isWithinCombatRange(getCurrentTarget(), getUnit()->getMeleeRange(getCurrentTarget()))) // Target is in Range -> Attack
+    if (getUnit()->isWithinMeleeRange(getCurrentTarget())) // Target is in Range -> Attack
     {
         bool infront = getUnit()->isInFront(getCurrentTarget());
 
@@ -4309,7 +4309,7 @@ bool AIInterface::isValidUnitTarget(Object* pObject, TargetFilter pFilter, float
             return false;
 
         // targets not in melee range if requested
-        if ((pFilter & TargetFilter_InMeleeRange) && !getUnit()->isWithinCombatRange(UnitTarget, getUnit()->getMeleeRange(UnitTarget)))
+        if ((pFilter & TargetFilter_InMeleeRange) && !getUnit()->isWithinMeleeRange(UnitTarget))
             return false;
 
         // targets not in strict range if requested
