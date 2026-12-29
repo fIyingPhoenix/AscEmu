@@ -13,6 +13,7 @@ class SERVER_DECL ConfigMgr
 public:
     ConfigFile MainConfig;
     ConfigFile ClusterConfig;
+    ConfigFile BotConfig;       // bots.conf, optional
 };
 
 inline ConfigMgr Config;

@@ -194,7 +194,7 @@ WorldConfig::WorldConfig() : mFloatRates{}, mIntRates{}
     layering.mapIds.clear();
     layering.testLayers = 0;
 
-    // world.conf - TestBots
+    // bots.conf - Bots
     bots.autoSpawn = 0;
     bots.maxBots = 5000;
     bots.realistic = true;
@@ -570,20 +570,72 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
     if (layering.testLayers > 8)
         layering.testLayers = 8;
 
-    // world.conf - TestBots, the section may be missing
-    bots.maxBots = static_cast<uint32_t>(std::clamp(Config.MainConfig.getIntDefault("TestBots", "MaxBots", 5000), 1, 100000));
-    bots.autoSpawn = std::min(bots.maxBots, static_cast<uint32_t>(std::max(0, Config.MainConfig.getIntDefault("TestBots", "AutoSpawn", 0))));
-    bots.realistic = Config.MainConfig.getBoolDefault("TestBots", "Realistic", true);
-    bots.sessionMinutes = static_cast<uint32_t>(std::max(0, Config.MainConfig.getIntDefault("TestBots", "SessionMinutes", 20)));
+    // bots.conf, the file may be missing: then there are no bots
+    if (!Config.BotConfig.openAndLoadConfigFile(CONFDIR "/bots.conf"))
+        sLogger.info("Config : " CONFDIR "/bots.conf not found, the server runs no bots");
+    else
+        sLogger.info("Config : " CONFDIR "/bots.conf loaded");
+
+    bots.maxBots = static_cast<uint32_t>(std::clamp(Config.BotConfig.getIntDefault("Bots", "MaxBots", 5000), 1, 100000));
+    bots.autoSpawn = std::min(bots.maxBots, static_cast<uint32_t>(std::max(0, Config.BotConfig.getIntDefault("Bots", "AutoSpawn", 0))));
+    bots.realistic = Config.BotConfig.getBoolDefault("Bots", "Realistic", true);
+    bots.sessionMinutes = static_cast<uint32_t>(std::max(0, Config.BotConfig.getIntDefault("Bots", "SessionMinutes", 20)));
     bots.onlyMaps.clear();
     {
-        std::stringstream mapList(Config.MainConfig.getStringDefault("TestBots", "OnlyMaps", ""));
+        std::stringstream mapList(Config.BotConfig.getStringDefault("Bots", "OnlyMaps", ""));
         std::string token;
         while (std::getline(mapList, token, ','))
         {
             if (token.find_first_of("0123456789") != std::string::npos)
                 bots.onlyMaps.push_back(static_cast<uint32_t>(std::strtoul(token.c_str(), nullptr, 10)));
         }
+    }
+    {
+        ConfigFile& file = Config.BotConfig;
+        const auto percent = [&file](const char* key, int fallback) { return static_cast<uint32_t>(std::clamp(file.getIntDefault("BotActivities", key, fallback), 0, 100)); };
+        const auto health = [&file](const char* key, int fallback) { return static_cast<uint8_t>(std::clamp(file.getIntDefault("BotCombat", key, fallback), 0, 100)); };
+
+        bots.maxLevel = static_cast<uint32_t>(std::clamp(file.getIntDefault("Bots", "MaxLevel", 0), 0, 255));
+
+        bots.cityPercent = percent("CityPercent", 20);
+        bots.pvpPercent = percent("PvpPercent", 10);
+        bots.dungeonPercent = percent("DungeonPercent", 8);
+        // parties and dungeon parties are drawn with one roll
+        bots.partyPercent = std::min(percent("PartyPercent", 20), 100 - bots.dungeonPercent);
+        bots.raidPercent = percent("RaidPercent", 6);
+        bots.maxDungeonParties = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotActivities", "MaxDungeonParties", 60), 0, 1000));
+        bots.maxRaidParties = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotActivities", "MaxRaidParties", 24), 0, 1000));
+        bots.raidSize = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotActivities", "RaidSize", 10), 6, 40));
+
+        bots.classPlay = file.getBoolDefault("BotCombat", "ClassPlay", true);
+        bots.healAtPercent = health("HealAtPercent", 75);
+        bots.bigHealAtPercent = health("BigHealAtPercent", 45);
+        bots.groupHealAtPercent = health("GroupHealAtPercent", 70);
+        bots.selfHealAtPercent = health("SelfHealAtPercent", 40);
+        bots.emergencyAtPercent = health("EmergencyAtPercent", 30);
+        bots.casterRange = std::clamp(file.getFloatDefault("BotCombat", "CasterRange", 20.0f), 10.0f, 35.0f);
+
+        bots.searchRange = std::clamp(file.getFloatDefault("BotBehaviour", "SearchRange", 30.0f), 10.0f, 80.0f);
+        bots.leashRange = std::clamp(file.getFloatDefault("BotBehaviour", "LeashRange", 60.0f), 20.0f, 150.0f);
+        bots.chatter = file.getBoolDefault("BotBehaviour", "Chatter", true);
+        bots.mounted = file.getBoolDefault("BotBehaviour", "Mounted", true);
+
+        bots.upgradeGear = file.getBoolDefault("BotGear", "UpgradeGear", true);
+        bots.needOnUpgrades = file.getBoolDefault("BotGear", "NeedOnUpgrades", true);
+        bots.bagCheckSeconds = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotGear", "BagCheckSeconds", 45), 10, 600));
+
+        bots.publicTransport = file.getBoolDefault("BotTravel", "PublicTransport", true);
+        bots.walkRange = std::clamp(file.getFloatDefault("BotTravel", "WalkRange", 300.0f), 50.0f, 2000.0f);
+        bots.transportWaitSeconds = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotTravel", "TransportWaitSeconds", 420), 60, 1800));
+        bots.teleportFallback = file.getBoolDefault("BotTravel", "TeleportFallback", true);
+
+        bots.finderEnabled = file.getBoolDefault("BotDungeonFinder", "Enabled", true);
+        bots.finderQueuePercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotDungeonFinder", "QueuePercent", 10), 0, 100));
+        bots.finderAcceptSeconds = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotDungeonFinder", "AcceptSeconds", 8), 1, 30));
+        bots.finderMaxQueueMinutes = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotDungeonFinder", "MaxQueueMinutes", 15), 1, 120));
+        bots.finderMaxDungeonMinutes = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotDungeonFinder", "MaxDungeonMinutes", 45), 10, 180));
+        bots.finderMaxGroups = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotDungeonFinder", "MaxGroups", 40), 0, 1000));
+        bots.finderFillPlayerGroups = file.getBoolDefault("BotDungeonFinder", "FillPlayerGroups", true);
     }
     if (layering.maxPlayersPerLayer == 0)
     {

@@ -521,7 +521,7 @@ bool Master::run(int /*argc*/, char** /*argv*/)
     // the script and spell tables are complete, the maps may use them from here on
     sMapMgr.startContinentThreads();
 
-    // test bots (off unless TestBots.AutoSpawn is set or a GM asks for them)
+    // test bots (off unless Bots.AutoSpawn in bots.conf is set or a GM asks for them)
     sBotMgr.initialize(worldConfig.bots.autoSpawn);
 
     if (worldConfig.startup.enableSpellIdDump)

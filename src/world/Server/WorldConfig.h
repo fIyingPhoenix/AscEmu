@@ -357,7 +357,7 @@ public:
         uint32_t testLayers;            // testing: extra layers created and removed without players
     } layering;
 
-    // world.conf - TestBots (optional section, an older world.conf works without it)
+    // bots.conf - Bots (optional file, without it the server runs no bots)
     struct TestBotSettings
     {
         uint32_t autoSpawn;             // bots that log in when the server has started
@@ -365,6 +365,52 @@ public:
         bool realistic;                 // spread over the world at matching levels, parties, dungeons, towns
         uint32_t sessionMinutes;        // average play session before a bot logs out for a while, 0: never
         std::vector<uint32_t> onlyMaps; // empty: all maps; else the bots are shared out evenly over these continents
+        uint32_t maxLevel;              // highest level of a bot, 0: the level cap of the server
+
+        // what the bots do, in percent
+        uint32_t cityPercent;           // of the bots without a party: stand in a city
+        uint32_t pvpPercent;            // of the bots without a party: queue for battlegrounds
+        uint32_t partyPercent;          // of the blocks of ten bots: hunt as a party
+        uint32_t dungeonPercent;        // of the blocks of ten bots: go into a dungeon as a party
+        uint32_t raidPercent;           // of the blocks of twenty bots: go into a raid
+        uint32_t maxDungeonParties;     // every one is an instance with its own thread
+        uint32_t maxRaidParties;
+        uint32_t raidSize;
+
+        // how they fight
+        bool classPlay;                 // roles and priorities by class; off: every attack spell in turn
+        uint8_t healAtPercent;          // a healer heals a member below this health
+        uint8_t bigHealAtPercent;       // ... and takes its strongest heal below this
+        uint8_t groupHealAtPercent;     // three members below this: a heal for the whole group
+        uint8_t selfHealAtPercent;      // a bot that is no healer heals itself below this
+        uint8_t emergencyAtPercent;     // below this a bot uses what keeps it alive
+        float casterRange;              // yards a ranged bot keeps to its victim
+
+        // how they behave
+        float searchRange;              // yards in which a bot looks for something to hunt
+        float leashRange;               // yards after which a bot gives a victim up
+        bool chatter;                   // says a line now and then
+        bool mounted;                   // rides between places
+
+        // what they wear
+        bool upgradeGear;               // puts on what is better than its equipment and keeps it when it sells
+        bool needOnUpgrades;            // rolls need in a party for what is better, else always greed
+        uint32_t bagCheckSeconds;       // seconds between two looks through the backpack for better equipment
+
+        // how they get to a far place
+        bool publicTransport;           // flight masters, boats, zeppelins and portals; off: a teleport
+        float walkRange;                // yards up to which a bot goes on foot or on its mount
+        uint32_t transportWaitSeconds;  // seconds a bot waits at a dock before it gives up
+        bool teleportFallback;          // no route: a teleport; off: the bot stays on its continent
+
+        // the dungeon finder
+        bool finderEnabled;             // bots that hunt alone queue for a random dungeon
+        uint32_t finderQueuePercent;    // of the bots that hunt alone at a level with a random dungeon
+        uint32_t finderAcceptSeconds;   // longest time a bot takes to accept a proposal
+        uint32_t finderMaxQueueMinutes; // a bot leaves the queue after this time
+        uint32_t finderMaxDungeonMinutes; // a bot leaves its dungeon after this time
+        uint32_t finderMaxGroups;       // most finder dungeons with bots at once
+        bool finderFillPlayerGroups;    // bots accept a group with players in it
     } bots;
 
     // world.conf - Map Partitioning

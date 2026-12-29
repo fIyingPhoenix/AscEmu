@@ -1,0 +1,350 @@
+################################################################################
+# AscEmu Bots Configuration File
+#
+#    This file is optional: without it the server runs no bots.
+#    It is read when the world server starts: change a value between the
+#    quotes, save the file and restart the world server.
+#
+#    A setting that is missing takes its default, so a line can be deleted.
+#    The file has seven blocks: Bots, BotActivities, BotCombat, BotBehaviour,
+#    BotGear, BotTravel, BotDungeonFinder.
+#    A setting only counts in the block it is listed under.
+#
+################################################################################
+# Bots
+#
+#    FOR TESTING ONLY. Characters that the server plays itself. They are real
+#    players for the rest of the server and put load on maps, layers and the
+#    database, but they have no connection: nothing is sent to a client.
+#    Their characters are named Botaaaaa, Botaaaab, ... and belong to account
+#    ids from 1879048192 up, which do not exist on the logon server.
+#
+#    AutoSpawn
+#        Number of bots that log in when the server has started (at most
+#        MaxBots).
+#        GM commands: .bot add <count>, .bot remove [count], .bot status
+#        Default: 0 (no bots)
+#
+#    MaxBots
+#        Most bots the server runs at once, for AutoSpawn and for .bot add.
+#        A bot needs about half a megabyte of memory and its share of a map
+#        thread; 5000 fill a 4-core machine without Map Partitioning.
+#        Range 1 - 100000.
+#        Default: 5000
+#
+#    Realistic
+#        1: the bots are spread over all continents like players. Each gets
+#           the level of its place, the spells of its class trainers and
+#           equipment. Most hunt alone, rest, ride to the next place, sell in
+#           a town, run back to their corpse and talk. Some stand in cities,
+#           some hunt in parties, some parties go into dungeons, some raid
+#           groups into raids, some queue for battlegrounds and fight there.
+#        0: every bot stays at level 1 in its starting zone.
+#        Default: 1
+#
+#    SessionMinutes
+#        Average length of a play session. After it a bot that plays alone
+#        logs out and comes back one to three minutes later. 0: never.
+#        Default: 20
+#
+#    OnlyMaps
+#        Map ids, separated by commas: the bots are shared out evenly over
+#        these continents (0 Eastern Kingdoms, 1 Kalimdor, 530 Outland,
+#        571 Northrend) and none goes into a dungeon, raid or battleground.
+#        "0,1" with 5000 bots puts 2500 on each. For a load test of maps.
+#        Default: "" (all maps)
+#
+#    MaxLevel
+#        Highest level of a bot. 0: the level cap of the server.
+#        Default: 0
+#
+################################################################################
+
+<Bots AutoSpawn      = "0"
+      MaxBots        = "5000"
+      Realistic      = "1"
+      SessionMinutes = "20"
+      OnlyMaps       = ""
+      MaxLevel       = "0">
+
+################################################################################
+# What the bots do
+#
+#    Only with Realistic = 1. The bots are dealt out in blocks: the bots of a
+#    block share one fate. With OnlyMaps set there are no dungeons, raids and
+#    battlegrounds, those bots hunt instead.
+#
+#    DungeonPercent
+#        Out of 100 blocks of ten bots: this many are two parties of five
+#        that walk into a dungeon of their level.
+#        Range 0 - 100.
+#        Default: 8
+#
+#    PartyPercent
+#        Out of 100 blocks of ten bots: this many are two parties of five
+#        that hunt together in the open world. DungeonPercent and
+#        PartyPercent together are at most 100.
+#        Default: 20
+#
+#    RaidPercent
+#        Out of 100 blocks of twenty bots: this many go into a raid.
+#        Default: 6
+#
+#    CityPercent
+#        Out of 100 bots without a party: this many stand, sit and walk in a
+#        capital city. The rest hunts alone.
+#        Default: 20
+#
+#    PvpPercent
+#        Out of 100 bots without a party: this many queue for battlegrounds.
+#        Default: 10
+#
+#    MaxDungeonParties
+#        Most dungeon parties at once. Every one is an instance with its own
+#        thread. Range 0 - 1000.
+#        Default: 60
+#
+#    MaxRaidParties
+#        Most raid groups at once. Range 0 - 1000.
+#        Default: 24
+#
+#    RaidSize
+#        Bots in one raid group. Range 6 - 40.
+#        Default: 10
+#
+################################################################################
+
+<BotActivities DungeonPercent    = "8"
+               PartyPercent      = "20"
+               RaidPercent       = "6"
+               CityPercent       = "20"
+               PvpPercent        = "10"
+               MaxDungeonParties = "60"
+               MaxRaidParties    = "24"
+               RaidSize          = "10">
+
+################################################################################
+# How the bots fight
+#
+#    ClassPlay
+#        1: a bot plays its class. It sorts its spells by what they do (heal,
+#           damage, damage over time, area damage, interrupt, taunt, buff,
+#           cooldown) and uses them by priority. A party has one tank and one
+#           healer for every five members, everybody else deals damage.
+#        0: a bot casts its attack spells one after the other. Cheaper, for a
+#           load test with many thousand bots.
+#        Default: 1
+#
+#    HealAtPercent
+#        A healer heals a party member whose health is below this percent.
+#        Default: 75
+#
+#    BigHealAtPercent
+#        Below this percent the healer takes its strongest heal first.
+#        Default: 45
+#
+#    GroupHealAtPercent
+#        Three members below this percent: the healer heals the whole group.
+#        Default: 70
+#
+#    SelfHealAtPercent
+#        A bot that is not the healer but has a healing spell heals itself
+#        below this percent.
+#        Default: 40
+#
+#    EmergencyAtPercent
+#        Below this percent of its health a bot uses what keeps it alive
+#        (shield, damage reduction, immunity).
+#        Default: 30
+#
+#    CasterRange
+#        Yards a bot that fights from range keeps to its victim.
+#        Range 10 - 35.
+#        Default: 20
+#
+################################################################################
+
+<BotCombat ClassPlay          = "1"
+           HealAtPercent      = "75"
+           BigHealAtPercent   = "45"
+           GroupHealAtPercent = "70"
+           SelfHealAtPercent  = "40"
+           EmergencyAtPercent = "30"
+           CasterRange        = "20">
+
+################################################################################
+# How the bots behave
+#
+#    SearchRange
+#        Yards in which a bot looks for a creature to hunt. Range 10 - 80.
+#        Default: 30
+#
+#    LeashRange
+#        Yards after which a bot gives up a creature that runs away, and in
+#        which a party member helps its tank. Range 20 - 150.
+#        Default: 60
+#
+#    Chatter
+#        1: a bot says a line now and then. 0: bots are silent.
+#        Default: 1
+#
+#    Mounted
+#        1: a bot rides between two places. 0: it walks.
+#        Default: 1
+#
+################################################################################
+
+<BotBehaviour SearchRange = "30"
+              LeashRange  = "60"
+              Chatter     = "1"
+              Mounted     = "1">
+
+################################################################################
+# What the bots wear
+#
+#    UpgradeGear
+#        1: a bot compares what it loots with what it wears and puts the better
+#        item on, as a player does: it counts the stats its class and role
+#        fight with (strength, agility, intellect, spell power, stamina and
+#        armor for a tank, ...), the damage of a weapon, the kind of armor, and
+#        the item level when two items are worth the same. It may only wear
+#        what a player of its class, race and level may wear. At a vendor it
+#        sells what it took off and keeps what is better.
+#        0: a bot keeps the equipment it started with and sells all it finds.
+#        Default: 1
+#
+#    NeedOnUpgrades
+#        When a party rolls for an item:
+#        1: a bot rolls need for an item that makes it stronger and greed for
+#        the rest.
+#        0: a bot always rolls greed.
+#        Counts only with UpgradeGear = 1.
+#        Default: 1
+#
+#    BagCheckSeconds
+#        Seconds between two looks of a bot through its backpack for better
+#        equipment. It also looks right after it has looted something to wear,
+#        and never during a fight. Range 10 - 600.
+#        Default: 45
+#
+################################################################################
+
+<BotGear UpgradeGear     = "1"
+         NeedOnUpgrades  = "1"
+         BagCheckSeconds = "45">
+
+################################################################################
+# How the bots get to a far place
+#
+#    A bot that is not where it belongs (its character was saved somewhere
+#    else, or its place changed) has to get there.
+#
+#    PublicTransport
+#        1: a bot travels like a player. On its continent it walks or rides to
+#        the nearest flight master of its side and flies, and pays for the
+#        flight. To another continent it takes the boat or the zeppelin: it
+#        goes to the dock, waits for the ship, rides along and gets off on
+#        the other side. To Outland it walks through the Dark Portal. A bot
+#        that cannot pay a flight goes on foot. A party walks to the door of
+#        its dungeon before it goes in.
+#        A character that was played before logs in where it stood and
+#        travels from there. A new character is put at its place.
+#        Ships between two continents do not run on the layers of a
+#        continent (World Layering): a bot on a layer has no way across.
+#        0: a bot is teleported to its place, as before.
+#        Default: 1
+#
+#    WalkRange
+#        Yards up to which a bot goes on foot or on its mount and does not
+#        look for a flight master. Range 50 - 2000.
+#        Default: 300
+#
+#    TransportWaitSeconds
+#        Seconds a bot waits at a dock for its ship. After that it gives up
+#        (see TeleportFallback). A round trip of a ship takes four to six
+#        minutes. Range 60 - 1800.
+#        Default: 420
+#
+#    TeleportFallback
+#        What a bot does when there is no way to its place for its side and
+#        level, when its ship does not come or when a journey takes longer
+#        than 40 minutes:
+#        1: it is teleported there. The log line of the bots counts these
+#        as teleport fallbacks.
+#        0: a bot that hunts alone takes a hunting ground on the continent it
+#        is on and gets the level of that ground. Any other bot stays where
+#        it is.
+#        Counts only with PublicTransport = 1.
+#        Default: 1
+#
+################################################################################
+
+<BotTravel PublicTransport      = "1"
+           WalkRange            = "300"
+           TransportWaitSeconds = "420"
+           TeleportFallback     = "1">
+
+################################################################################
+# The dungeon finder
+#
+#    Only with Realistic = 1 and on a 3.x server (the dungeon finder of the
+#    other versions is not used by the bots). Bots that hunt alone use the
+#    dungeon finder like players: they queue for the random dungeon of their
+#    level as tank, healer or damage dealer, accept the group that is offered,
+#    are taken into the dungeon, play it with the group and leave when the
+#    last boss is dead. Then they are back where they hunted before.
+#    While a bot waits in the queue it goes on hunting.
+#    The party has one tank who goes first, the others follow it and fight
+#    what it fights. With a player in the party the bots follow the player
+#    when the player is the tank or the leader of the group.
+#
+#    Enabled
+#        1: bots use the dungeon finder. 0: they do not.
+#        Default: 1
+#
+#    QueuePercent
+#        Out of 100 bots that hunt alone and have a level with a random
+#        dungeon: this many use the dungeon finder. Which bots these are
+#        changes every two hours. 0: none. Range 0 - 100.
+#        Default: 10
+#
+#    AcceptSeconds
+#        A bot accepts an offered group after one second up to this many
+#        seconds. A player sees the bots agree one after the other.
+#        Range 1 - 30.
+#        Default: 8
+#
+#    MaxQueueMinutes
+#        A bot that got no group after this many minutes leaves the queue
+#        and tries again later. Range 1 - 120.
+#        Default: 15
+#
+#    MaxDungeonMinutes
+#        A bot leaves its dungeon and its group after this many minutes,
+#        whatever the group has reached. It also leaves when the dungeon is
+#        finished, when it has not fought for five minutes and when fewer
+#        than three members are left. Range 10 - 180.
+#        Default: 45
+#
+#    MaxGroups
+#        Most dungeons of the dungeon finder with bots in them at once. Every
+#        one is an instance with its own thread. No bot joins the queue while
+#        this many are running. 0: no bot joins the queue. Range 0 - 1000.
+#        Default: 40
+#
+#    FillPlayerGroups
+#        1: a player who queues gets bots as members of the group, as far as
+#        bots of the same side wait for a dungeon the player can enter.
+#        0: a bot declines a group with a player in it. The players then go
+#        back into the queue and wait for other players.
+#        Default: 1
+#
+################################################################################
+
+<BotDungeonFinder Enabled           = "1"
+                  QueuePercent      = "10"
+                  AcceptSeconds     = "8"
+                  MaxQueueMinutes   = "15"
+                  MaxDungeonMinutes = "45"
+                  MaxGroups         = "40"
+                  FillPlayerGroups  = "1">
