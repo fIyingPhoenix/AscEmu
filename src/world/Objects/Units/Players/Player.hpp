@@ -1226,6 +1226,7 @@ public:
     void buildRepop();
     void calcDeathDurabilityLoss(double percent);
 
+    uint64_t getResurrecterGuid() const;
     void setResurrecterGuid(uint64_t guid);
     void setResurrectHealth(uint32_t health);
     void setResurrectMana(uint32_t mana);

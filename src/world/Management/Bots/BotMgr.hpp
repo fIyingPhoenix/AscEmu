@@ -5,6 +5,8 @@ This file is released under the MIT license. See README-MIT for more information
 
 #pragma once
 
+#include "BotCombat.hpp"
+#include "BotTravel.hpp"
 #include "Platform/SymbolVisibility.hpp"
 #include "Utilities/LocationVector.hpp"
 
@@ -30,7 +32,7 @@ class SpellInfo;
 // characters in the database (account ids from BotAccountBase up, no row in the accounts
 // table) and takes every code path a player takes.
 //
-// Realistic mode (TestBots.Realistic, the default) spreads the bots over the world the way
+// Realistic mode (Bots.Realistic in bots.conf, the default) spreads the bots over the world the way
 // players are spread:
 // - most of them hunt alone somewhere on a continent, at the level of that place. They rest,
 //   walk or ride to the next place, go to a town to sell and repair, run back to their corpse
@@ -74,6 +76,8 @@ namespace Bots
         uint32_t leaderGuid = 0;                // low guid, the bot itself when it leads
         uint32_t dungeonMap = 0;
         LocationVector dungeonEntrance;
+        bool hasDungeonDoor = false;
+        LocationVector dungeonDoor;             // outside: the door a player walks into
         std::vector<LocationVector> cityPoints;
     };
 
@@ -117,6 +121,7 @@ namespace Bots
         uint32_t errandTimer = 0;
         LocationVector huntingGround;       // where the errand started
         uint32_t bagTimer = 0;
+        uint32_t gearTimer = 0;             // ms until the bot looks through its backpack for better equipment
         uint32_t chatTimer = 0;
         uint32_t idleTimer = 0;             // city: ms left to stand around
         bool repopAsked = false;
@@ -133,6 +138,42 @@ namespace Bots
         uint32_t bgInside = 0;              // ms in the battleground
         bool bgSpiritAsked = false;         // waits at the spirit guide
         uint32_t enterTimer = 0;            // member: ms until it may follow into the dungeon again
+        uint32_t doorTimer = 0;             // ms on the way to the door of the dungeon
+
+        // the way to a far place, see BotTravel.hpp
+        TravelState travel;
+
+        // class play, see BotCombat.hpp
+        SpellBook book;                     // the spells of the bot by what they do
+        CombatRole combatRole = CombatRole::Damage;
+        std::vector<uint64_t> partyGuids;   // the other members of its party that are logged in
+        uint64_t tankGuid = 0;              // the tank of the party, 0: none or the bot itself
+        uint32_t roleTimer = 0;             // ms until the roles of the party are looked at again
+        uint32_t upkeepTimer = 0;           // ms until the next look at buffs, pet and heals outside of a fight
+        bool clockSet = false;              // the two times below are set
+        uint32_t buffCheckAt = 0;           // ms time of the next look at stance and buffs in a fight
+        uint32_t enemyScanAt = 0;           // ms time of the next count of the enemies around the victim
+        uint32_t enemyCount = 0;            // creatures that fight the party next to the victim
+        uint64_t looseGuid = 0;             // a creature that is on a member of the party and not on the bot
+        uint64_t holdGuid = 0;              // the victim the bot leaves to the tank first
+        uint32_t holdUntil = 0;             // ms time until which it does so
+
+        // the dungeon finder, see BotDungeonFinder.hpp
+        uint8_t finderStage = 0;            // Bots::FinderStage, 0: the bot does not use the finder
+        uint32_t finderTimer = 0;           // ms until the next look at the finder
+        uint32_t finderTime = 0;            // ms in the queue, then ms in the dungeon
+        uint32_t finderIdle = 0;            // ms of waiting: for the group, for the way in, without a fight
+        uint32_t finderAcceptIn = 0;        // ms until the offered group is answered
+        uint32_t finderAnswered = 0;        // the offer that was answered last
+        uint32_t finderDungeon = 0;         // the random dungeon the bot queued for
+        uint32_t finderMap = 0;             // map of the dungeon the finder picked
+        uint32_t finderGroup = 0;           // id of the group the finder made
+        uint8_t finderRoles = 0;            // the role the bot queued with
+        bool finderFinished = false;        // the last boss of the dungeon is dead
+        bool finderLeaving = false;         // out of the group, on the way out of the dungeon
+        Plan finderPlan;                    // what the bot did before, it goes back to it
+        std::atomic<uint32_t> finderProposal = 0;       // a group is offered (set by the thread that offers it)
+        std::atomic<bool> finderWithPlayers = false;    // ... and players are in it
     };
 
     struct Totals
@@ -162,6 +203,13 @@ namespace Bots
         uint64_t bgQueues = 0;
         uint64_t bgEntries = 0;
         uint64_t pvpKills = 0;
+        uint64_t flights = 0;               // flights with a flight master
+        uint64_t transportRides = 0;        // boats and zeppelins boarded
+        uint64_t portals = 0;               // walks through a portal between two continents
+        uint64_t teleportFallbacks = 0;     // journeys that ended with a teleport
+        uint64_t finderJoins = 0;           // times a bot joined the queue of the dungeon finder
+        uint64_t finderGroups = 0;          // groups with bots that the dungeon finder made
+        uint64_t finderDungeons = 0;        // dungeons that such a group finished
         uint64_t packets = 0;               // what the server would have sent to the clients of the bots
         uint64_t packetBytes = 0;
     };
@@ -210,6 +258,11 @@ public:
     /// no bot is touched after this (server shutdown)
     void shutdown();
 
+    /// Class play: the bots fight with the spells of their class in a role (tank, healer,
+    /// damage). Off: every damaging spell in turn, as before.
+    void setClassPlay(bool enabled) { m_classPlay.store(enabled, std::memory_order_relaxed); }
+    [[nodiscard]] bool isClassPlay() const { return m_classPlay.load(std::memory_order_relaxed); }
+
     [[nodiscard]] Bots::Totals getTotals() const;
     /// "map 0 instance 0: 12 bots" lines for .bot status
     [[nodiscard]] std::vector<std::string> describeDistribution() const;
@@ -226,6 +279,7 @@ private:
         bool loginRequested = false;
         bool countedLogin = false;
 
+        bool created = false;               // the character was made in this run: it is put at its place
         bool planned = false;
         bool placed = false;                // the character stands where its plan wants it
         Bots::Plan plan;
@@ -237,6 +291,7 @@ private:
         uint32_t savedMap = 0;
         float savedX = 0.0f;
         float savedY = 0.0f;
+        uint32_t savedLevel = 0;
     };
 
     struct Party
@@ -266,6 +321,8 @@ private:
     void updateDungeonMember(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     void formParty(Player& leader, Bots::BotState& state);
     bool travelStep(Player& bot, Bots::BotState& state, LocationVector const& target);
+    void goHome(Player& bot, Bots::BotState& state, uint32_t thinkTime);
+    bool walkToDoor(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     void setMounted(Player& bot, Bots::BotState& state, bool mounted);
     void setSitting(Player& bot, Bots::BotState& state, bool sitting);
     void chatter(Player& bot, Bots::BotState& state);
@@ -279,6 +336,8 @@ private:
     Unit* findTarget(Player& bot, bool onlyAttackers, bool elitesToo) const;
     bool tryLoot(Player& bot, Bots::BotState& state);
     void fight(Player& bot, Bots::BotState& state, Unit& victim);
+    void fightClassPlay(Player& bot, Bots::BotState& state, Unit& victim);
+    void updateCombatRole(Player& bot, Bots::BotState& state);
     void wander(Player& bot, Bots::BotState& state);
     void moveNear(Player& bot, Bots::BotState& state, Unit const& target, float distance);
 
@@ -299,12 +358,15 @@ private:
     uint32_t m_logTimer = 0;
     bool m_logging = false;
     std::atomic<uint32_t> m_requested = 0;
+    std::atomic<bool> m_classPlay = true;       // set by the world thread, read by the map threads
 
     std::atomic<uint64_t> m_kills = 0;
     std::atomic<uint64_t> m_casts = 0;
     std::atomic<uint64_t> m_lootedItems = 0;
     std::atomic<uint64_t> m_lootedCopper = 0;
     std::atomic<uint64_t> m_deaths = 0;
+    std::atomic<uint64_t> m_deathsByRole[7] = {};   // index: Role
+    std::atomic<uint64_t> m_deathsOnTheWay = 0;     // died before it reached its place
     std::atomic<uint64_t> m_walks = 0;
     std::atomic<uint64_t> m_journeys = 0;
     std::atomic<uint64_t> m_corpseRuns = 0;

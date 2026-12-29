@@ -4,6 +4,7 @@ This file is released under the MIT license. See README-MIT for more information
 */
 
 #include "Logging/Logger.hpp"
+#include "Management/Bots/BotDungeonFinder.hpp"
 #include "Management/Group.h"
 #include "Management/ObjectMgr.hpp"
 #include "Storage/WDB/WDBStores.hpp"
@@ -347,6 +348,13 @@ void WorldSession::sendLfgUpdateProposal(uint32_t proposalId, const LfgProposal*
 
     if (!pProp)
         return;
+
+    // a test bot has no client that shows the offer: its own code answers it
+    if (Bots::BotState* botState = getBotState())
+    {
+        sBotDungeonFinder.onProposal(*botState, proposalId, *pProp);
+        return;
+    }
 
     uint64_t guid = _player->getGuid();
     auto itPlayer = pProp->players.find(guid);

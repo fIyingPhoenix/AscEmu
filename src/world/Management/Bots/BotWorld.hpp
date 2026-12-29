@@ -51,7 +51,16 @@ namespace Bots
         LocationVector entrance;    // inside
         uint32_t outsideMapId = 0;
         LocationVector outside;     // in front of the door
+        bool hasDoor = false;
+        LocationVector door;        // the door itself: where a player walks in
         uint32_t level = 1;
+    };
+
+    struct FlightMasterSpot
+    {
+        uint32_t mapId = 0;
+        LocationVector pos;
+        uint32_t teams = 0;     // who it talks to
     };
 
     class BotWorld
@@ -71,6 +80,10 @@ namespace Bots
         [[nodiscard]] GrindSpot const* pickGrindNear(uint32_t mapId, LocationVector const& pos, uint32_t level, uint32_t teamBit, std::mt19937& rng) const;
         [[nodiscard]] TownSpot const* pickCity(uint32_t teamBit, std::mt19937& rng, int32_t mapId = -1) const;
         [[nodiscard]] TownSpot const* nearestTown(uint32_t mapId, LocationVector const& pos, uint32_t teamBit, float maxDistance) const;
+        /// who is welcome at a place: the teams of the towns around it, both when there is none
+        [[nodiscard]] uint32_t teamsAround(uint32_t mapId, LocationVector const& pos, float range) const;
+        /// the flight masters on the continents, for the travel network
+        [[nodiscard]] std::vector<FlightMasterSpot> const& flightMasters() const { return m_flightMasters; }
         [[nodiscard]] DungeonSpot const* pickDungeon(std::mt19937& rng) const;
         /// a raid that needs no quest or key to get in
         [[nodiscard]] DungeonSpot const* pickRaid(std::mt19937& rng) const;
@@ -99,6 +112,7 @@ namespace Bots
         std::vector<size_t> m_cities;           // indexes into m_towns
         std::vector<DungeonSpot> m_dungeons;
         std::vector<DungeonSpot> m_raids;
+        std::vector<FlightMasterSpot> m_flightMasters;
         std::vector<ClassSpell> m_classSpells[16];
         std::vector<GearItem> m_gear[32];       // by inventory type
     };

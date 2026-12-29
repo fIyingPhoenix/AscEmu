@@ -8216,6 +8216,7 @@ void Player::calcDeathDurabilityLoss(double percent)
     }
 }
 
+uint64_t Player::getResurrecterGuid() const { return m_resurrecter; }
 void Player::setResurrecterGuid(uint64_t guid) { m_resurrecter = guid; }
 void Player::setResurrectHealth(uint32_t health) { m_resurrectHealth = health; }
 void Player::setResurrectMana(uint32_t mana) { m_resurrectMana = mana; }

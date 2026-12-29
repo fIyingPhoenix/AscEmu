@@ -43,6 +43,9 @@ namespace Bots
 
         constexpr uint32_t ServiceFlags = 0x10 | 0x80 | 0x1000 | 0x10000 | 0x20000 | 0x200000;  // trainer, vendor, armorer, innkeeper, banker, auctioneer
 
+        // a door further away from the place in front of it belongs to another entrance
+        constexpr float DoorRange = 400.0f;
+
         struct CellKey
         {
             uint32_t mapId;
@@ -110,6 +113,17 @@ namespace Bots
 
                 const bool friendAlliance = factionTemplate->isFriendlyTo(*allianceTemplate) || allianceTemplate->isFriendlyTo(*factionTemplate);
                 const bool friendHorde = factionTemplate->isFriendlyTo(*hordeTemplate) || hordeTemplate->isFriendlyTo(*factionTemplate);
+
+                // a flight master: one stop of the flight network of its side
+                if ((properties->NPCFLags & UNIT_NPC_FLAG_TAXI) != 0)
+                {
+                    FlightMasterSpot master;
+                    master.mapId = mapId;
+                    master.pos = spawn->spawnPoint;
+                    master.teams = (friendAlliance ? TeamBitAlliance : 0) | (friendHorde ? TeamBitHorde : 0);
+                    if (master.teams != 0)
+                        m_flightMasters.push_back(master);
+                }
 
                 if ((properties->NPCFLags & ServiceFlags) != 0)
                 {
@@ -232,6 +246,13 @@ namespace Bots
             dungeon.entrance = LocationVector(entrance->x, entrance->y, entrance->z, entrance->o);
             dungeon.outsideMapId = outside->mapId;
             dungeon.outside = LocationVector(outside->x, outside->y, outside->z, outside->o);
+
+            // the door: the area a player walks into to get in
+            if (const auto* door = sAreaTriggerStore.lookupEntry(entrance->id); door != nullptr && door->mapId == outside->mapId)
+            {
+                dungeon.door = LocationVector(door->x, door->y, door->z, 0.0f);
+                dungeon.hasDoor = distance2d(dungeon.door, dungeon.outside) <= DoorRange;
+            }
             dungeon.level = std::max({ levels[levels.size() / 2] + 2, info.minlevel, entrance->requiredLevel });
             // the creatures of the last dungeons and raids are above the highest player level
             if (dungeon.level > levelCap + 5)
@@ -298,7 +319,7 @@ namespace Bots
         for (auto& gear : m_gear)
             std::sort(gear.begin(), gear.end(), [](GearItem const& left, GearItem const& right) { return std::tie(left.requiredLevel, left.itemId) < std::tie(right.requiredLevel, right.itemId); });
 
-        // TestBots.OnlyMaps: everything happens on these continents, no dungeons, raids or battlegrounds
+        // Bots.OnlyMaps: everything happens on these continents, no dungeons, raids or battlegrounds
         if (const auto& onlyMaps = worldConfig.bots.onlyMaps; !onlyMaps.empty())
         {
             const auto allowed = [&onlyMaps](uint32_t mapId) { return std::find(onlyMaps.begin(), onlyMaps.end(), mapId) != onlyMaps.end(); };
@@ -404,6 +425,19 @@ namespace Bots
         }
 
         return found;
+    }
+
+    uint32_t BotWorld::teamsAround(uint32_t mapId, LocationVector const& pos, float range) const
+    {
+        uint32_t teams = TeamBitAlliance | TeamBitHorde;
+
+        for (TownSpot const& town : m_towns)
+        {
+            if (town.mapId == mapId && distance2d(town.pos, pos) < range)
+                teams &= town.teams;
+        }
+
+        return teams;
     }
 
     DungeonSpot const* BotWorld::pickRaid(std::mt19937& rng) const
