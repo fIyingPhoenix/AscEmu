@@ -637,6 +637,92 @@ uint32_t BotMgr::removeBots(uint32_t count)
     return removed;
 }
 
+uint32_t BotMgr::callBots(Player& caller, uint32_t count)
+{
+    if (count == 0 || !caller.IsInWorld())
+        return 0;
+
+    const uint32_t mapId = caller.GetMapId();
+    const uint32_t instanceId = static_cast<uint32_t>(caller.GetInstanceID());
+    const uint32_t level = caller.getLevel();
+    const uint32_t teamBit = caller.getTeam() == TEAM_ALLIANCE ? TeamBitAlliance : TeamBitHorde;
+    const LocationVector centre = caller.GetPosition();
+
+    // Only bots that hunt alone and are of the team of the caller: a party, a raid or a
+    // battleground group is not torn apart, and the other team would attack.
+    std::vector<uint32_t> candidates;
+    {
+        std::lock_guard<std::recursive_mutex> guard(m_mutex);
+        for (Record const& record : m_records)
+        {
+            if (record.wanted && record.planned && record.plan.role == Role::Solo && record.plan.teamBit == teamBit)
+                candidates.push_back(record.guidLow);
+        }
+    }
+
+    uint32_t called = 0;
+    for (const uint32_t guidLow : candidates)
+    {
+        if (called >= count)
+            break;
+
+        Player* bot = sObjectMgr.getPlayer(guidLow);
+        if (bot == nullptr || bot == &caller || !bot->IsInWorld())
+            continue;
+
+        WorldMap* map = bot->getWorldMap();
+        if (map == nullptr)
+            continue;
+
+        // a place on the ground around the caller, the caller itself when there is none
+        LocationVector target = centre;
+        for (uint8_t attempt = 0; attempt < 4; ++attempt)
+        {
+            const float angle = Util::getRandomFloat(0.0f, 6.2831853f);
+            const float distance = Util::getRandomFloat(4.0f, 40.0f);
+            const LocationVector spot(centre.x + std::cos(angle) * distance, centre.y + std::sin(angle) * distance, centre.z + 3.0f, angle);
+            const float ground = caller.getMapHeight(spot);
+            if (ground > -5000.0f && std::fabs(ground - centre.z) <= 8.0f)
+            {
+                target = LocationVector(spot.x, spot.y, ground + 0.5f, angle);
+                break;
+            }
+        }
+
+        // the state of a bot belongs to the thread of its map
+        map->queueMapTask([map, guidLow, mapId, instanceId, level, target]()
+        {
+            Player* player = sObjectMgr.getPlayer(guidLow);
+            if (player == nullptr || !player->IsInWorld() || player->getWorldMap() != map || player->isTransferPending() || !player->isAlive())
+                return;
+
+            WorldSession* session = player->getSession();
+            BotState* state = session != nullptr ? session->getBotState() : nullptr;
+            if (state == nullptr)
+                return;
+
+            state->plan.role = Role::Solo;
+            state->plan.level = level;
+            state->plan.homeMap = mapId;
+            state->plan.home = target;
+            state->home = target;
+            state->hasHome = true;
+            state->anchored = true;
+            state->travelling = false;
+            state->errand = 0;
+            state->targetGuid = 0;
+            // the level of the caller, with the spells and equipment for it
+            state->prepared = false;
+
+            player->safeTeleport(mapId, instanceId, target);
+        });
+
+        ++called;
+    }
+
+    return called;
+}
+
 void BotMgr::onSessionDestroyed(WorldSession const* session)
 {
     // called with locks of the world held: only the session mutex here
@@ -1526,7 +1612,7 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
     }
 
     // the creatures here are known by now: on to the next place
-    if (state.travelTimer == 0)
+    if (state.travelTimer == 0 && !state.anchored)
     {
         state.travelTimer = 240000 + Util::getRandomUInt(480000);
 

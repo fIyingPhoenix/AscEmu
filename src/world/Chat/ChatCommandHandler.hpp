@@ -398,6 +398,7 @@ public:
 
     // Test bots
     bool HandleBotAddCommand(const char* args, WorldSession* m_session);
+    bool HandleBotHereCommand(const char* args, WorldSession* m_session);
     bool HandleBotRemoveCommand(const char* args, WorldSession* m_session);
     bool HandleBotStatusCommand(const char* /*args*/, WorldSession* m_session);
 

@@ -124,6 +124,7 @@ namespace Bots
         uint32_t ghostStuckTimer = 0;
         LocationVector ghostLastPos;
         uint32_t partyTimer = 0;            // ms until the leader looks for its members again
+        bool anchored = false;              // called to a place with .bot here: it does not move on
         uint8_t dungeonStage = 0;           // leader: 0 gathers, 1 on the way in, 2 inside
         uint32_t dungeonTimer = 0;
         uint8_t dungeonTries = 0;
@@ -189,6 +190,10 @@ public:
 
     /// logs out `count` bots (0 = all), returns how many
     uint32_t removeBots(uint32_t count);
+
+    /// brings up to `count` bots that hunt alone to the caller, with its level, and keeps
+    /// them there (map thread of the caller). Returns how many were called.
+    uint32_t callBots(Player& caller, uint32_t count);
 
     /// world thread: logins, map changes, sessions that end and start, the log line
     void update(uint32_t diff);

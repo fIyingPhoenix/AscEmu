@@ -540,6 +540,20 @@ bool ChatCommandHandler::HandleBotAddCommand(const char* args, WorldSession* m_s
     return true;
 }
 
+bool ChatCommandHandler::HandleBotHereCommand(const char* args, WorldSession* m_session)
+{
+    const uint32_t count = (args ? static_cast<uint32_t>(atoi(args)) : 0);
+    Player* player = m_session->GetPlayer();
+    if (count == 0 || count > 500 || player == nullptr)
+        return false;
+
+    const uint32_t called = sBotMgr.callBots(*player, count);
+
+    greenSystemMessage(m_session, "{} test bots are on their way to you. They get your level and stay around this place.", called);
+    sGMLog.writefromsession(m_session, "called {} test bots", called);
+    return true;
+}
+
 bool ChatCommandHandler::HandleBotRemoveCommand(const char* args, WorldSession* m_session)
 {
     const uint32_t count = (args ? static_cast<uint32_t>(atoi(args)) : 0);
