@@ -7,6 +7,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "BotAuction.hpp"
 #include "BotCombat.hpp"
+#include "BotProfession.hpp"
 #include "BotTravel.hpp"
 #include "Platform/SymbolVisibility.hpp"
 #include "Utilities/LocationVector.hpp"
@@ -46,6 +47,7 @@ class SpellInfo;
 // Simple mode leaves every bot in its starting zone at level 1.
 //
 // A bot that comes to a town uses the auction house and the mailbox, see BotAuction.hpp.
+// Bots have professions: they gather herbs and ore, skin and craft, see BotProfession.hpp.
 //
 // This is a load and regression tool. The bots do not quest or trade with each other,
 // and there are no arenas (this core cannot start one). In a battleground they fight the
@@ -120,7 +122,7 @@ namespace Bots
         bool travelling = false;
         LocationVector travelTarget;
         uint32_t travelTimer = 0;           // ms until the bot moves on to another place
-        uint8_t errand = 0;                 // 1: on the way to a town, 2: in the town, 3: on the way back
+        uint8_t errand = 0;                 // 1: on the way to a town, 2: in the town, 3: on the way back, 4: in the town, at its craft
         uint32_t errandTimer = 0;
         LocationVector huntingGround;       // where the errand started
         uint32_t bagTimer = 0;
@@ -180,6 +182,9 @@ namespace Bots
 
         // the auction house and the mailbox, see BotAuction.hpp
         AuctionVisit auction;
+
+        // gathering and crafting, see BotProfession.hpp
+        ProfessionState profession;
     };
 
     struct Totals
@@ -219,6 +224,9 @@ namespace Bots
         uint64_t auctionsPosted = 0;        // auctions the bots created
         uint64_t auctionsBought = 0;        // auctions the bots bought out
         uint64_t mailsTaken = 0;            // mails of the auction house the bots emptied
+        uint64_t nodesGathered = 0;         // herbs and ore veins the bots gathered
+        uint64_t corpsesSkinned = 0;        // corpses the bots skinned
+        uint64_t itemsCrafted = 0;          // casts of a recipe that made an item
         uint64_t packets = 0;               // what the server would have sent to the clients of the bots
         uint64_t packetBytes = 0;
     };
@@ -263,6 +271,9 @@ public:
 
     /// a session with a bot state is being deleted
     void onSessionDestroyed(WorldSession const* session);
+
+    /// closes the loot window of a bot the way its client does (map thread)
+    void releaseLoot(Player& bot, uint64_t lootGuid) const;
 
     /// no bot is touched after this (server shutdown)
     void shutdown();

@@ -650,6 +650,13 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.auctionDurationHours = static_cast<uint32_t>(file.getIntDefault("BotAuction", "DurationHours", 24));
         if (bots.auctionDurationHours != 12 && bots.auctionDurationHours != 48)
             bots.auctionDurationHours = 24;
+
+        bots.professionsEnabled = file.getBoolDefault("BotProfessions", "Enabled", true);
+        bots.professionGatherRange = std::clamp(file.getFloatDefault("BotProfessions", "GatherRange", 40.0f), 10.0f, 100.0f);
+        bots.professionGatherPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotProfessions", "GatherPercent", 60), 0, 100));
+        bots.professionCraftPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotProfessions", "CraftPercent", 40), 0, 100));
+        bots.professionCraftsPerVisit = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotProfessions", "CraftsPerVisit", 5), 0, 50));
+        bots.professionSkinning = file.getBoolDefault("BotProfessions", "Skinning", true);
     }
     if (layering.maxPlayersPerLayer == 0)
     {

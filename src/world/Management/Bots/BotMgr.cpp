@@ -8,6 +8,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "BotCombat.hpp"
 #include "BotDungeonFinder.hpp"
 #include "BotGear.hpp"
+#include "BotProfession.hpp"
 #include "BotTravel.hpp"
 #include "BotWorld.hpp"
 
@@ -259,6 +260,9 @@ uint32_t BotMgr::addBots(uint32_t count)
 
         if (s_world.isReady())
             sBotAuction.build(s_world);
+
+        if (s_world.isReady() && worldConfig.bots.professionsEnabled)
+            sBotProfession.build();
     }
 
     uint32_t started = 0;
@@ -766,6 +770,7 @@ void BotMgr::onSessionDestroyed(WorldSession const* session)
 void BotMgr::shutdown()
 {
     sBotAuction.shutdown();
+    sBotProfession.shutdown();
 
     std::lock_guard<std::recursive_mutex> guard(m_mutex);
     m_stopped = true;
@@ -951,6 +956,9 @@ void BotMgr::update(uint32_t diff)
         if (m_realistic && worldConfig.bots.auctionEnabled)
             sLogger.info("TestBots : auction house: auctions posted {}, auctions bought {}, mails taken {}", totals.auctionsPosted, totals.auctionsBought, totals.mailsTaken);
 
+        if (m_realistic && worldConfig.bots.professionsEnabled)
+            sLogger.info("TestBots : professions: nodes gathered {}, corpses skinned {}, items crafted {}", totals.nodesGathered, totals.corpsesSkinned, totals.itemsCrafted);
+
         if (m_realistic)
             sLogger.info("TestBots : deaths solo={} city={} party={} dungeon={} raid={} pvp={} | on the way={}",
                 m_deathsByRole[1].load(), m_deathsByRole[2].load(), m_deathsByRole[3].load(), m_deathsByRole[4].load(), m_deathsByRole[5].load(),
@@ -1047,6 +1055,11 @@ Totals BotMgr::getTotals() const
     totals.auctionsPosted = auction.posted;
     totals.auctionsBought = auction.bought;
     totals.mailsTaken = auction.mails;
+
+    const ProfessionTotals profession = sBotProfession.getTotals();
+    totals.nodesGathered = profession.gathered;
+    totals.corpsesSkinned = profession.skinned;
+    totals.itemsCrafted = profession.crafted;
     totals.packets = m_packets.load();
     totals.packetBytes = m_packetBytes.load();
 
@@ -1276,6 +1289,9 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
 
         if (bot.getLevel() != plan.level)
             s_world.prepareCharacter(bot, plan.level);
+
+        // its professions, with the skill and the recipes of its level
+        sBotProfession.prepare(bot, state);
 
         // logs in rested, whatever state it was saved in
         bot.setHealth(bot.getMaxHealth());
@@ -1643,6 +1659,7 @@ bool BotMgr::grindStep(Player& bot, BotState& state, bool searchNew, bool elites
         if (victim->isCreature() && victim->isTaggedByPlayerOrItsGroup(&bot))
         {
             ++m_kills;
+            sBotProfession.onKill(bot, state, *static_cast<Creature*>(victim));
             if (static_cast<Creature*>(victim)->HasLootForPlayer(&bot))
             {
                 state.lootGuid = victim->getGuid();
@@ -1671,6 +1688,14 @@ bool BotMgr::grindStep(Player& bot, BotState& state, bool searchNew, bool elites
     {
         if (state.lootGuid != 0 && !bot.isInCombat() && tryLoot(bot, state))
             return true;
+
+        // a node on the way, the hide of what was killed: before the next creature
+        if (!bot.isInCombat() && sBotProfession.gatherStep(bot, state))
+        {
+            setSitting(bot, state, false);
+            setMounted(bot, state, false);
+            return true;
+        }
 
         victim = findTarget(bot, !searchNew, elitesToo);
         if (victim != nullptr)
@@ -1708,20 +1733,30 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
 
         if (state.errand == 1)
         {
-            // in the town: the auction house and the mailbox when there are any, then sell,
-            // repair, look around
-            if (!sBotAuction.beginVisit(bot, state))
-                sellAndRepair(bot);
-
-            ++m_townVisits;
-            state.errand = 2;
-            state.errandTimer = 20000 + Util::getRandomUInt(40000);
+            // in the town: a crafter works first, what it makes is sold with the rest
+            state.errand = 4;
+            sBotProfession.beginVisit(bot, state);
         }
         else
         {
             state.errand = 0;
             ++m_journeys;
         }
+        return;
+    }
+
+    if (state.errand == 4)
+    {
+        if (sBotProfession.craftStep(bot, state))
+            return;
+
+        // the auction house and the mailbox when there are any, then sell, repair, look around
+        if (!sBotAuction.beginVisit(bot, state))
+            sellAndRepair(bot);
+
+        ++m_townVisits;
+        state.errand = 2;
+        state.errandTimer = 20000 + Util::getRandomUInt(40000);
         return;
     }
 
@@ -1807,6 +1842,14 @@ void BotMgr::updateCity(Player& bot, BotState& state)
     {
         chatter(bot, state);
         return;
+    }
+
+    // now and then a crafter makes something of what it has
+    if (state.auction.stage == AuctionStage::None)
+    {
+        sBotProfession.beginCityVisit(bot, state);
+        if (sBotProfession.craftStep(bot, state))
+            return;
     }
 
     // now and then to the auction house and the mailbox of the city, then to a vendor
@@ -2418,6 +2461,10 @@ void BotMgr::sellAndRepair(Player& bot)
         if (item == nullptr || item->getEntry() == HearthstoneEntry)
             continue;
 
+        // the pick, the knife, the hammer of its profession
+        if (bot.getSession() != nullptr && bot.getSession()->getBotState() != nullptr && sBotProfession.isKeptTool(*bot.getSession()->getBotState(), item->getEntry()))
+            continue;
+
         if (state != nullptr && keptUpgrades < MaxKeptUpgrades && item->getItemProperties() != nullptr
             && Bots::isGearUpgrade(bot, state->combatRole, *item->getItemProperties()))
         {
@@ -2914,6 +2961,12 @@ bool BotMgr::tryLoot(Player& bot, BotState& state)
 
     state.lootGuid = 0;
     return true;
+}
+
+void BotMgr::releaseLoot(Player& bot, uint64_t lootGuid) const
+{
+    if (WorldSession* session = bot.getSession())
+        session->doLootRelease(WoWGuid(lootGuid));
 }
 
 void BotMgr::wander(Player& bot, BotState& state)

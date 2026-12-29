@@ -423,6 +423,14 @@ public:
         bool auctionBuyUpgrades;        // a bot buys equipment that is better than its own
         uint32_t auctionBuyMaxMoneyPercent; // share of its money a bot pays for it at most
         uint32_t auctionDurationHours;  // 12, 24 or 48
+
+        // the professions
+        bool professionsEnabled;        // bots learn professions, gather, skin and craft
+        float professionGatherRange;    // yards a bot leaves its way for a herb or an ore vein
+        uint32_t professionGatherPercent;   // share of the bots with a gathering profession
+        uint32_t professionCraftPercent;    // share of the bots with a crafting profession
+        uint32_t professionCraftsPerVisit;  // most items a bot makes in one visit to a town
+        bool professionSkinning;        // bots with skinning skin what they killed
     } bots;
 
     // world.conf - Map Partitioning

@@ -6,8 +6,8 @@
 #    quotes, save the file and restart the world server.
 #
 #    A setting that is missing takes its default, so a line can be deleted.
-#    The file has eight blocks: Bots, BotActivities, BotCombat, BotBehaviour,
-#    BotGear, BotTravel, BotDungeonFinder, BotAuction.
+#    The file has nine blocks: Bots, BotActivities, BotCombat, BotBehaviour,
+#    BotGear, BotTravel, BotDungeonFinder, BotAuction, BotProfessions.
 #    A setting only counts in the block it is listed under.
 #
 ################################################################################
@@ -444,3 +444,73 @@
             BuyUpgrades            = "1"
             BuyMaxMoneyPercent     = "50"
             DurationHours          = "24">
+
+################################################################################
+# The professions of the bots
+#
+#    A bot has up to two professions, decided from its number and its class:
+#    one that gathers and one that makes things. Who wears plate mines and is
+#    a blacksmith, an engineer or a jewelcrafter; who wears mail or leather
+#    skins and works leather (or mines); the casters pick herbs and are
+#    alchemists, scribes or tailors. A profession the game version of the
+#    server does not have is replaced by the first one of the class.
+#    A bot learns them when it is set up, as a trainer teaches them: the
+#    ranks its level allows, a skill value of about five points per level,
+#    the recipes of the trainers up to that value and the tools (a mining
+#    pick, a skinning knife, a blacksmith hammer). From there on its skill
+#    grows by use, and each visit to a town teaches it what is new.
+#    Only bots that hunt alone or in a party gather; all bots with a crafting
+#    profession craft when they are in a town or stand in a city.
+#
+#    Enabled
+#        1: the bots have professions. They cast the gathering spell on herbs
+#        and ore veins on their way, skin what they killed, and make items in
+#        a town out of what is in their bags. What they gather and make is
+#        put on when it is better equipment; the rest goes to the auction
+#        house and the vendor like everything else (see BotAuction).
+#        0: no bot learns or uses a profession. A bot that has one keeps it.
+#        Default: 1
+#
+#    GatherRange
+#        Yards a bot leaves its way for a herb or an ore vein that its skill
+#        is high enough for. It looks around every four to six seconds, when
+#        it is not in a fight. Range 10 - 100.
+#        Default: 40
+#
+#    GatherPercent
+#        Share of the bots, in percent, that have a gathering profession
+#        (mining, herbalism or skinning). Range 0 - 100.
+#        Default: 60
+#
+#    CraftPercent
+#        Share of the bots, in percent, that have a crafting profession
+#        (blacksmithing, engineering, jewelcrafting, leatherworking, alchemy,
+#        inscription or tailoring). It is decided apart from GatherPercent:
+#        with the defaults about a quarter of the bots has both, and a quarter
+#        has none. Range 0 - 100.
+#        Default: 40
+#
+#    CraftsPerVisit
+#        Most casts of a recipe a bot makes in one visit to a town, smelting
+#        ore included. It takes the recipe with the highest required skill
+#        that it has the reagents for, and one that can still raise its skill
+#        before one that cannot. A recipe that needs an anvil or a forge is
+#        made at the next one within 150 yards. What is left of the materials
+#        is sold. 0: the bots do not craft (they still see the trainer).
+#        Range 0 - 50.
+#        Default: 5
+#
+#    Skinning
+#        1: bots with skinning skin the creatures they or their party killed,
+#        once the corpse is looted.
+#        0: no bot learns skinning, and those that know it do not skin.
+#        Default: 1
+#
+################################################################################
+
+<BotProfessions Enabled        = "1"
+                GatherRange    = "40"
+                GatherPercent  = "60"
+                CraftPercent   = "40"
+                CraftsPerVisit = "5"
+                Skinning       = "1">
