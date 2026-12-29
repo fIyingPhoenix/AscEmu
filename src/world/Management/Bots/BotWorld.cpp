@@ -13,6 +13,8 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Management/ObjectMgr.hpp"
 #include "Map/Management/MapMgr.hpp"
 #include "Map/Maps/BaseMap.hpp"
+#include "Objects/GameObjectDefines.hpp"
+#include "Objects/GameObjectProperties.hpp"
 #include "Objects/Item.hpp"
 #include "Objects/ItemDefines.hpp"
 #include "Objects/Units/Creatures/CreatureDefines.hpp"
@@ -131,6 +133,16 @@ namespace Bots
                     if (teams == 0)
                         continue;
 
+                    if ((properties->NPCFLags & UNIT_NPC_FLAG_AUCTIONEER) != 0)
+                    {
+                        AuctioneerSpot auctioneer;
+                        auctioneer.mapId = mapId;
+                        auctioneer.pos = spawn->spawnPoint;
+                        auctioneer.teams = teams;
+                        auctioneer.entry = spawn->entry;
+                        m_auctioneers.push_back(auctioneer);
+                    }
+
                     TownSpot& town = townCells[cellOf(mapId, spawn->spawnPoint)];
                     if (town.npcCount == 0)
                     {
@@ -174,6 +186,28 @@ namespace Bots
                 ++cell.count;
                 cell.teams &= teams;
                 cell.level = std::min(cell.level, properties->MinLevel);
+            }
+        }
+
+        // the mailboxes, a bot takes the one next to the town it is in
+        for (const uint32_t mapId : Continents)
+        {
+            if (mapId >= sMySQLStore._gameobjectSpawnsStore.size() || sMapMgr.findBaseMap(mapId) == nullptr)
+                continue;
+
+            for (const auto* spawn : sMySQLStore._gameobjectSpawnsStore[mapId])
+            {
+                if (spawn == nullptr || (spawn->phase & 1) == 0)
+                    continue;
+
+                GameObjectProperties const* properties = sMySQLStore.getGameObjectProperties(spawn->entry);
+                if (properties == nullptr || properties->type != GAMEOBJECT_TYPE_MAILBOX)
+                    continue;
+
+                MailboxSpot mailbox;
+                mailbox.mapId = mapId;
+                mailbox.pos = spawn->spawnPoint;
+                m_mailboxes.push_back(mailbox);
             }
         }
 

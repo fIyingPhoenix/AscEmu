@@ -5,6 +5,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #pragma once
 
+#include "BotAuction.hpp"
 #include "BotCombat.hpp"
 #include "BotTravel.hpp"
 #include "Platform/SymbolVisibility.hpp"
@@ -44,7 +45,9 @@ class SpellInfo;
 //
 // Simple mode leaves every bot in its starting zone at level 1.
 //
-// This is a load and regression tool. The bots do not quest, trade or use the auction house,
+// A bot that comes to a town uses the auction house and the mailbox, see BotAuction.hpp.
+//
+// This is a load and regression tool. The bots do not quest or trade with each other,
 // and there are no arenas (this core cannot start one). In a battleground they fight the
 // other side, they do not carry flags or take bases.
 
@@ -174,6 +177,9 @@ namespace Bots
         Plan finderPlan;                    // what the bot did before, it goes back to it
         std::atomic<uint32_t> finderProposal = 0;       // a group is offered (set by the thread that offers it)
         std::atomic<bool> finderWithPlayers = false;    // ... and players are in it
+
+        // the auction house and the mailbox, see BotAuction.hpp
+        AuctionVisit auction;
     };
 
     struct Totals
@@ -210,6 +216,9 @@ namespace Bots
         uint64_t finderJoins = 0;           // times a bot joined the queue of the dungeon finder
         uint64_t finderGroups = 0;          // groups with bots that the dungeon finder made
         uint64_t finderDungeons = 0;        // dungeons that such a group finished
+        uint64_t auctionsPosted = 0;        // auctions the bots created
+        uint64_t auctionsBought = 0;        // auctions the bots bought out
+        uint64_t mailsTaken = 0;            // mails of the auction house the bots emptied
         uint64_t packets = 0;               // what the server would have sent to the clients of the bots
         uint64_t packetBytes = 0;
     };

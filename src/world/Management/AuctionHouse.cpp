@@ -295,6 +295,20 @@ Auction* AuctionHouse::getAuction(uint32_t id)
     return auction;
 }
 
+void AuctionHouse::visitAuctions(std::function<void(Auction const&)> const& visitor)
+{
+    std::lock_guard<std::mutex> guard(auctionLock);
+
+    for (const auto& itr : auctions)
+    {
+        const auto& auction = itr.second;
+        if (auction->isRemoved || auction->auctionItem == nullptr)
+            continue;
+
+        visitor(*auction);
+    }
+}
+
 void AuctionHouse::queueDeletion(Auction* auction, uint32_t reasonType)
 {
     if (auction->isRemoved)

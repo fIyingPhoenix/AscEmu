@@ -63,6 +63,20 @@ namespace Bots
         uint32_t teams = 0;     // who it talks to
     };
 
+    struct AuctioneerSpot
+    {
+        uint32_t mapId = 0;
+        LocationVector pos;
+        uint32_t teams = 0;     // who it talks to
+        uint32_t entry = 0;     // its creature entry: the auction house hangs on it
+    };
+
+    struct MailboxSpot
+    {
+        uint32_t mapId = 0;
+        LocationVector pos;
+    };
+
     class BotWorld
     {
     public:
@@ -84,6 +98,9 @@ namespace Bots
         [[nodiscard]] uint32_t teamsAround(uint32_t mapId, LocationVector const& pos, float range) const;
         /// the flight masters on the continents, for the travel network
         [[nodiscard]] std::vector<FlightMasterSpot> const& flightMasters() const { return m_flightMasters; }
+        /// the auctioneers and the mailboxes on the continents, for the trade of the bots
+        [[nodiscard]] std::vector<AuctioneerSpot> const& auctioneers() const { return m_auctioneers; }
+        [[nodiscard]] std::vector<MailboxSpot> const& mailboxes() const { return m_mailboxes; }
         [[nodiscard]] DungeonSpot const* pickDungeon(std::mt19937& rng) const;
         /// a raid that needs no quest or key to get in
         [[nodiscard]] DungeonSpot const* pickRaid(std::mt19937& rng) const;
@@ -113,6 +130,8 @@ namespace Bots
         std::vector<DungeonSpot> m_dungeons;
         std::vector<DungeonSpot> m_raids;
         std::vector<FlightMasterSpot> m_flightMasters;
+        std::vector<AuctioneerSpot> m_auctioneers;
+        std::vector<MailboxSpot> m_mailboxes;
         std::vector<ClassSpell> m_classSpells[16];
         std::vector<GearItem> m_gear[32];       // by inventory type
     };

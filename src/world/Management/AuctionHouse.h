@@ -6,6 +6,7 @@ This file is released under the MIT license. See README-MIT for more information
 #pragma once
 
 #include "Objects/Item.hpp"
+#include <functional>
 #include <unordered_map>
 
 namespace WDB::Structures
@@ -170,6 +171,9 @@ public:
     void removeAuction(Auction* auction);
     Auction* addAuction(std::unique_ptr<Auction> auction);
     Auction* getAuction(uint32_t id);
+    /// Calls the visitor for every auction that is still open, with the list locked: the
+    /// visitor must be short and must not call back into the auction house.
+    void visitAuctions(std::function<void(Auction const&)> const& visitor);
     void queueDeletion(Auction* auction, uint32_t reasonType);
 
     void sendOwnerListPacket(Player* player);

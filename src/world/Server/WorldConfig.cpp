@@ -636,6 +636,20 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.finderMaxDungeonMinutes = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotDungeonFinder", "MaxDungeonMinutes", 45), 10, 180));
         bots.finderMaxGroups = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotDungeonFinder", "MaxGroups", 40), 0, 1000));
         bots.finderFillPlayerGroups = file.getBoolDefault("BotDungeonFinder", "FillPlayerGroups", true);
+
+        bots.auctionEnabled = file.getBoolDefault("BotAuction", "Enabled", true);
+        bots.auctionPostMinQuality = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotAuction", "PostMinQuality", 2), 0, 4));
+        bots.auctionPriceMultiplier = std::clamp(file.getFloatDefault("BotAuction", "PriceMultiplier", 6.0f), 1.5f, 100.0f);
+        bots.auctionPriceSpreadPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotAuction", "PriceSpreadPercent", 20), 0, 80));
+        bots.auctionUndercutPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotAuction", "UndercutPercent", 5), 0, 50));
+        bots.auctionMaxPerBot = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotAuction", "MaxAuctionsPerBot", 8), 0, 100));
+        bots.auctionMaxPerHouse = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotAuction", "MaxBotAuctionsPerHouse", 3000), 0, 50000));
+        bots.auctionBuyUpgrades = file.getBoolDefault("BotAuction", "BuyUpgrades", true);
+        bots.auctionBuyMaxMoneyPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotAuction", "BuyMaxMoneyPercent", 50), 0, 100));
+        // 12, 24 or 48 hours, anything else is the day
+        bots.auctionDurationHours = static_cast<uint32_t>(file.getIntDefault("BotAuction", "DurationHours", 24));
+        if (bots.auctionDurationHours != 12 && bots.auctionDurationHours != 48)
+            bots.auctionDurationHours = 24;
     }
     if (layering.maxPlayersPerLayer == 0)
     {

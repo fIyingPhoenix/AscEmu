@@ -4,6 +4,7 @@ This file is released under the MIT license. See README-MIT for more information
 */
 
 #include "BotMgr.hpp"
+#include "BotAuction.hpp"
 #include "BotCombat.hpp"
 #include "BotDungeonFinder.hpp"
 #include "BotGear.hpp"
@@ -255,6 +256,9 @@ uint32_t BotMgr::addBots(uint32_t count)
             m_realistic = false;
         else if (worldConfig.bots.publicTransport)
             s_travel.build(s_world);
+
+        if (s_world.isReady())
+            sBotAuction.build(s_world);
     }
 
     uint32_t started = 0;
@@ -761,6 +765,8 @@ void BotMgr::onSessionDestroyed(WorldSession const* session)
 
 void BotMgr::shutdown()
 {
+    sBotAuction.shutdown();
+
     std::lock_guard<std::recursive_mutex> guard(m_mutex);
     m_stopped = true;
 
@@ -778,6 +784,9 @@ void BotMgr::update(uint32_t diff)
         const uint32_t started = addBots(requested);
         sLogger.info("TestBots : {} of {} requested bots started", started, requested);
     }
+
+    // the auctions the bots bought, and what is on offer in the houses they visit
+    sBotAuction.update(diff);
 
     {
         std::lock_guard<std::recursive_mutex> guard(m_mutex);
@@ -939,6 +948,9 @@ void BotMgr::update(uint32_t diff)
             totals.bots, totals.inWorld, totals.kills, totals.casts, totals.lootedItems, totals.lootedCopper, totals.deaths, totals.walks,
             totals.flights, totals.transportRides, totals.portals, totals.teleportFallbacks, totals.finderJoins, totals.finderGroups, totals.finderDungeons);
 
+        if (m_realistic && worldConfig.bots.auctionEnabled)
+            sLogger.info("TestBots : auction house: auctions posted {}, auctions bought {}, mails taken {}", totals.auctionsPosted, totals.auctionsBought, totals.mailsTaken);
+
         if (m_realistic)
             sLogger.info("TestBots : deaths solo={} city={} party={} dungeon={} raid={} pvp={} | on the way={}",
                 m_deathsByRole[1].load(), m_deathsByRole[2].load(), m_deathsByRole[3].load(), m_deathsByRole[4].load(), m_deathsByRole[5].load(),
@@ -1030,6 +1042,11 @@ Totals BotMgr::getTotals() const
     totals.finderJoins = finder.joins;
     totals.finderGroups = finder.groups;
     totals.finderDungeons = finder.dungeons;
+
+    const AuctionTotals auction = sBotAuction.getTotals();
+    totals.auctionsPosted = auction.posted;
+    totals.auctionsBought = auction.bought;
+    totals.mailsTaken = auction.mails;
     totals.packets = m_packets.load();
     totals.packetBytes = m_packetBytes.load();
 
@@ -1691,8 +1708,11 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
 
         if (state.errand == 1)
         {
-            // in the town: sell, repair, look around
-            sellAndRepair(bot);
+            // in the town: the auction house and the mailbox when there are any, then sell,
+            // repair, look around
+            if (!sBotAuction.beginVisit(bot, state))
+                sellAndRepair(bot);
+
             ++m_townVisits;
             state.errand = 2;
             state.errandTimer = 20000 + Util::getRandomUInt(40000);
@@ -1707,6 +1727,15 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
 
     if (state.errand == 2)
     {
+        // what the auction house did not take goes to the vendor
+        if (state.auction.stage != AuctionStage::None)
+        {
+            if (sBotAuction.step(bot, state))
+                return;
+
+            sellAndRepair(bot);
+        }
+
         if (state.errandTimer != 0)
         {
             chatter(bot, state);
@@ -1778,6 +1807,15 @@ void BotMgr::updateCity(Player& bot, BotState& state)
     {
         chatter(bot, state);
         return;
+    }
+
+    // now and then to the auction house and the mailbox of the city, then to a vendor
+    if (state.auction.stage != AuctionStage::None || sBotAuction.beginCityVisit(bot, state))
+    {
+        if (sBotAuction.step(bot, state))
+            return;
+
+        sellAndRepair(bot);
     }
 
     if (state.plan.cityPoints.empty())
@@ -2181,6 +2219,11 @@ void BotMgr::goHome(Player& bot, BotState& state, uint32_t thinkTime)
 
     // a teleport was asked for and is on its way
     if (state.homeTimer != 0)
+        return;
+
+    // in the queue of the dungeon finder: it stays on the ground, the finder takes it from where
+    // it stands and a flight or a ship would be cut off
+    if (!bot.isOnTaxi() && bot.GetTransport() == nullptr && state.finderStage != 0)
         return;
 
     // what attacks it on the road is fought, but not in the air and not on a ship

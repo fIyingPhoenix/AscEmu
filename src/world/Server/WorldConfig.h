@@ -411,6 +411,18 @@ public:
         uint32_t finderMaxDungeonMinutes; // a bot leaves its dungeon after this time
         uint32_t finderMaxGroups;       // most finder dungeons with bots at once
         bool finderFillPlayerGroups;    // bots accept a group with players in it
+
+        // the auction house and the mail
+        bool auctionEnabled;            // bots post auctions, buy from the auction house and take their mail
+        uint32_t auctionPostMinQuality; // lowest item quality that is posted (trade goods apart)
+        float auctionPriceMultiplier;   // buyout = vendor price x this, before the spread
+        uint32_t auctionPriceSpreadPercent; // the price moves up or down by up to this
+        uint32_t auctionUndercutPercent;    // below the lowest buyout of the same item
+        uint32_t auctionMaxPerBot;      // open auctions of one bot in one house
+        uint32_t auctionMaxPerHouse;    // open auctions of all bots in one house
+        bool auctionBuyUpgrades;        // a bot buys equipment that is better than its own
+        uint32_t auctionBuyMaxMoneyPercent; // share of its money a bot pays for it at most
+        uint32_t auctionDurationHours;  // 12, 24 or 48
     } bots;
 
     // world.conf - Map Partitioning

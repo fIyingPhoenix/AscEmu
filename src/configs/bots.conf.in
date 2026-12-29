@@ -6,8 +6,8 @@
 #    quotes, save the file and restart the world server.
 #
 #    A setting that is missing takes its default, so a line can be deleted.
-#    The file has seven blocks: Bots, BotActivities, BotCombat, BotBehaviour,
-#    BotGear, BotTravel, BotDungeonFinder.
+#    The file has eight blocks: Bots, BotActivities, BotCombat, BotBehaviour,
+#    BotGear, BotTravel, BotDungeonFinder, BotAuction.
 #    A setting only counts in the block it is listed under.
 #
 ################################################################################
@@ -348,3 +348,99 @@
                   MaxDungeonMinutes = "45"
                   MaxGroups         = "40"
                   FillPlayerGroups  = "1">
+
+################################################################################
+# The bots at the auction house and at the mailbox
+#
+#    A bot that goes to a town to sell walks to the auctioneer of its side
+#    first, when the town has one. There it posts what is worth more than the
+#    vendor pays, and may buy a piece of equipment. Then it walks to the
+#    mailbox and takes what the auction house sent: the money of a sale, the
+#    item it bought, the item nobody bought. The rest of its backpack goes to
+#    the vendor as before. A bot that stands in a city does the same every
+#    ten to twenty minutes.
+#    The auctions of the bots are normal auctions: a player can buy them, and
+#    a bot buys the auction of a player. Both are paid by mail.
+#
+#    Enabled
+#        1: the bots use the auction house and take their mail.
+#        0: everything goes to the vendor, as before.
+#        Default: 1
+#
+#    PostMinQuality
+#        Lowest quality of an item that a bot posts: 0 poor (grey), 1 common
+#        (white), 2 uncommon (green), 3 rare (blue), 4 epic (purple).
+#        Never posted: what is bound to the bot, quest items, conjured items,
+#        damaged items, and equipment that is better than what the bot wears
+#        (it keeps that, see BotGear). Stacks of trade goods and gems (cloth,
+#        leather, ore, herbs, ...) of at least five pieces are posted
+#        whatever this value is.
+#        Default: 2
+#
+#    PriceMultiplier
+#        The buyout of an auction is the price the vendor pays for the item
+#        times this value (times 1.6 for a rare and times 3 for an epic
+#        item). The first bid is 60 to 85 percent of the buyout.
+#        An item is not posted, and goes to the vendor, when its price would
+#        not bring at least a fifth more than the vendor pays after the cut
+#        and the deposit of the auction house.
+#        Range 1.5 - 100.
+#        Default: 6.0
+#
+#    PriceSpreadPercent
+#        Each price is moved up or down by a random share of up to this many
+#        percent, so that not all bots ask the same. Range 0 - 80.
+#        Default: 20
+#
+#    UndercutPercent
+#        When the same item is in the auction house already, the bot asks
+#        this many percent less than its lowest buyout (per piece), if that
+#        is below its own price. Prices fall this way until an auction is no
+#        better than the vendor; from there on the item goes to the vendor.
+#        Range 0 - 50.
+#        Default: 5
+#
+#    MaxAuctionsPerBot
+#        Most open auctions of one bot in one auction house. 0: the bots post
+#        nothing (they still buy and take their mail). Range 0 - 100.
+#        Default: 8
+#
+#    MaxBotAuctionsPerHouse
+#        Most open auctions of all bots together in one auction house. While
+#        a house is full the bots sell to the vendor. The auctions of players
+#        do not count. 0: the bots post nothing. Range 0 - 50000.
+#        Default: 3000
+#
+#    BuyUpgrades
+#        1: a bot looks through the equipment in the auction house and buys
+#        out one piece that is better than what it wears and that it may
+#        wear at its level. The item comes by mail, the bot puts it on after
+#        it has been to the mailbox. Needs UpgradeGear = 1 in BotGear.
+#        0: the bots buy nothing.
+#        Default: 1
+#
+#    BuyMaxMoneyPercent
+#        A bot pays at most this share of its money for a piece of equipment.
+#        0: the bots buy nothing. Range 0 - 100.
+#        Default: 50
+#
+#    DurationHours
+#        How long an auction of a bot runs: 12, 24 or 48 (the short, medium
+#        and long time of the auction house; before 2.x these are 2, 4 and
+#        8 hours). A longer time costs a higher deposit. An auction that
+#        runs out comes back by mail, and the bot sells the item to the
+#        vendor. Any other value counts as 24.
+#        Default: 24
+#
+################################################################################
+
+<BotAuction Enabled                = "1"
+            PostMinQuality         = "2"
+            PriceMultiplier        = "6.0"
+            PriceSpreadPercent     = "20"
+            UndercutPercent        = "5"
+            MaxAuctionsPerBot      = "8"
+            MaxBotAuctionsPerHouse = "3000"
+            BuyUpgrades            = "1"
+            BuyMaxMoneyPercent     = "50"
+            DurationHours          = "24">
