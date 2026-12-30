@@ -139,6 +139,8 @@ namespace
     constexpr float RangedTankRange = 20.0f;        // the same for who fights from a distance
     constexpr float RangedTankDistance = 12.0f;
     constexpr float AvoidRange = 60.0f;             // yards around a place the group leaves out
+    constexpr float BossPlaceRange = 60.0f;         // yards from where a boss stands to where it may die
+    constexpr uint32_t BossRestLimit = 45000;       // ms the group is waited for to be rested before a boss
 
     // everybody queues for the same battleground, a new one every twenty minutes
     constexpr uint32_t BattlegroundTypes[] = { 2, 3, 7 };  // Warsong Gulch, Arathi Basin, Eye of the Storm
@@ -1010,9 +1012,9 @@ void BotMgr::update(uint32_t diff)
     if (writeLog)
     {
         const Totals totals = getTotals();
-        sLogger.info("TestBots : {} bots, {} in world, kills {}, casts {}, looted items {}, looted copper {}, deaths {}, walks {}, flights {}, transport rides {}, portals {}, teleport fallbacks {}, finder joins {}, finder groups {}, finder dungeons {}, finder dungeons cleared {}",
+        sLogger.info("TestBots : {} bots, {} in world, kills {}, casts {}, looted items {}, looted copper {}, deaths {}, walks {}, flights {}, transport rides {}, portals {}, teleport fallbacks {}, finder joins {}, finder groups {}, finder dungeons {}, finder dungeons cleared {}, finder queued now {}",
             totals.bots, totals.inWorld, totals.kills, totals.casts, totals.lootedItems, totals.lootedCopper, totals.deaths, totals.walks,
-            totals.flights, totals.transportRides, totals.portals, totals.teleportFallbacks, totals.finderJoins, totals.finderGroups, totals.finderDungeons, totals.finderCleared);
+            totals.flights, totals.transportRides, totals.portals, totals.teleportFallbacks, totals.finderJoins, totals.finderGroups, totals.finderDungeons, totals.finderCleared, totals.finderQueued);
 
         if (m_realistic && worldConfig.bots.auctionEnabled)
             sLogger.info("TestBots : auction house: auctions posted {}, auctions bought {}, mails taken {}", totals.auctionsPosted, totals.auctionsBought, totals.mailsTaken);
@@ -1027,8 +1029,8 @@ void BotMgr::update(uint32_t diff)
             sLogger.info("TestBots : players: invites accepted {}, invites declined {}, whisper commands {}", totals.invitesAccepted, totals.invitesDeclined, totals.whisperCommands);
 
         if (m_realistic)
-            sLogger.info("TestBots : dungeons: pulls {}, wipes {}, bosses killed {}, party dungeons finished {}, party dungeons given up {}, places skipped {}",
-                totals.pulls, totals.wipes, totals.bossKills, totals.dungeonsFinished, totals.dungeonsGivenUp, totals.placesSkipped);
+            sLogger.info("TestBots : dungeons: pulls {}, wipes {}, bosses pulled {}, bosses killed {}, bosses not available {}, party dungeons finished {}, party dungeons left with bosses alive {}, party dungeons given up {}, places skipped {}",
+                totals.pulls, totals.wipes, totals.bossPulls, totals.bossKills, totals.bossesNotAvailable, totals.dungeonsFinished, totals.dungeonsBossesLeft, totals.dungeonsGivenUp, totals.placesSkipped);
 
         if (m_realistic)
             sLogger.info("TestBots : deaths solo={} city={} party={} dungeon={} raid={} pvp={} | on the way={}",
@@ -1127,6 +1129,10 @@ Totals BotMgr::getTotals() const
     totals.finderGroups = finder.groups;
     totals.finderDungeons = finder.dungeons;
     totals.finderCleared = finder.cleared;
+    totals.finderQueued = finder.queued;
+    totals.bossPulls = m_bossPulls.load();
+    totals.bossesNotAvailable = m_bossesNotAvailable.load();
+    totals.dungeonsBossesLeft = m_dungeonsBossesLeft.load();
     totals.placesSkipped = m_placesSkipped.load();
 
     const AuctionTotals auction = sBotAuction.getTotals();
@@ -1843,15 +1849,12 @@ bool BotMgr::grindStep(Player& bot, BotState& state, bool searchNew, bool elites
         if (victim->isCreature() && victim->isTaggedByPlayerOrItsGroup(&bot))
         {
             ++m_kills;
-            if (Bots::isBoss(*victim))
-            {
-                if (state.bossKills < 255)
-                    ++state.bossKills;
 
-                // one bot of the group counts for all of them
-                if (state.countsForGroup)
-                    ++m_bossKills;
-            }
+            // (a boss a bot kills outside of a group that plays a dungeon; such a group
+            // counts its bosses at one place, see findPull())
+            if (Bots::isBoss(*victim) && !isInDungeonGroup(bot, state))
+                ++m_bossKills;
+
             sBotProfession.onKill(bot, state, *static_cast<Creature*>(victim));
             if (static_cast<Creature*>(victim)->HasLootForPlayer(&bot))
             {
@@ -2331,6 +2334,11 @@ void BotMgr::clearDungeonVisit(BotState& state)
     state.wipes = 0;
     state.hasWipeSpot = false;
     state.bossKills = 0;
+    state.bossGuids.fill(0);
+    state.routeKilled.fill(0);
+    state.routeSeen.fill(0);
+    state.routeMissing.fill(0);
+    state.bossWait = 0;
     state.hasPulled = false;
     state.pullCounted = false;
     state.routeDone.fill(0);
@@ -2517,11 +2525,12 @@ void BotMgr::quitDungeon(Player& bot, BotState& state)
     queueTeleport(bot, state.plan.homeMap, 0, state.plan.home, false);
 }
 
-BotMgr::GroupNeed BotMgr::checkGroup(Player& bot, BotState const& state) const
+BotMgr::GroupNeed BotMgr::checkGroup(Player& bot, BotState const& state, bool rested) const
 {
-    // (after a wipe the next try is made rested, see updateRealistic())
-    const uint8_t pullHealth = state.wipes != 0 ? std::max<uint8_t>(worldConfig.bots.pullHealthPercent, 90) : worldConfig.bots.pullHealthPercent;
-    const uint8_t pullMana = state.wipes != 0 ? std::max<uint8_t>(worldConfig.bots.pullManaPercent, 85) : worldConfig.bots.pullManaPercent;
+    // (after a wipe and before a boss the next fight is begun rested, see updateRealistic())
+    const bool isRested = rested || state.wipes != 0;
+    const uint8_t pullHealth = isRested ? std::max<uint8_t>(worldConfig.bots.pullHealthPercent, 90) : worldConfig.bots.pullHealthPercent;
+    const uint8_t pullMana = isRested ? std::max<uint8_t>(worldConfig.bots.pullManaPercent, 85) : worldConfig.bots.pullManaPercent;
     const float groupRange = worldConfig.bots.groupRange;
 
     GroupNeed need = GroupNeed::Ready;
@@ -2563,7 +2572,34 @@ BotMgr::GroupNeed BotMgr::checkGroup(Player& bot, BotState const& state) const
 
 // The next pack. Returns the creature the bot pulls now. When there is none it sees,
 // `walkTo` is the creature the group walks to; both nullptr: nothing is left.
-Creature* BotMgr::findPull(Player& bot, BotState const& state, Creature*& walkTo) const
+void BotMgr::noteBossKill(Player& bot, BotState& state, Creature& boss)
+{
+    const uint64_t guid = boss.getGuid();
+    if (std::find(state.bossGuids.begin(), state.bossGuids.end(), guid) != state.bossGuids.end())
+        return;
+
+    state.bossGuids[state.bossKills % state.bossGuids.size()] = guid;
+    if (state.bossKills < 255)
+        ++state.bossKills;
+
+    ++m_bossKills;
+
+    // its place on the way through the instance: the one where it stood
+    Bots::DungeonRoute const* route = s_world.routeOf(bot.GetMapId());
+    if (route == nullptr)
+        return;
+
+    const LocationVector stood(boss.GetSpawnX(), boss.GetSpawnY(), boss.GetPositionZ(), 0.0f);
+    const size_t count = std::min(route->points.size(), Bots::DungeonRoute::Limit);
+    for (size_t i = 0; i < count; ++i)
+    {
+        Bots::RoutePoint const& point = route->points[i];
+        if (point.boss && distance2d(LocationVector(point.x, point.y, point.z, 0.0f), stood) < BossPlaceRange)
+            state.routeKilled[i / 64] |= uint64_t{ 1 } << (i % 64);
+    }
+}
+
+Creature* BotMgr::findPull(Player& bot, BotState& state, Creature*& walkTo)
 {
     walkTo = nullptr;
 
@@ -2585,8 +2621,17 @@ Creature* BotMgr::findPull(Player& bot, BotState const& state, Creature*& walkTo
 
         for (Creature* creature : s_ahead)
         {
-            if (creature == nullptr || !creature->IsInWorld() || !creature->isAlive() || creature->isPet())
+            if (creature == nullptr || !creature->IsInWorld() || creature->isPet())
                 continue;
+
+            // A boss the group has killed lies here: counted at this one place, by the one who
+            // goes first, whoever saw it die. Its corpse stays long enough for that.
+            if (!creature->isAlive())
+            {
+                if (Bots::isBoss(*creature) && creature->isTaggedByPlayerOrItsGroup(&bot))
+                    noteBossKill(bot, state, *creature);
+                continue;
+            }
 
             CreatureProperties const* properties = creature->GetCreatureProperties();
             if (properties == nullptr || properties->Type == UNIT_TYPE_CRITTER || properties->isTriggerNpc)
@@ -2804,7 +2849,7 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
     // Nothing is pulled before the group is ready: who has not come in yet comes in, the dead
     // are brought back, who is far comes up, who is hurt eats. A group that does not get
     // ready is not waited for for ever, but a party with a healer never goes on without one.
-    const GroupNeed need = checkGroup(bot, state);
+    const GroupNeed need = checkGroup(bot, state, false);
     if (need == GroupNeed::Ready)
     {
         state.groupWait = 0;
@@ -2864,8 +2909,9 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         state.clearTimer += GroupLookTime;
         if (state.clearTimer >= DungeonLootTime)
         {
-            // (a dungeon that was finished before the party came in is not finished again)
-            if (state.hasPulled || state.bossKills != 0)
+            // (a dungeon that was finished before the party came in is not finished again:
+            // only a boss the party has killed itself makes it one)
+            if (state.bossKills != 0)
                 ++m_dungeonsFinished;
             else
                 ++m_dungeonsGivenUp;
@@ -2878,6 +2924,22 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
     Creature* walkTo = nullptr;
     if (Creature* pull = findPull(bot, state, walkTo))
     {
+        // a boss is not begun half rested: the group is waited for, for a while
+        const bool isBossPull = Bots::isBoss(*pull);
+        if (isBossPull && state.bossWait < BossRestLimit && checkGroup(bot, state, true) != GroupNeed::Ready)
+        {
+            state.bossWait += GroupLookTime;
+            state.clearTimer = 0;
+            state.finderIdle = 0;
+            if (!bot.movespline->Finalized())
+                bot.stopMoving();
+            return;
+        }
+
+        state.bossWait = 0;
+        if (isBossPull)
+            ++m_bossPulls;
+
         state.targetGuid = pull->getGuid();
         state.groupWait = 0;
         state.clearTimer = 0;
@@ -2945,8 +3007,25 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
     {
         // (a group of the dungeon finder that the finder has not rewarded leaves it this way,
         // and has given it up)
+        // Finished is a dungeon whose bosses the group has killed, all that are known of it. One
+        // it leaves with a boss dead and others alive is counted as that, and one in which no
+        // boss died is given up.
+        bool isBossLeft = false;
+        if (Bots::DungeonRoute const* route = s_world.routeOf(bot.GetMapId()))
+        {
+            const size_t count = std::min(route->points.size(), Bots::DungeonRoute::Limit);
+            for (size_t i = 0; i < count; ++i)
+            {
+                const uint64_t bit = uint64_t{ 1 } << (i % 64);
+                if (route->points[i].boss && ((state.routeKilled[i / 64] | state.routeMissing[i / 64]) & bit) == 0)
+                    isBossLeft = true;
+            }
+        }
+
         if (state.bossKills == 0)
             ++m_dungeonsGivenUp;
+        else if (isBossLeft)
+            ++m_dungeonsBossesLeft;
         else if (isParty)
             ++m_dungeonsFinished;
         else
@@ -2964,6 +3043,7 @@ bool BotMgr::walkRoute(Player& bot, BotState& state, Bots::DungeonRoute const& r
     // the nearest place it has not been to, one on its own floor before one above or below
     size_t next = count;
     float nextMeasure = 0.0f;
+    bool nextIsBack = false;
     for (size_t i = 0; i < count; ++i)
     {
         uint64_t& bits = state.routeDone[i / 64];
@@ -2977,19 +3057,42 @@ bool BotMgr::walkRoute(Player& bot, BotState& state, Bots::DungeonRoute const& r
         const float flat = std::sqrt(dx * dx + dy * dy);
         const float height = std::fabs(point.z - own.z);
 
+        // The place of a boss the group has not killed is not done by being there: the boss
+        // can be one that comes with an event. The group goes on with the rest and comes back
+        // to it last.
+        const bool isReached = flat < RouteReach && height < RouteReachHeight;
+        const bool waitsForBoss = point.boss && (state.routeKilled[i / 64] & bit) == 0;
+
         // the bot is here and nothing is alive around it: done
-        if (flat < RouteReach && height < RouteReachHeight)
+        if (isReached && !waitsForBoss)
         {
             bits |= bit;
             continue;
         }
 
-        const float measure = flat + 3.0f * height;
+        const bool wasSeen = (state.routeSeen[i / 64] & bit) != 0;
+        if (isReached && !wasSeen)
+            state.routeSeen[i / 64] |= bit;
+
+        const float measure = flat + 3.0f * height + (waitsForBoss && (wasSeen || isReached) ? 100000.0f : 0.0f);
         if (next == count || measure < nextMeasure)
         {
             next = i;
             nextMeasure = measure;
+            nextIsBack = isReached && wasSeen;
         }
+    }
+
+    // Back at the place of a boss, with everything else done, and still nothing to fight: this
+    // boss is not there for the group. It does not stand between the group and a finished dungeon.
+    if (next != count && nextIsBack)
+    {
+        const uint64_t bit = uint64_t{ 1 } << (next % 64);
+        state.routeDone[next / 64] |= bit;
+        state.routeMissing[next / 64] |= bit;
+        state.routeTarget = 0xFFFF;
+        ++m_bossesNotAvailable;
+        return true;
     }
 
     if (next == count)

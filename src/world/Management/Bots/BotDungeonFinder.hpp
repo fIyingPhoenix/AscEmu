@@ -54,6 +54,7 @@ namespace Bots
         uint64_t groups = 0;        // groups with bots that the finder formed
         uint64_t dungeons = 0;      // dungeons that such a group finished
         uint64_t cleared = 0;       // dungeons such a group went through to the end without the reward of the finder
+        uint32_t queued = 0;        // bots that wait in the queue right now
     };
 
     class BotDungeonFinder
@@ -104,7 +105,7 @@ namespace Bots
         /// a bot that waits for a group or plays a dungeon
         struct Seat
         {
-            uint32_t key = 0;       // random dungeon and side
+            uint32_t key = 0;       // levels and side
             uint8_t role = 0;       // role of the finder
             bool inside = false;    // has a group
             uint32_t seen = 0;      // unix time of the last sign of life

@@ -5,6 +5,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "BotCombat.hpp"
 #include "BotMgr.hpp"
+#include "BotWorld.hpp"
 
 #include "Map/Maps/WorldMap.hpp"
 #include "Map/Visibility/SpatialIndex.hpp"
@@ -1271,8 +1272,11 @@ bool Bots::isBoss(Unit& unit)
     if (!unit.isCreature())
         return false;
 
+    // (The boss of a dungeon is an elite like the creatures around it: what makes it one is
+    // that an encounter of its instance ends with it. The boss mark of the creature data is
+    // on creatures of every kind and says nothing.)
     CreatureProperties const* properties = static_cast<Creature&>(unit).GetCreatureProperties();
-    return properties != nullptr && (properties->Rank == static_cast<uint32_t>(ELITE_WORLDBOSS) || properties->isBoss);
+    return properties != nullptr && (properties->Rank == static_cast<uint32_t>(ELITE_WORLDBOSS) || BotWorld::isEncounterBoss(unit.getEntry()));
 }
 
 bool Bots::canHeal(uint8_t playerClass)

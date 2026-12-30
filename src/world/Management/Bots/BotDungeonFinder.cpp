@@ -82,22 +82,22 @@ namespace
         return s_list;
     }
 
-    /// A dungeon for this level, 0: there is none. Of those that fit the one that starts at
-    /// the highest level: the bots of a level wait for the same one, and it is one of their
-    /// level and not one they have outgrown.
-    uint32_t pickDungeon(uint32_t level)
+    /// The dungeons for this level, all of them: the finder puts bots together that have one
+    /// in common, and bots of a few levels apart have. Returns one of them, 0: there is none.
+    uint32_t pickDungeons(uint32_t level, LfgDungeonSet& dungeons)
     {
-        FinderDungeon const* best = nullptr;
+        uint32_t first = 0;
         for (FinderDungeon const& dungeon : finderDungeons())
         {
             if (dungeon.minLevel > level || level > dungeon.maxLevel)
                 continue;
 
-            if (best == nullptr || dungeon.minLevel > best->minLevel || (dungeon.minLevel == best->minLevel && dungeon.id < best->id))
-                best = &dungeon;
+            dungeons.insert(dungeon.id);
+            if (first == 0)
+                first = dungeon.id;
         }
 
-        return best != nullptr ? best->id : 0;
+        return first;
     }
 
     bool onContinent(Player& bot)
@@ -278,6 +278,15 @@ FinderTotals BotDungeonFinder::getTotals() const
     totals.groups = m_groups.load(std::memory_order_relaxed);
     totals.dungeons = m_dungeons.load(std::memory_order_relaxed);
     totals.cleared = m_cleared.load(std::memory_order_relaxed);
+
+    {
+        std::lock_guard<std::mutex> guard(m_seatMutex);
+        for (const auto& [guidLow, seat] : m_seats)
+        {
+            if (!seat.inside)
+                ++totals.queued;
+        }
+    }
     return totals;
 }
 
@@ -508,11 +517,13 @@ void BotDungeonFinder::lookAround(Player& bot, BotState& state)
     if (!isChosen(guidLow))
         return;
 
-    const uint32_t dungeonId = pickDungeon(bot.getLevel());
+    LfgDungeonSet dungeons;
+    const uint32_t dungeonId = pickDungeons(bot.getLevel(), dungeons);
     if (dungeonId == 0)
         return;
 
-    const uint32_t key = dungeonId * 2 + (bot.getTeam() == TEAM_ALLIANCE ? 0 : 1);
+    // (the roles are kept in balance among the bots of about the same level on one side)
+    const uint32_t key = (bot.getLevel() / 5) * 2 + (bot.getTeam() == TEAM_ALLIANCE ? 0 : 1);
     const uint8_t roles = takeSeat(guidLow, key, Bots::canTank(bot.getClass()), Bots::canHeal(bot.getClass()));
     if (roles == 0)
         return;
@@ -523,9 +534,6 @@ void BotDungeonFinder::lookAround(Player& bot, BotState& state)
 
     // What the join button of the client does. The dungeons the bot is too low or too high
     // for are locked first, the finder picks among the others.
-    LfgDungeonSet dungeons;
-    dungeons.insert(dungeonId);
-
     sLfgMgr.InitializeLockedDungeons(&bot);
     sLfgMgr.Join(&bot, roles, dungeons, std::string());
 

@@ -152,6 +152,10 @@ namespace Bots
         void releaseSpawnLists();
         [[nodiscard]] DungeonSpot const* pickDungeon(std::mt19937& rng) const;
 
+        /// The creature is a boss of an instance: its death is the end of one of the encounters
+        /// of a map. (any thread, after build())
+        [[nodiscard]] static bool isEncounterBoss(uint32_t entry);
+
         /// a dungeon the parties of the bots go to (any thread)
         [[nodiscard]] bool hasDungeon(uint32_t mapId) const;
         /// a raid that needs no quest or key to get in

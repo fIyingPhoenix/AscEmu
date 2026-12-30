@@ -34,6 +34,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include <string>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace Bots
 {
@@ -185,6 +186,10 @@ namespace Bots
                     return ITEM_SUBCLASS_ARMOR_CLOTH;
             }
         }
+
+        // The creatures whose death ends an encounter of an instance, from the encounter lists
+        // of the core. Filled once in build(), only read after that.
+        std::unordered_set<uint32_t> s_encounterBosses;
 
         bool isBodyArmor(ItemProperties const& item)
         {
@@ -437,6 +442,20 @@ namespace Bots
             if (!raid && !baseMap->isDungeon())
                 continue;
 
+            // its bosses: the creatures its encounters end with, on any difficulty
+            for (uint8_t difficulty = 0; difficulty < 4; ++difficulty)
+            {
+                DungeonEncounterList const* encounters = sObjectMgr.getDungeonEncounterList(mapId, difficulty);
+                if (encounters == nullptr)
+                    continue;
+
+                for (const auto& encounter : *encounters)
+                {
+                    if (encounter != nullptr && encounter->creditType == ENCOUNTER_CREDIT_KILL_CREATURE && encounter->creditEntry != 0)
+                        s_encounterBosses.insert(encounter->creditEntry);
+                }
+            }
+
             // the way through it, also for the groups of the dungeon finder
             if (mapId < sMySQLStore._creatureSpawnsStore.size())
             {
@@ -458,7 +477,7 @@ namespace Bots
                             continue;
 
                         const LocationVector& at = spawn->spawnPoint;
-                        const bool boss = properties->isBoss || properties->Rank == static_cast<uint32_t>(ELITE_WORLDBOSS);
+                        const bool boss = properties->Rank == static_cast<uint32_t>(ELITE_WORLDBOSS) || isEncounterBoss(spawn->entry);
                         const auto key = std::make_tuple(static_cast<int32_t>(std::floor(at.x / cell)), static_cast<int32_t>(std::floor(at.y / cell)), static_cast<int32_t>(std::floor(at.z / RouteFloor)));
 
                         const auto [itr, isNew] = places.try_emplace(key, route.points.size());
@@ -525,7 +544,7 @@ namespace Bots
 
                 hardest = std::max(hardest, properties->MaxHealth);
 
-                if (!properties->isBoss)
+                if (!properties->isBoss && !isEncounterBoss(spawn->entry))
                 {
                     levels.push_back(properties->MinLevel);
                     healths.push_back(properties->MaxHealth);
@@ -788,6 +807,11 @@ namespace Bots
     DungeonSpot const* BotWorld::pickRaid(std::mt19937& rng) const
     {
         return m_raids.empty() ? nullptr : &m_raids[rng() % m_raids.size()];
+    }
+
+    bool BotWorld::isEncounterBoss(uint32_t entry)
+    {
+        return s_encounterBosses.find(entry) != s_encounterBosses.end();
     }
 
     bool BotWorld::hasDungeon(uint32_t mapId) const

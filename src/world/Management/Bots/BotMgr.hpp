@@ -197,7 +197,12 @@ namespace Bots
         uint8_t wipes = 0;                  // wipes in a row at the same place
         bool hasWipeSpot = false;
         LocationVector wipeSpot;            // where it fell in the last wipe
-        uint8_t bossKills = 0;              // bosses it saw die in this visit
+        uint8_t bossKills = 0;              // the one who goes first: bosses the group killed in this visit
+        std::array<uint64_t, 6> bossGuids{}; // ... and which
+        std::array<uint64_t, 4> routeKilled{}; // the places of the instance whose boss the group killed, one bit each
+        uint32_t bossWait = 0;              // ms it has waited for the group to be rested before a boss
+        std::array<uint64_t, 4> routeSeen{}; // the places of a boss it has been to and found no boss to fight
+        std::array<uint64_t, 4> routeMissing{}; // ... twice: this boss is not there for the group
         bool hasPulled = false;             // it pulled something in this visit
         bool pullCounted = false;           // the fight it is in is counted as a pull
         std::array<uint64_t, 4> routeDone{}; // the places of the instance it has been to, one bit each
@@ -280,6 +285,10 @@ namespace Bots
         uint64_t pulls = 0;                 // packs a group in a dungeon pulled
         uint64_t wipes = 0;                 // times a whole group died in a dungeon
         uint64_t bossKills = 0;             // bosses that groups killed
+        uint64_t bossPulls = 0;             // bosses that groups pulled
+        uint64_t bossesNotAvailable = 0;    // bosses a group came to twice and could not fight
+        uint64_t dungeonsBossesLeft = 0;    // dungeons a party left with a boss dead and others alive
+        uint32_t finderQueued = 0;          // bots that wait in the queue of the dungeon finder right now
         uint64_t dungeonsFinished = 0;      // dungeons that a party of the bots finished
         uint64_t dungeonsGivenUp = 0;       // dungeons that a party of the bots gave up
         uint64_t auctionsPosted = 0;        // auctions the bots created
@@ -434,8 +443,9 @@ private:
     bool walkRoute(Player& bot, Bots::BotState& state, Bots::DungeonRoute const& route);
     void followInDungeon(Player& bot, Bots::BotState& state, Player& guide, uint32_t thinkTime);
     void quitDungeon(Player& bot, Bots::BotState& state);
-    [[nodiscard]] GroupNeed checkGroup(Player& bot, Bots::BotState const& state) const;
-    [[nodiscard]] Creature* findPull(Player& bot, Bots::BotState const& state, Creature*& walkTo) const;
+    [[nodiscard]] GroupNeed checkGroup(Player& bot, Bots::BotState const& state, bool rested) const;
+    [[nodiscard]] Creature* findPull(Player& bot, Bots::BotState& state, Creature*& walkTo);
+    void noteBossKill(Player& bot, Bots::BotState& state, Creature& boss);
     [[nodiscard]] Unit* findGroupTarget(Player& bot, Bots::BotState const& state) const;
     [[nodiscard]] bool isLastBossDead(Player& bot) const;
     bool handleDungeonDeath(Player& bot, Bots::BotState& state, uint32_t thinkTime);
@@ -499,6 +509,9 @@ private:
     std::atomic<uint64_t> m_pulls = 0;
     std::atomic<uint64_t> m_wipes = 0;
     std::atomic<uint64_t> m_bossKills = 0;
+    std::atomic<uint64_t> m_bossPulls = 0;
+    std::atomic<uint64_t> m_bossesNotAvailable = 0;
+    std::atomic<uint64_t> m_dungeonsBossesLeft = 0;
     std::atomic<uint64_t> m_placesSkipped = 0;
     std::atomic<uint64_t> m_dungeonsFinished = 0;
     std::atomic<uint64_t> m_dungeonsGivenUp = 0;
