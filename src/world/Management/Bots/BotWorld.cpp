@@ -63,6 +63,10 @@ namespace Bots
         constexpr uint32_t DungeonMembers = 5;
         constexpr uint32_t RaidMembers = 10;
 
+        // A raid is for a group this many levels above its creatures: an old raid, as players
+        // do them. A raid of their own level is beyond bots that know none of its fights.
+        constexpr uint32_t RaidLevelsAbove = 8;
+
         // creatures that stand this near to each other are one place of the way through an instance
         constexpr float RouteCell = 18.0f;
         constexpr float RouteFloor = 12.0f;
@@ -562,8 +566,9 @@ namespace Bots
             // of their level, in a raid fourteen times. That leaves out the raids for many more
             // players than a group of bots has, and those for equipment from other raids.
             {
+                // (measured by the level of the group that goes there)
                 const uint32_t trashHealth = healths[healths.size() * 3 / 4];
-                const uint32_t normal = normalHealth[std::min<size_t>(levels[levels.size() / 2], normalHealth.size() - 1)];
+                const uint32_t normal = normalHealth[std::min<size_t>(levels[levels.size() / 2] + (raid ? RaidLevelsAbove : 0u), normalHealth.size() - 1)];
                 // ... and its hardest creature, a boss, is one the group can bring down
                 const uint64_t bossBudget = uint64_t{ normal } * BossHealthPerMember * (raid ? RaidMembers : DungeonMembers);
                 if (normal != 0 && (trashHealth > normal * (raid ? RaidHealthFactor : DungeonHealthFactor) || hardest > bossBudget))
@@ -585,10 +590,14 @@ namespace Bots
                 dungeon.door = LocationVector(door->x, door->y, door->z, 0.0f);
                 dungeon.hasDoor = distance2d(dungeon.door, dungeon.outside) <= DoorRange;
             }
-            dungeon.level = std::max({ levels[levels.size() / 2] + 2, info.minlevel, entrance->requiredLevel });
+            dungeon.level = std::max({ levels[levels.size() / 2] + (raid ? RaidLevelsAbove : 2u), info.minlevel, entrance->requiredLevel });
             // the creatures of the last dungeons and raids are above the highest player level
-            if (dungeon.level > levelCap + 5)
+            if (dungeon.level > levelCap + (raid ? 0u : 5u))
+            {
+                if (raid)
+                    ++tooHard;
                 continue;
+            }
 
             dungeon.level = std::min(dungeon.level, levelCap);
 

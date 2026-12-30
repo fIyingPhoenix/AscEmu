@@ -308,6 +308,7 @@ namespace Bots
         uint64_t finderCleared = 0;         // dungeons such a group went through without the reward of the finder
         uint64_t placesSkipped = 0;         // places in a dungeon a group left out after it had wiped there too often
         uint64_t pulls = 0;                 // packs a group in a dungeon pulled
+        uint64_t unplannedFights = 0;       // fights in a dungeon that began without a pull
         uint64_t wipes = 0;                 // times a whole group died in a dungeon
         uint64_t bossKills = 0;             // bosses that groups killed
         uint64_t bossPulls = 0;             // bosses that groups pulled
@@ -432,7 +433,8 @@ private:
     {
         uint32_t leaderGuid = 0;
         std::vector<uint32_t> members;      // low guids, the leader first
-        Bots::DungeonSpot const* dungeon = nullptr; // a dungeon party put together by role: where it goes
+        Bots::DungeonSpot const* dungeon = nullptr; // a dungeon party or raid group put together by role: where it goes
+        bool raid = false;                  // ... it is a raid group
         uint32_t teamBit = 0;               // ... its side
         std::vector<uint8_t> classes;       // ... and the classes of its members
     };
@@ -441,6 +443,7 @@ private:
     bool createCharacter(Record& record, uint32_t index, WorldSession* session);
     void startSession(Record& record);
     void makePlan(Record& record, uint32_t index);
+    bool joinRoleParty(Record& record, Bots::DungeonSpot const& spot, bool raid, uint8_t playerClass);
     void placeCharacter(Record& record);
     [[nodiscard]] uint32_t sessionLength(Record const& record) const;
 
@@ -489,6 +492,7 @@ private:
     void goHome(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     bool walkToDoor(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     void setMounted(Player& bot, Bots::BotState& state, bool mounted);
+    void bringPet(Player& bot, const LocationVector& to) const;
     void setSitting(Player& bot, Bots::BotState& state, bool sitting);
     void chatter(Player& bot, Bots::BotState& state);
     uint32_t usedBackpackSlots(Player& bot) const;
@@ -513,6 +517,7 @@ private:
     std::map<uint32_t, Party> m_parties;
     uint32_t m_dungeonParties = 0;
     uint32_t m_nextDungeonParty = 0;            // (m_partyMutex)
+    uint32_t m_nextRaidParty = 0;               // (m_partyMutex)
     uint32_t m_raidParties = 0;
     uint64_t m_lastPackets = 0;
     uint64_t m_lastPacketBytes = 0;
@@ -543,6 +548,7 @@ private:
     std::atomic<uint64_t> m_partiesFormed = 0;
     std::atomic<uint64_t> m_dungeonEntries = 0;
     std::atomic<uint64_t> m_pulls = 0;
+    std::atomic<uint64_t> m_unplannedFights = 0;
     std::atomic<uint64_t> m_wipes = 0;
     std::atomic<uint64_t> m_bossKills = 0;
     std::atomic<uint64_t> m_bossPulls = 0;

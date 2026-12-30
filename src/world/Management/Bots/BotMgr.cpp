@@ -38,6 +38,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Objects/Item.hpp"
 #include "Objects/ItemDefines.hpp"
 #include "Objects/Units/Creatures/Creature.h"
+#include "Objects/Units/Creatures/Pet.h"
 #include "Objects/Units/Creatures/CreatureDefines.hpp"
 #include "Objects/Units/Players/Player.hpp"
 #include "Server/DatabaseDefinition.hpp"
@@ -154,28 +155,42 @@ namespace
     constexpr float DoorUseRange = 20.0f;           // yards in which a door or a lever in the way is used
     constexpr uint32_t DungeonPartyKeyBase = 2000000;   // keys of the dungeon parties that are put together by role
 
-    // With this class the party can still get a tank and a healer into its five places: two
-    // members, a class that can do both fills the one that is missing.
-    bool fitsDungeonParty(std::vector<uint8_t> const& classes, uint8_t added)
+    constexpr uint32_t RaidPartyKeyBase = 3000000;      // ... and of the raid groups
+    constexpr uint32_t WipeRestTime = 15000;        // ms a wiped group lies: what killed it goes home in that time
+    constexpr float GatherRange = 60.0f;            // yards around the leader in which a member is at the door
+    constexpr float FarBehind = 60.0f;              // yards behind the one it follows from which a member is put next to it
+
+    // With this class the group can still get its tanks and healers into its places. A class
+    // that can do both fills what is missing, one member fills one role.
+    bool fitsRoleParty(std::vector<uint8_t> const& classes, uint8_t added, uint32_t places, uint32_t tanksNeeded, uint32_t healersNeeded)
     {
-        uint32_t tanks = Bots::canTank(added) ? 1u : 0u;
-        uint32_t healers = Bots::canHeal(added) ? 1u : 0u;
-        uint32_t both = tanks != 0 && healers != 0 ? 1u : 0u;
-        for (const uint8_t playerClass : classes)
+        uint32_t tanks = 0;
+        uint32_t healers = 0;
+        uint32_t both = 0;
+        const auto count = [&tanks, &healers, &both](uint8_t playerClass)
         {
             const bool tank = Bots::canTank(playerClass);
             const bool healer = Bots::canHeal(playerClass);
-            tanks += tank ? 1u : 0u;
-            healers += healer ? 1u : 0u;
-            both += tank && healer ? 1u : 0u;
-        }
+            if (tank && healer)
+                ++both;
+            else if (tank)
+                ++tanks;
+            else if (healer)
+                ++healers;
+        };
 
-        uint32_t missing = 0;
-        if (tanks == 0 || healers == 0 || tanks + healers - both < 2)
-            missing = tanks + healers != 0 ? 1u : 2u;
+        count(added);
+        for (const uint8_t playerClass : classes)
+            count(playerClass);
+
+        const uint32_t tanksShort = tanksNeeded > tanks + both ? tanksNeeded - tanks - both : 0;
+        const uint32_t healersShort = healersNeeded > healers + both ? healersNeeded - healers - both : 0;
+        const uint32_t able = tanks + healers + both;
+        const uint32_t ableShort = tanksNeeded + healersNeeded > able ? tanksNeeded + healersNeeded - able : 0;
+        const uint32_t missing = std::max(tanksShort + healersShort, ableShort);
 
         const size_t members = classes.size() + 1;
-        return members <= 5 && 5 - members >= missing;
+        return members <= places && places - members >= missing;
     }
 
     // everybody queues for the same battleground, a new one every twenty minutes
@@ -530,6 +545,79 @@ bool BotMgr::createCharacter(Record& record, uint32_t index, WorldSession* sessi
     return false;
 }
 
+bool BotMgr::joinRoleParty(Record& record, DungeonSpot const& spot, bool raid, uint8_t playerClass)
+{
+    Plan& plan = record.plan;
+
+    // a dungeon party: a tank, a healer and three more. A raid group: two and two of ten.
+    const uint32_t places = raid ? std::max<uint32_t>(worldConfig.bots.raidSize, 1) : 5;
+    const uint32_t tanksNeeded = raid && places >= 8 ? 2 : 1;
+    const uint32_t healersNeeded = raid && places >= 8 ? 2 : 1;
+
+    std::lock_guard<std::mutex> partyGuard(m_partyMutex);
+
+    Party* own = nullptr;
+    uint32_t ownKey = 0;
+    bool isMember = false;
+    for (auto& [key, party] : m_parties)
+    {
+        if (party.dungeon != nullptr && party.raid == raid && std::find(party.members.begin(), party.members.end(), record.guidLow) != party.members.end())
+        {
+            own = &party;
+            ownKey = key;
+            isMember = true;
+            break;
+        }
+    }
+
+    if (own == nullptr)
+    {
+        for (auto& [key, party] : m_parties)
+        {
+            if (party.dungeon != nullptr && party.raid == raid && party.teamBit == plan.teamBit && party.members.size() < places
+                && fitsRoleParty(party.classes, playerClass, places, tanksNeeded, healersNeeded))
+            {
+                own = &party;
+                ownKey = key;
+                break;
+            }
+        }
+    }
+
+    uint32_t& parties = raid ? m_raidParties : m_dungeonParties;
+    if (own == nullptr && parties < (raid ? worldConfig.bots.maxRaidParties : worldConfig.bots.maxDungeonParties))
+    {
+        ownKey = raid ? RaidPartyKeyBase + m_nextRaidParty++ : DungeonPartyKeyBase + m_nextDungeonParty++;
+        own = &m_parties[ownKey];
+        own->dungeon = &spot;
+        own->raid = raid;
+        own->teamBit = plan.teamBit;
+        own->leaderGuid = record.guidLow;
+        ++parties;
+    }
+
+    if (own == nullptr)
+        return false;
+
+    if (!isMember)
+    {
+        own->members.push_back(record.guidLow);
+        own->classes.push_back(playerClass);
+    }
+
+    plan.partyKey = ownKey;
+    plan.leaderGuid = own->leaderGuid;
+    plan.role = raid ? Role::Raid : Role::Dungeon;
+    plan.level = own->dungeon->level;
+    plan.homeMap = own->dungeon->outsideMapId;
+    plan.home = own->dungeon->outside;
+    plan.dungeonMap = own->dungeon->mapId;
+    plan.dungeonEntrance = own->dungeon->entrance;
+    plan.hasDungeonDoor = own->dungeon->hasDoor;
+    plan.dungeonDoor = own->dungeon->door;
+    return true;
+}
+
 void BotMgr::makePlan(Record& record, uint32_t index)
 {
     record.planned = true;
@@ -552,7 +640,13 @@ void BotMgr::makePlan(Record& record, uint32_t index)
         const uint32_t raidBlock = index / 20;
         std::mt19937 raidRng(raidBlock * 97531u + 7u);
         DungeonSpot const* raid = raidRng() % 100 < worldConfig.bots.raidPercent ? s_world.pickRaid(raidRng) : nullptr;
-        if (raid != nullptr)
+        // class play: a raid group is put together by role like a dungeon party, see below
+        if (raid != nullptr && worldConfig.bots.classPlay)
+        {
+            if (joinRoleParty(record, *raid, true, info->cl))
+                return;
+        }
+        else if (raid != nullptr)
         {
             const uint32_t partyKey = 1000000 + raidBlock * 2 + team;
 
@@ -605,68 +699,8 @@ void BotMgr::makePlan(Record& record, uint32_t index)
         // that go to a dungeon. A bot joins a party of its side that has a place for its
         // class and goes where that party goes. A block alone has about five bots of a side,
         // of any class: too few for a tank, a healer and three more.
-        if (dungeon != nullptr && worldConfig.bots.classPlay)
-        {
-            std::lock_guard<std::mutex> partyGuard(m_partyMutex);
-
-            Party* own = nullptr;
-            uint32_t ownKey = 0;
-            bool isMember = false;
-            for (auto& [key, party] : m_parties)
-            {
-                if (party.dungeon != nullptr && std::find(party.members.begin(), party.members.end(), record.guidLow) != party.members.end())
-                {
-                    own = &party;
-                    ownKey = key;
-                    isMember = true;
-                    break;
-                }
-            }
-
-            if (own == nullptr)
-            {
-                for (auto& [key, party] : m_parties)
-                {
-                    if (party.dungeon != nullptr && party.teamBit == plan.teamBit && party.members.size() < 5 && fitsDungeonParty(party.classes, info->cl))
-                    {
-                        own = &party;
-                        ownKey = key;
-                        break;
-                    }
-                }
-            }
-
-            if (own == nullptr && m_dungeonParties < worldConfig.bots.maxDungeonParties)
-            {
-                ownKey = DungeonPartyKeyBase + m_nextDungeonParty++;
-                own = &m_parties[ownKey];
-                own->dungeon = dungeon;
-                own->teamBit = plan.teamBit;
-                own->leaderGuid = record.guidLow;
-                ++m_dungeonParties;
-            }
-
-            if (own != nullptr)
-            {
-                if (!isMember)
-                {
-                    own->members.push_back(record.guidLow);
-                    own->classes.push_back(info->cl);
-                }
-
-                plan.partyKey = ownKey;
-                plan.leaderGuid = own->leaderGuid;
-                plan.role = Role::Dungeon;
-                plan.level = own->dungeon->level;
-                plan.homeMap = own->dungeon->outsideMapId;
-                plan.home = own->dungeon->outside;
-                plan.dungeonMap = own->dungeon->mapId;
-                plan.dungeonEntrance = own->dungeon->entrance;
-                plan.hasDungeonDoor = own->dungeon->hasDoor;
-                plan.dungeonDoor = own->dungeon->door;
-                return;
-            }
-        }
+        if (dungeon != nullptr && worldConfig.bots.classPlay && joinRoleParty(record, *dungeon, false, info->cl))
+            return;
 
         const uint32_t partyKey = block * 2 + team + 1;
 
@@ -1140,8 +1174,8 @@ void BotMgr::update(uint32_t diff)
         }
 
         if (m_realistic)
-            sLogger.info("TestBots : dungeons: pulls {}, wipes {}, bosses pulled {}, bosses killed {}, bosses not available {}, party dungeons finished {}, party dungeons left with bosses alive {}, party dungeons given up {}, places skipped {}",
-                totals.pulls, totals.wipes, totals.bossPulls, totals.bossKills, totals.bossesNotAvailable, totals.dungeonsFinished, totals.dungeonsBossesLeft, totals.dungeonsGivenUp, totals.placesSkipped);
+            sLogger.info("TestBots : dungeons: pulls {}, unplanned fights {}, wipes {}, bosses pulled {}, bosses killed {}, bosses not available {}, party dungeons finished {}, party dungeons left with bosses alive {}, party dungeons given up {}, places skipped {}",
+                totals.pulls, totals.unplannedFights, totals.wipes, totals.bossPulls, totals.bossKills, totals.bossesNotAvailable, totals.dungeonsFinished, totals.dungeonsBossesLeft, totals.dungeonsGivenUp, totals.placesSkipped);
 
         if (m_realistic)
             sLogger.info("TestBots : deaths solo={} city={} party={} dungeon={} raid={} pvp={} | on the way={}",
@@ -1232,6 +1266,7 @@ Totals BotMgr::getTotals() const
     totals.partiesFormed = m_partiesFormed.load();
     totals.dungeonEntries = m_dungeonEntries.load();
     totals.pulls = m_pulls.load();
+    totals.unplannedFights = m_unplannedFights.load();
     totals.wipes = m_wipes.load();
     totals.bossKills = m_bossKills.load();
     totals.dungeonsFinished = m_dungeonsFinished.load();
@@ -2234,6 +2269,7 @@ void BotMgr::updateMember(Player& bot, BotState& state, Player& leader)
     if (distance > 250.0f)
     {
         bot.teleport(leader.GetPosition(), bot.getWorldMap());
+        bringPet(bot, leader.GetPosition());
         return;
     }
 
@@ -2374,7 +2410,31 @@ void BotMgr::updateDungeonLeader(Player& bot, BotState& state, uint32_t thinkTim
         {
             const bool hasTank = state.combatRole == CombatRole::Tank || state.tankGuid != 0;
             const bool hasHealer = state.combatRole == CombatRole::Healer || !state.healerGuids.empty();
-            const bool isFit = group != nullptr && group->MemberCount() >= (plan.role == Role::Raid ? RaidMinMembers : 4u) && hasTank && hasHealer;
+            // ... and all of them at the door: nobody goes in before, and waits inside for a
+            // tank that is still on its way
+            const uint32_t needed = plan.role == Role::Raid ? RaidMinMembers : 4u;
+            uint32_t atDoor = 1;
+            bool isTankAtDoor = state.tankGuid == 0;
+            bool isHealerAtDoor = state.combatRole == CombatRole::Healer;
+            for (const uint64_t guid : state.partyGuids)
+            {
+                // (one that is inside already counts: the leader that fell out goes back to its party)
+                Player* member = sObjectMgr.getPlayer(static_cast<uint32_t>(WoWGuid(guid).getCounter()));
+                if (member == nullptr || !member->IsInWorld())
+                    continue;
+
+                const bool isInside = member->GetMapId() == plan.dungeonMap;
+                if (!isInside && (member->getWorldMap() != bot.getWorldMap() || !member->isAlive() || bot.CalcDistance(member) > GatherRange))
+                    continue;
+
+                ++atDoor;
+                if (guid == state.tankGuid)
+                    isTankAtDoor = true;
+                if (std::find(state.healerGuids.begin(), state.healerGuids.end(), guid) != state.healerGuids.end())
+                    isHealerAtDoor = true;
+            }
+
+            const bool isFit = group != nullptr && group->MemberCount() >= needed && hasTank && hasHealer && atDoor >= needed && isTankAtDoor && isHealerAtDoor;
             if (!isFit)
             {
                 if (state.dungeonTimer >= 90000 && !grindStep(bot, state, true, false))
@@ -3133,12 +3193,12 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
     // a fight that runs is fought to its end, nothing new is pulled into it
     if (grindStep(bot, state, false, true))
     {
-        // a fight the group did not choose (something saw it on its way) is a pull like any other
+        // a fight the group did not choose: something saw it on its way
         if (bot.isInCombat() && !state.pullCounted)
         {
             state.pullCounted = true;
             state.hasPulled = true;
-            ++m_pulls;
+            ++m_unplannedFights;
         }
         return;
     }
@@ -3510,11 +3570,15 @@ void BotMgr::followInDungeon(Player& bot, BotState& state, Player& guide, uint32
     if (distance > worldConfig.bots.groupRange)
     {
         // it does not get there on foot: put next to it, the group waits for it
+        // (far behind, after it came in late or came back to life: it does not run through
+        // the dungeon alone, which is what kills it)
         state.apartTimer += thinkTime;
-        if (state.apartTimer >= ApartLimit || distance > 250.0f)
+        // not next to a dead one: where it lies is where the group died
+        if (guide.isAlive() && (state.apartTimer >= ApartLimit || distance > 250.0f || (distance > FarBehind && !bot.isInCombat())))
         {
             state.apartTimer = 0;
             bot.teleport(guide.GetPosition(), bot.getWorldMap());
+            bringPet(bot, guide.GetPosition());
             return;
         }
     }
@@ -3591,7 +3655,7 @@ bool BotMgr::handleDungeonDeath(Player& bot, BotState& state, uint32_t thinkTime
     // before the first one goes, so that all of them come to the same result.
     state.deadCalm = 0;
     state.wipeSeen += thinkTime;
-    if (state.wipeSeen < WipeDelay || state.deadTimer < 6000)
+    if (state.wipeSeen < WipeDelay || state.deadTimer < WipeRestTime)
         return true;
 
     // (a bot that died in the dungeon before anybody else came in has not wiped a group)
@@ -3626,6 +3690,9 @@ bool BotMgr::handleDungeonDeath(Player& bot, BotState& state, uint32_t thinkTime
         // What kind of fight it was: the one who goes first knows what it pulled.
         if (isGuide)
         {
+            // (a fight of its own, chosen or not, in the last minute: it lies here for some
+            // seconds already. Without one it fell, drowned or died of something unknown.)
+            const bool hadFight = state.lastFightAt != 0 && Util::getMSTime() - state.lastFightAt < 60000;
             const bool isChosen = state.pullAt != 0 && state.fightStartedAt - state.pullAt < 30000;
             bool isAtBoss = isChosen && state.pullBoss;
             if (!isAtBoss)
@@ -3646,13 +3713,24 @@ bool BotMgr::handleDungeonDeath(Player& bot, BotState& state, uint32_t thinkTime
 
             if (isAtBoss)
                 ++m_wipesAtBoss;
-            else if (isChosen)
+            else if (isChosen || hadFight)
                 ++m_wipesAtTrash;
             else
                 ++m_wipesWalking;
+
+            // At a place the group has left out already: what stands there stands in its way,
+            // and there is no way around it. The visit ends here, with what is behind it alive.
+            for (uint8_t i = 0; i < state.avoidCount && !state.dungeonQuit; ++i)
+            {
+                if (distance2d(fell, state.avoidSpots[i]) < AvoidRange)
+                {
+                    ++m_dungeonsBossesLeft;
+                    state.dungeonQuit = true;
+                }
+            }
         }
 
-        if (state.wipes >= worldConfig.bots.maxWipes && isGuide)
+        if (state.wipes >= worldConfig.bots.maxWipes && isGuide && !state.dungeonQuit)
         {
             if (state.avoidCount < state.avoidSpots.size())
             {
@@ -4109,6 +4187,18 @@ bool BotMgr::travelStep(Player& bot, BotState& state, LocationVector const& targ
 
     bot.getMovementManager()->movePoint(MoveIdTravel, x, y, ground, true);
     return false;
+}
+
+// A bot that is put somewhere on its map takes its pet along: a pet left behind
+// runs after its owner through everything that stands between them.
+void BotMgr::bringPet(Player& bot, const LocationVector& to) const
+{
+    Pet* pet = bot.getPet();
+    if (pet == nullptr || !pet->IsInWorld() || pet->getWorldMap() != bot.getWorldMap())
+        return;
+
+    pet->stopMoving();
+    pet->SetPosition(to);
 }
 
 void BotMgr::setMounted(Player& bot, BotState& state, bool mounted)
