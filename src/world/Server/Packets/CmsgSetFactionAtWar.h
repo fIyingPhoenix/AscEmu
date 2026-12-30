@@ -40,7 +40,7 @@ namespace AscEmu::Packets
         {
             if (m_protocol.expansion <= WoW::Expansion::_Cata)
                 return m_minimum_size;
-            else if (m_protocol.isMop() || m_protocol.isWoD() || m_protocol.isLegion())
+            else if (m_protocol.isMop() || m_protocol.isWoD() || (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_Shadowlands)))
                 return 1; // uint8 faction index
             return 0;
         }
@@ -52,7 +52,7 @@ namespace AscEmu::Packets
                 packet >> id >> state;
                 return true;
             }
-            else if (m_protocol.isMop() || m_protocol.isWoD() || m_protocol.isLegion())
+            else if (m_protocol.isMop() || m_protocol.isWoD() || (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_Shadowlands)))
             {
                 // Mop only sends the faction index as a single byte - always declares war (no "make peace" via this opcode)
                 uint8_t factionIndex = 0;

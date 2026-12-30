@@ -58,7 +58,7 @@ namespace AscEmu::Packets
 
                 return true;
             }
-            else if (m_protocol.isLegion())
+            else if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 packet << mapSize;
                 for (const auto& reactions : reactionMap)

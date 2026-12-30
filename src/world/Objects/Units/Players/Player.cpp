@@ -2190,16 +2190,19 @@ void Player::safeTeleport(WorldMap* mgr, const LocationVector& vec)
     setTransferStatus(TRANSFER_PENDING);
     setTeleportState(TeleportState::PENDING_ACK);
     m_sentTeleportPosition = vec;
+    const LocationVector positionBeforeTransfer = GetPosition();
     SetPosition(vec);
 
     // Transporters already sent their own transfer-pending packet.
     if (!GetTransport())
     {
         SmsgTransferPending managedPacket(mapId);
+        managedPacket.oldPosition = positionBeforeTransfer;
         getSession()->sendManagedPacket(managedPacket);
     }
 
     SmsgNewWorld managedPacket(mapId, vec);
+    managedPacket.transferCounter = getSession()->nextNewWorldCounter();
     getSession()->sendManagedPacket(managedPacket);
 
     speedCheatReset();
@@ -10075,6 +10078,7 @@ bool Player::logOntoTransport()
             {
                 SetMapId(transporter->GetMapId());
                 SmsgNewWorld managedPacket(transporter->GetMapId(), positionOnTransport);
+                managedPacket.transferCounter = getSession()->nextNewWorldCounter();
                 getSession()->sendManagedPacket(managedPacket);
 
                 success = false;
@@ -16747,6 +16751,7 @@ void Player::_Relocate(uint32_t mapid, const LocationVector& v, bool sendpending
     if (sendpending)
     {
         SmsgTransferPending managedPacket(mapid);
+        managedPacket.oldPosition = GetPosition();
         getSession()->sendManagedPacket(managedPacket);
     }
 
@@ -16758,6 +16763,7 @@ void Player::_Relocate(uint32_t mapid, const LocationVector& v, bool sendpending
     SetInstanceID(instance_id);
 
     SmsgNewWorld managedPacket(mapid, v);
+    managedPacket.transferCounter = getSession()->nextNewWorldCounter();
     getSession()->sendManagedPacket(managedPacket);
 
     setTransferStatus(TRANSFER_PENDING);

@@ -23,7 +23,19 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight))
+            {
+                // a flag for the party index, target, symbol, the index when flagged
+                WoWGuid128 target;
+                const bool hasPartyIndex = packet.readBit();
+                packet >> target >> symbol;
+                if (hasPartyIndex)
+                    packet >> index;
+                targetGuid = WoWGuid::fromGuid128(target);
+                return !packet.hadReadFailure();
+            }
+
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 // party index, target, symbol
                 WoWGuid128 target;

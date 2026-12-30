@@ -132,8 +132,8 @@ void WorldSession::handleGroupRequestJoinUpdatesOpcode(WorldPacket& /*recvPacket
 {
     auto group = _player->getGroup();
 
-    // 6.x and 7.x: the client asks for the state of its group after it entered the world: the member list and the raid targets
-    if (group != nullptr && (getClientProtocol().isWoD() || getClientProtocol().isLegion()))
+    // 6.x and later: the client asks for the state of its group after it entered the world: the member list and the raid targets
+    if (group != nullptr && getClientProtocol().isMainlineAtLeast(WoW::Expansion::_WoD))
     {
         group->Update();
 
@@ -385,7 +385,7 @@ void WorldSession::handleGroupDisbandOpcode(WorldPacket& /*recvPacket*/)
 
 void WorldSession::handleMinimapPingOpcode(WorldPacket& recvPacket)
 {
-    if (_socket->getClientProtocol().isMop() || _socket->getClientProtocol().isWoD() || _socket->getClientProtocol().isLegion())
+    if (_socket->getClientProtocol().isMop() || _socket->getClientProtocol().isMainlineAtLeast(WoW::Expansion::_WoD))
     {
         CmsgMinimapPing srlPacket;
         if (!parsePacket(recvPacket, srlPacket))
@@ -485,7 +485,7 @@ void WorldSession::handleLootMethodOpcode(WorldPacket& recvPacket)
 
 void WorldSession::handleSetPlayerIconOpcode(WorldPacket& recvPacket)
 {
-    if (_socket->getClientProtocol().isMop() || _socket->getClientProtocol().isWoD() || _socket->getClientProtocol().isLegion())
+    if (_socket->getClientProtocol().isMop() || _socket->getClientProtocol().isMainlineAtLeast(WoW::Expansion::_WoD))
     {
         CmsgRaidTargetUpdate srlPacket;
         if (!parsePacket(recvPacket, srlPacket))
@@ -578,13 +578,22 @@ void WorldSession::handlePartyMemberStatsOpcode(WorldPacket& recvPacket)
         return;
     }
 
-    const auto requestedPlayer = _player->getWorldMapPlayer(srlPacket.guid.getRawGuid());
+    sendPartyMemberStatsOf(srlPacket.guid);
+
+    // 12.x asks for several members at once
+    for (const auto& furtherGuid : srlPacket.furtherGuids)
+        sendPartyMemberStatsOf(furtherGuid);
+}
+
+void WorldSession::sendPartyMemberStatsOf(WoWGuid memberGuid)
+{
+    const auto requestedPlayer = _player->getWorldMapPlayer(memberGuid.getRawGuid());
     if (_player->getGroup() == nullptr || requestedPlayer == nullptr)
     {
         // 5.x and later expect no answer for an unknown member
         if (getClientProtocol().expansion < WoW::Expansion::_Mop)
         {
-            SmsgPartyMemberStatsFull managedPacket(srlPacket.guid, nullptr);
+            SmsgPartyMemberStatsFull managedPacket(memberGuid, nullptr);
             sendManagedPacket(managedPacket);
         }
         return;
@@ -682,8 +691,10 @@ void WorldSession::handleGroupSwapSubGroup(WorldPacket& recvPacket)
         return;
     }
 
-    const auto firstInfo = sObjectMgr.getCachedCharacterInfoByName(srlPacket.firstName);
-    const auto secondInfo = sObjectMgr.getCachedCharacterInfoByName(srlPacket.secondName);
+    const auto firstInfo = srlPacket.byGuid ? sObjectMgr.getCachedCharacterInfo(srlPacket.firstGuid.getLowGuid())
+        : sObjectMgr.getCachedCharacterInfoByName(srlPacket.firstName);
+    const auto secondInfo = srlPacket.byGuid ? sObjectMgr.getCachedCharacterInfo(srlPacket.secondGuid.getLowGuid())
+        : sObjectMgr.getCachedCharacterInfoByName(srlPacket.secondName);
     if (firstInfo == nullptr || secondInfo == nullptr || firstInfo == secondInfo)
         return;
 
@@ -756,8 +767,8 @@ void WorldSession::handleGroupPromote(WorldPacket& recvPacket)
 
 void WorldSession::handleReadyCheckOpcode(WorldPacket& recvPacket)
 {
-    // 6.x and 7.x: this message only starts a ready check, the answer has its own message
-    if (_socket->getClientProtocol().isWoD() || _socket->getClientProtocol().isLegion())
+    // 6.x and later: this message only starts a ready check, the answer has its own message
+    if (_socket->getClientProtocol().isMainlineAtLeast(WoW::Expansion::_WoD))
     {
         handleRaidReadyCheckOpcode(recvPacket);
         return;

@@ -49,7 +49,21 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight))
+            {
+                // a flag for the party index, method, master looter, threshold, the index when flagged
+                uint8_t methodByte = 0;
+                WoWGuid128 masterGuid;
+                const bool hasPartyIndex = packet.readBit();
+                packet >> methodByte >> masterGuid >> threshold;
+                if (hasPartyIndex)
+                    packet.readSkip<uint8_t>();
+                method = methodByte;
+                guid = WoWGuid::fromGuid128(masterGuid);
+                return !packet.hadReadFailure();
+            }
+
+            if (m_protocol.isWoD() || (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_Shadowlands)))
             {
                 // party index, method, master looter and threshold
                 uint8_t methodByte = 0;

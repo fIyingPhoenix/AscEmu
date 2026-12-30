@@ -1283,7 +1283,10 @@ void WorldSession::handleGuildFinderGetRecruits(WorldPacket& recvPacket)
         MembershipRequest request = *itr;
         WoWGuid playerGuid(request.getPlayerGUID(), 0, HIGHGUID_TYPE_PLAYER);
 
+        // a character that was deleted since is no recruit any more
         const auto* info = sObjectMgr.getCachedCharacterInfo(request.getPlayerGUID());
+        if (info == nullptr)
+            continue;
 
         SmsgLfGuildRecruitEntry entry;
         entry.playerGuid = playerGuid;
@@ -1294,6 +1297,7 @@ void WorldSession::handleGuildFinderGetRecruits(WorldPacket& recvPacket)
         entry.classRoles = request.getClassRoles();
         entry.interests = request.getInterests();
         entry.playerClass = info->cl;
+        entry.gender = info->gender;
         entry.submitTime = request.getSubmitTime();
         entry.expiryTime = request.getExpiryTime();
 

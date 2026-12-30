@@ -44,6 +44,19 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
+            {
+                WoWGuid128 guildGuid;
+                packet >> guildGuid;
+                guid = WoWGuid::fromGuid128(guildGuid);
+
+                packet >> guildInterests >> availability >> classRoles;
+
+                const uint32_t commentLength = packet.readBits(10);
+                comment = packet.readString(commentLength);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isCata())
             {
                 packet >> classRoles;

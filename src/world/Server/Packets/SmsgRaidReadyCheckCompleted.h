@@ -29,8 +29,10 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
+                packet.setOpcode(SMSG_READY_CHECK_COMPLETED);
+
                 packet << uint8_t(0);
                 packet << groupGuid.toGuid128(m_protocol.realmId, m_receiverMapId);
                 return true;

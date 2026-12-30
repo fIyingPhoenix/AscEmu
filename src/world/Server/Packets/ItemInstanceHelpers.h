@@ -121,8 +121,8 @@ namespace AscEmu::Packets
         packet.flushBits();
     }
 
-    // an item of a loot roll for 6.x and 7.x clients: type, ui type and trade flag, then quantity, item type, loot list id
-    // and the item instance; 7.x sends the instance before the quantity
+    // an item of a loot roll for 6.x and later clients: type, ui type and trade flag, then quantity, item type, loot list id
+    // and the item instance; 7.x to 11.x send the instance before the quantity
     inline void writeLootRollItem(WorldPacket& packet, WoW::ClientProtocol const& protocol, uint32_t itemId, uint32_t quantity,
         uint8_t lootListId, int32_t randomProperties, int32_t propertySeed)
     {
@@ -131,7 +131,7 @@ namespace AscEmu::Packets
         packet.writeBit(false);                     // tradable to the tap list
         packet.flushBits();
 
-        if (protocol.isLegion())
+        if (!protocol.isWoD() && !protocol.isMidnight())
         {
             writeItemInstance(packet, protocol, itemId, randomProperties, propertySeed);
             packet << quantity;
@@ -145,6 +145,14 @@ namespace AscEmu::Packets
             packet << lootListId;
             writeItemInstance(packet, protocol, itemId, randomProperties, propertySeed);
         }
+    }
+
+    // the part of a loot roll message that 10.x and later place between the valid rolls and the loot method:
+    // one reason per roll type why the receiver may not choose it, none set
+    inline void writeNoRollIneligibility(WorldPacket& packet)
+    {
+        for (uint8_t i = 0; i < 5; ++i)
+            packet << uint32_t(0);
     }
 
     // a guid of a 6.x+ client: packed on 6.x, 128 bit from 7.x

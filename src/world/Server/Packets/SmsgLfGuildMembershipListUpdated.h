@@ -47,6 +47,35 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
+            {
+                packet.setOpcode(SMSG_LF_GUILD_APPLICATIONS);
+                packet << remainingRequests;
+                packet << static_cast<uint32_t>(applications.size());
+
+                const time_t now = ::time(nullptr);
+                for (const auto& application : applications)
+                {
+                    const std::string guildName = application.name.substr(0, 127);
+                    const std::string applicationComment = application.comment.substr(0, 1023);
+
+                    packet << application.guildGuid.toGuid128(m_protocol.realmId, m_receiverMapId);
+                    packet << m_protocol.getVirtualRealmAddress();
+                    packet << application.classRoles;
+                    packet << application.interests;
+                    packet << application.availability;
+                    packet << static_cast<uint32_t>(now > application.submitTime ? now - application.submitTime : 0);
+                    packet << static_cast<uint32_t>(application.expiryTime > now ? application.expiryTime - now : 0);
+
+                    packet.writeBits(guildName.size(), 7);
+                    packet.writeBits(applicationComment.size(), 10);
+                    packet.flushBits();
+                    packet.writeString(guildName);
+                    packet.writeString(applicationComment);
+                }
+                return true;
+            }
+
             if (m_protocol.isCata())
             {
                 packet.writeBits(applications.size(), 20);

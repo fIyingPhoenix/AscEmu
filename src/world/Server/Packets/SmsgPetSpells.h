@@ -86,7 +86,7 @@ size_t expectedSize() const override
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 // 6.x and 7.x: pet, family, specialisation, time limit, mode and orders, the ten buttons, then the counts
                 // of spells, cooldowns and charges and the spells. A bar is taken away with an empty guid and no content.
@@ -98,6 +98,13 @@ size_t expectedSize() const override
                 {
                     packet << static_cast<uint32_t>(reactState + (static_cast<uint32_t>(petAction) << 8) + (static_cast<uint32_t>(flags) << 16));
                 }
+                else if (m_protocol.isMainlineAtLeast(WoW::Expansion::_TheWarWithin))
+                {
+                    // 11.x and later: mode and flags in one byte each
+                    packet << static_cast<uint8_t>(petAction);
+                    packet << uint8_t(0);
+                    packet << reactState;
+                }
                 else
                 {
                     packet << static_cast<uint16_t>(petAction);
@@ -106,6 +113,14 @@ size_t expectedSize() const override
 
                 for (const auto slot : actions)
                     packet << slot;
+
+                // 12.x: the bar has eighteen buttons, the further ones stay empty
+                if (m_protocol.isMidnight())
+                {
+                    constexpr size_t buttonsOfTheBar = 18;
+                    for (size_t i = actions.size(); i < buttonsOfTheBar; ++i)
+                        packet << uint32_t(0);
+                }
 
                 packet << static_cast<uint32_t>(spells.size());
                 packet << uint32_t(0);                                  // cooldowns

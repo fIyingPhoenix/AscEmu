@@ -33,7 +33,7 @@ namespace AscEmu::Packets
 
                 return true;
             }
-            else if (m_protocol.isMop() || m_protocol.isWoD() || m_protocol.isLegion())
+            else if (m_protocol.isMop() || m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 packet.writeBits(message.size(), 11);
                 packet.flushBits();

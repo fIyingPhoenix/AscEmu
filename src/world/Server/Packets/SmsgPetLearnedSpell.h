@@ -35,7 +35,7 @@ namespace AscEmu::Packets
                 return false;
 
             // 6.x and 7.x: a list of spells
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
                 packet << uint32_t(1);
 
             packet << spellId;

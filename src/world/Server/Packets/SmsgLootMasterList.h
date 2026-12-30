@@ -35,7 +35,7 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isLegion())
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 // 7.x: the looted object, then the players the master looter can choose
                 packet << WoWGuid(lootObjectGuid).toGuid128(m_protocol.realmId, m_receiverMapId);

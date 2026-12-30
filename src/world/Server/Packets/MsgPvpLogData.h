@@ -39,7 +39,7 @@ namespace AscEmu::Packets
             // needs a header dependency for.
             constexpr uint8_t hordeTeamId = 1;
 
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 // flags for ratings and winner, the count of players, the players of each team, the winner, then
                 // every player: guid, kills, damage, healing, the count of map values, specialisation, race
@@ -73,7 +73,7 @@ namespace AscEmu::Packets
                     packet << int32_t(0);                               // specialisation
                     packet << uint32_t(0);
                     packet << uint32_t(0);                              // race
-                    if (m_protocol.isLegion())
+                    if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
                         packet << uint32_t(0);                          // prestige
 
                     for (uint32_t x = 0; x < statCount; ++x)

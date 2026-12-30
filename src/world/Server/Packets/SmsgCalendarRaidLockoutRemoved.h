@@ -61,7 +61,7 @@ namespace AscEmu::Packets
                 if (add)
                 {
                     // the server time is packed in 7.x and from 10.x on, a plain unix time in 6.x, 8.x and 9.x
-                    if (m_protocol.isLegion() || m_protocol.expansion >= WoW::Expansion::_Dragonflight)
+                    if ((m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_TheWarWithin)) || m_protocol.expansion >= WoW::Expansion::_Dragonflight)
                         CalendarWire::writeDate(packet, m_protocol, currTime);
                     else
                         packet << uint32_t(currTime);

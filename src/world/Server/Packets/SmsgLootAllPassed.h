@@ -39,7 +39,20 @@ namespace AscEmu::Packets
     protected:
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight))
+            {
+                // 10.x and 11.x: the encounter before the item; 12.x: after it
+                packet << WoWGuid(guid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                if (!m_protocol.isMidnight())
+                    packet << int32_t(0);
+
+                writeLootRollItem(packet, m_protocol, itemId, 1, static_cast<uint8_t>(slotId + 1), 0, 0);
+                if (m_protocol.isMidnight())
+                    packet << int32_t(0);
+                return true;
+            }
+
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 // the looted object and the item; the loot list id is the slot plus one
                 packet << WoWGuid(guid).toGuid128(m_protocol.realmId, m_receiverMapId);

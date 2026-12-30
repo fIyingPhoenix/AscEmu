@@ -32,7 +32,18 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight))
+            {
+                // party index, who changed it, the member, old and new role in one byte each
+                packet << uint8_t(0);
+                packet << guid.toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet << targetGuid.toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet << uint8_t(0);
+                packet << static_cast<uint8_t>(newRole);
+                return true;
+            }
+
+            if (m_protocol.isWoD() || (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_Shadowlands)))
             {
                 // party index, who changed it, the member, old and new role
                 packet << uint8_t(0);

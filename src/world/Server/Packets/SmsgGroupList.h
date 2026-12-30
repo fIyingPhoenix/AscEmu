@@ -25,6 +25,9 @@ namespace AscEmu::Packets
         uint8_t flags = 0;
         uint8_t roles = 0;
         uint8_t playerClass = 0;
+
+        /// 9.x and later list the side of every member
+        bool isHorde = false;
     };
 
     class SmsgGroupList : public ManagedPacket
@@ -48,6 +51,9 @@ namespace AscEmu::Packets
         uint32_t memberCount = 0;
         std::vector<SmsgGroupListMember> members;
         bool hasLeader = false;
+
+        /// 9.x and later list the side of the leader
+        bool leaderIsHorde = false;
         uint64_t leaderGuid = 0;
         uint8_t lootMethod = 0;
         bool hasLooter = false;
@@ -80,7 +86,11 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_BfA))
+            {
+                return internalSerialiseFromBfA(packet);
+            }
+            else if (m_protocol.isWoD() || m_protocol.isLegion())
             {
                 return internalSerialiseGuid128(packet);
             }
@@ -281,6 +291,198 @@ namespace AscEmu::Packets
 
             if (m_protocol.isLegion() && hasLfg)
                 writeGuid128LfgInfo(packet);
+
+            return true;
+        }
+
+        /// The faction groups a player of that side belongs to: the group of all players and the group of the side.
+        static uint8_t factionGroupOf(bool isHorde)
+        {
+            constexpr uint8_t playerGroup = 0x01;
+            constexpr uint8_t allianceGroup = 0x02;
+            constexpr uint8_t hordeGroup = 0x04;
+            return static_cast<uint8_t>(playerGroup | (isHorde ? hordeGroup : allianceGroup));
+        }
+
+        /// One member as 8.x and later list it. 9.x replaces the status by a flag for a member that is online and adds the faction,
+        /// 11.x and 12.x add the record of a member that left runs early, 12.x the roles the member asked for.
+        void writeMemberFromBfA(WorldPacket& packet, const SmsgGroupListMember& member) const
+        {
+            constexpr uint8_t statusOnline = 0x01;
+            constexpr uint8_t statusPvp = 0x02;
+
+            const bool fromShadowlands = m_protocol.isMainlineAtLeast(WoW::Expansion::_Shadowlands);
+            const bool fromWarWithin = m_protocol.isMainlineAtLeast(WoW::Expansion::_TheWarWithin);
+            const bool midnight = m_protocol.isMidnight();
+
+            const auto writeLeaverRecord = [&]()
+            {
+                packet << WoWGuid128();                                 // account
+                packet << float(0.0f);                                  // score
+                packet << uint32_t(0);                                  // season
+                packet << uint32_t(0);                                  // runs left
+                packet << uint32_t(0);                                  // runs finished
+                packet << int32_t(0);                                   // finished in a row
+                packet << int64_t(0);                                   // last penalty
+                packet << int64_t(0);                                   // end of the penalty
+                packet << int32_t(0);
+                packet.writeBit(false);                                 // marked as a leaver
+                packet.flushBits();
+            };
+
+            const auto nameLength = static_cast<uint32_t>(member.name.size() > 63 ? 63 : member.name.size());
+            packet.writeBits(nameLength, 6);
+            packet.writeBits(1, midnight ? size_t(9) : size_t(6));      // no voice state: the length counts its end mark
+            if (midnight)
+            {
+                packet.writeBit(member.isOnline);
+                packet.writeBit(false);                                 // from the social queue
+                packet.writeBit(false);                                 // voice chat silenced
+                packet.writeBit(false);                                 // in voice chat
+            }
+            else if (fromShadowlands)
+            {
+                packet.writeBit(member.isOnline);
+                packet.writeBit(false);                                 // voice chat silenced
+                packet.writeBit(false);                                 // from the social queue
+            }
+            else
+            {
+                packet.writeBit(false);                                 // from the social queue
+                packet.writeBit(false);                                 // voice chat silenced
+            }
+            packet.flushBits();
+
+            if (fromWarWithin && !midnight)
+                writeLeaverRecord();
+
+            packet << WoWGuid128::realmSpecific(HighGuid128::Player, m_protocol.realmId, WoWGuid(member.guid).getLowGuid());
+            if (!fromShadowlands)
+                packet << static_cast<uint8_t>(member.isOnline ? (statusOnline | (isBattlegroundGroup ? statusPvp : 0)) : 0);
+            packet << member.subGroup;
+            packet << member.flags;
+            packet << member.roles;
+            if (midnight)
+                packet << uint8_t(0);                                   // roles asked for
+            packet << member.playerClass;
+            if (fromShadowlands)
+                packet << factionGroupOf(member.isHorde);
+            if (midnight)
+                writeLeaverRecord();
+
+            packet.append(reinterpret_cast<const uint8_t*>(member.name.data()), nameLength);
+        }
+
+        /// The group as 8.x and later list it: the head, the members, and the blocks of loot, difficulty and group finder.
+        /// 9.x adds the faction of the leader, 11.x the ping restriction and a block for a challenge run,
+        /// 12.x voice fields, the members before the flags and another order of the blocks.
+        bool internalSerialiseFromBfA(WorldPacket& packet)
+        {
+            const bool hasGroup = !sendEmptyList;
+            const bool hasLfg = hasGroup && isLfgGroup;
+            const bool fromShadowlands = m_protocol.isMainlineAtLeast(WoW::Expansion::_Shadowlands);
+            const bool fromWarWithin = m_protocol.isMainlineAtLeast(WoW::Expansion::_TheWarWithin);
+            const bool midnight = m_protocol.isMidnight();
+
+            const auto writeMembers = [&]()
+            {
+                if (!hasGroup)
+                    return;
+
+                writeMemberFromBfA(packet, requester);
+                for (const auto& member : members)
+                    writeMemberFromBfA(packet, member);
+            };
+
+            const auto writeLootAndDifficulty = [&]()
+            {
+                if (!hasGroup)
+                    return;
+
+                packet << lootMethod;
+                packet << (hasLooter ? WoWGuid128::realmSpecific(HighGuid128::Player, m_protocol.realmId, WoWGuid(looterGuid).getLowGuid()) : WoWGuid128());
+                packet << lootThreshold;
+
+                if (midnight)
+                {
+                    packet << int16_t(difficulty);
+                    packet << int16_t(raidDifficulty);
+                    packet << int16_t(0);                               // difficulty of an old raid
+                }
+                else
+                {
+                    packet << uint32_t(difficulty);
+                    packet << uint32_t(raidDifficulty);
+                    packet << uint32_t(0);                              // difficulty of an old raid
+                }
+            };
+
+            const auto writeLfg = [&]()
+            {
+                if (!hasLfg)
+                    return;
+
+                // 11.x and later: the dungeon before the state
+                if (fromWarWithin)
+                {
+                    packet << lfgDungeon;
+                    packet << lfgState;
+                }
+                else
+                {
+                    packet << lfgState;
+                    packet << lfgDungeon;
+                }
+
+                packet << uint32_t(0);                                  // random dungeon
+                packet << uint8_t(0);                                   // partly cleared
+                packet << float(0.0f);                                  // gear difference
+                packet << uint8_t(0);                                   // strangers
+                packet << uint8_t(0);                                   // kick votes
+                packet << uint8_t(0);                                   // kicks
+                packet.writeBit(false);                                 // aborted
+                packet.writeBit(false);                                 // first reward
+                packet.flushBits();
+            };
+
+            packet << uint16_t(groupType);
+            packet << uint8_t(0);                                       // party index
+            packet << uint8_t(hasGroup ? 1 : 0);
+            packet << int32_t(hasGroup ? 0 : -1);                       // the receiver is the first member
+            packet << (hasGroup ? WoWGuid128::global(HighGuid128::Party, groupGuid) : WoWGuid128());
+            packet << updateCounter;
+            if (midnight)
+                packet << int8_t(0);                                    // voice mode
+            packet << (hasGroup && hasLeader ? WoWGuid128::realmSpecific(HighGuid128::Player, m_protocol.realmId, WoWGuid(leaderGuid).getLowGuid()) : WoWGuid128());
+            if (fromShadowlands)
+                packet << (hasGroup && hasLeader ? factionGroupOf(leaderIsHorde) : uint8_t(0));
+            if (fromWarWithin)
+                packet << int32_t(0);                                   // ping restriction
+            if (midnight)
+                packet << uint64_t(0);                                  // voice lobby
+            packet << static_cast<uint32_t>(hasGroup ? members.size() + 1 : 0);
+
+            if (midnight)
+                writeMembers();
+
+            if (fromWarWithin)
+                packet.writeBit(false);                                 // no challenge run
+            packet.writeBit(hasLfg);
+            packet.writeBit(hasGroup);                                  // loot settings
+            packet.writeBit(hasGroup);                                  // difficulty settings
+            packet.flushBits();
+
+            if (midnight)
+            {
+                writeLfg();
+                writeLootAndDifficulty();
+            }
+            else
+            {
+                writeMembers();
+                writeLootAndDifficulty();
+                writeLfg();
+            }
 
             return true;
         }

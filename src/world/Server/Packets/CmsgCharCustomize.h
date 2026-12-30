@@ -30,7 +30,7 @@ namespace AscEmu::Packets
         bool deserialise(WorldPacket& packet) override
         {
             // a packed 128 bit guid makes the packet shorter than the fixed minimum of the older layout
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_BfA)))
                 return internalDeserialise(packet);
             return ManagedPacket::deserialise(packet);
         }
@@ -38,7 +38,7 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_BfA)))
             {
                 WoWGuid128 characterGuid;
                 packet >> characterGuid;
@@ -48,7 +48,7 @@ namespace AscEmu::Packets
                     >> createStruct.facialHair >> createStruct.face;
 
                 // three more display choices of 7.x, the server keeps none of them
-                if (m_protocol.isLegion())
+                if ((m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_BfA)))
                     packet.readSkip(3);
 
                 const uint32_t nameLength = packet.readBits(6);

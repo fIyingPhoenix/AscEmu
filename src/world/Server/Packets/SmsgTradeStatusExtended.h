@@ -104,7 +104,7 @@ namespace AscEmu::Packets
 
                 return true;
             }
-            else if (m_protocol.isWoD() || m_protocol.isLegion())
+            else if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 // 6.x and 7.x: whose side this is, trade id, the two state counters, money, currency, the spell to
                 // cast on the item of the last slot, then only the slots that hold an item
@@ -169,9 +169,13 @@ namespace AscEmu::Packets
                     {
                         // 7.x: count, gift creator and instance; an item that is not wrapped follows with
                         // enchantments, creator, charges, durability, the count of gems and the lock flag
+                        // 12.x: the instance before the count
+                        if (m_protocol.isMidnight())
+                            writeItemInstance(packet, m_protocol, itemId, randomProperties, propertySeed);
                         packet << uint32_t(item->getStackCount());
                         packet << giftCreator;
-                        writeItemInstance(packet, m_protocol, itemId, randomProperties, propertySeed);
+                        if (!m_protocol.isMidnight())
+                            writeItemInstance(packet, m_protocol, itemId, randomProperties, propertySeed);
                         packet.writeBit(!isWrapped);
                         packet.flushBits();
                         if (!isWrapped)

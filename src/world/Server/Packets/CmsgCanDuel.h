@@ -28,11 +28,14 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (!m_protocol.isWoD() && !m_protocol.isLegion())
+            if (!m_protocol.isWoD() && !m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
                 return false;
 
+            // the player; 10.x and later add a flag for a duel to the death, which the server does not offer
             WoWGuid128 target;
             packet >> target;
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight))
+                packet.readBit();
             targetGuid = WoWGuid::fromGuid128(target);
             return !packet.hadReadFailure();
         }

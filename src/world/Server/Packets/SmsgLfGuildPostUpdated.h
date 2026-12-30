@@ -40,6 +40,29 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
+            {
+                packet.setOpcode(SMSG_LF_GUILD_POST);
+
+                // only the guild master sees the post
+                packet.writeBit(isGuildMaster);
+                packet.flushBits();
+
+                if (isGuildMaster)
+                {
+                    const std::string postComment = comment.substr(0, 1023);
+
+                    packet.writeBit(isListed);
+                    packet.writeBits(postComment.size(), 10);
+                    packet.flushBits();
+
+                    packet << interests << availability << classRoles << level;
+                    packet << uint32_t(0);              // a post does not run out
+                    packet.writeString(postComment);
+                }
+                return true;
+            }
+
             if (m_protocol.isCata())
             {
                 packet.writeBit(isGuildMaster);

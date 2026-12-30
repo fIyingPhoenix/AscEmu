@@ -47,7 +47,7 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 // display flag and 7 bit name length, channel flags, member count, name, then guid, realm and flags of every member
                 packet.writeBit(!chatQuery);

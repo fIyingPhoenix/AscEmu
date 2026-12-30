@@ -43,7 +43,7 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 // count; per entry id, date, type, flags, two values, the member, a list of more members and,
                 // for news about an item, the item
@@ -57,7 +57,11 @@ namespace AscEmu::Packets
 
                     packet << int32_t(entry.guid);
                     packet.appendPackedTime(entry.timestamp);
-                    packet << int32_t(entry.type);
+                    // the type takes one byte from 11.x
+                    if (m_protocol.isMainlineAtLeast(WoW::Expansion::_TheWarWithin))
+                        packet << static_cast<int8_t>(entry.type);
+                    else
+                        packet << int32_t(entry.type);
                     packet << int32_t(entry.flags);
                     packet << int32_t(hasItem ? 0 : entry.value);
                     packet << int32_t(0);

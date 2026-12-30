@@ -30,6 +30,14 @@ namespace AscEmu::Packets
     protected:
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_WoD))
+            {
+                // the unit and the record of its vehicle
+                packet << targetGuid.toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet << int32_t(vehicleId);
+                return true;
+            }
+
             if (m_protocol.isMop())
             {
                 packet.writeBit(targetGuid[5]);

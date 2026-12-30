@@ -32,9 +32,9 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (m_protocol.isLegion())
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
-                // 7.x: count, receiver, then the looted object and the loot list id (slot plus one) of every item.
+                // 7.x and later: count, receiver, then the looted object and the loot list id (slot plus one) of every item.
                 // The loot window of this server holds one object, the first entry names the item.
                 uint32_t count = 0;
                 WoWGuid128 target;

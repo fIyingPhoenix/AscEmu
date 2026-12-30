@@ -53,9 +53,9 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_Shadowlands)))
             {
-                // the talents the player chose: 6.x counts them in 32 bits, 7.x in 6 bits
+                // the talents the player chose: 6.x counts them in 32 bits, 7.x to 9.x in 6 bits
                 uint32_t talentCount = 0;
                 if (m_protocol.isWoD())
                     packet >> talentCount;

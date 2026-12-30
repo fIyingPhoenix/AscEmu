@@ -28,7 +28,7 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (!m_protocol.isMop() && !m_protocol.isWoD() && !m_protocol.isLegion())
+            if (!m_protocol.isMop() && !m_protocol.isWoD() && !m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
                 return false;
 
             // one byte holding the wanted state in its first bit

@@ -54,6 +54,41 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
+            {
+                packet.setOpcode(SMSG_LF_GUILD_BROWSE);
+                packet << static_cast<uint32_t>(guilds.size());
+
+                for (const auto& guild : guilds)
+                {
+                    const std::string guildName = guild.name.substr(0, 127);
+                    const std::string guildComment = guild.comment.substr(0, 1023);
+
+                    packet.writeBits(guildName.size(), 7);
+                    packet.writeBits(guildComment.size(), 10);
+                    packet.flushBits();
+
+                    packet << guild.guildGuid.toGuid128(m_protocol.realmId, m_receiverMapId);
+                    packet << m_protocol.getVirtualRealmAddress();
+                    packet << guild.membersCount;
+                    packet << uint32_t(0);              // achievement points of the guild, not kept for the list
+                    packet << guild.interests;
+                    packet << guild.availability;
+                    packet << guild.classRoles;
+                    packet << guild.level;
+                    packet << guild.emblemStyle;
+                    packet << guild.emblemColor;
+                    packet << guild.emblemBorderStyle;
+                    packet << guild.emblemBorderColor;
+                    packet << guild.emblemBackgroundColor;
+                    packet << uint8_t(0);               // the client holds no copy of the entry
+                    packet << guild.hasRequest;
+                    packet.writeString(guildName);
+                    packet.writeString(guildComment);
+                }
+                return true;
+            }
+
             if (guilds.empty())
                 return true;
 

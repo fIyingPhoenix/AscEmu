@@ -7,6 +7,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "ManagedPacket.h"
 #include <cstdint>
+#include <vector>
 
 namespace AscEmu::Packets
 {
@@ -14,6 +15,9 @@ namespace AscEmu::Packets
     {
     public:
         WoWGuid guid;
+
+        /// 12.x asks for several members in one message, these follow the first
+        std::vector<WoWGuid> furtherGuids;
 
         CmsgRequestPartyMemberStats() : CmsgRequestPartyMemberStats(0)
         {
@@ -28,7 +32,45 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isMidnight())
+            {
+                // a flag for the party index, number of members, the index when flagged, the members
+                constexpr uint32_t maxMembers = 40;
+
+                const bool hasPartyIndex = packet.readBit();
+                uint32_t count = 0;
+                packet >> count;
+                if (count == 0 || count > maxMembers)
+                    return false;
+
+                if (hasPartyIndex)
+                    packet.readSkip<uint8_t>();
+
+                for (uint32_t i = 0; i < count; ++i)
+                {
+                    WoWGuid128 memberGuid;
+                    packet >> memberGuid;
+                    if (i == 0)
+                        guid = WoWGuid::fromGuid128(memberGuid);
+                    else
+                        furtherGuids.push_back(WoWGuid::fromGuid128(memberGuid));
+                }
+                return !packet.hadReadFailure();
+            }
+
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight))
+            {
+                // a flag for the party index, the member, the index when flagged
+                WoWGuid128 memberGuid;
+                const bool hasPartyIndex = packet.readBit();
+                packet >> memberGuid;
+                if (hasPartyIndex)
+                    packet.readSkip<uint8_t>();
+                guid = WoWGuid::fromGuid128(memberGuid);
+                return !packet.hadReadFailure();
+            }
+
+            if (m_protocol.isWoD() || (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_Shadowlands)))
             {
                 // index of the party, then the member
                 packet.readSkip<uint8_t>();

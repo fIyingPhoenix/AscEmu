@@ -33,6 +33,9 @@ namespace AscEmu::Packets
     public:
         std::vector<WhoPlayerEntry> players;
 
+        /// 8.x and later: the number the client gave its request
+        uint32_t requestId = 0;
+
         SmsgWho() : SmsgWho(std::vector<WhoPlayerEntry>{})
         {
         }
@@ -51,14 +54,31 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
-                // 6 bit count; per player the name block of the name query, guild, guild realm, zone, guild name and the GM flag
+                // 6 bit count; per player the name block of the name query, guild, guild realm, zone, guild name and the GM flag.
+                // 8.x and later: the number of the request first, and a club member number in the name block;
+                // 9.x adds a byte and 10.x a season to the name block.
+                // 12.x: the count as a number, two further texts in the name block, two more zones, a district and a flag
                 constexpr size_t maxEntries = 63;
                 const size_t count = players.size() < maxEntries ? players.size() : maxEntries;
+                const bool fromBfA = m_protocol.isMainlineAtLeast(WoW::Expansion::_BfA);
+                const bool fromShadowlands = m_protocol.isMainlineAtLeast(WoW::Expansion::_Shadowlands);
+                const bool fromDragonflight = m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight);
+                const bool midnight = m_protocol.isMidnight();
 
-                packet.writeBits(static_cast<uint32_t>(count), 6);
-                packet.flushBits();
+                if (fromBfA)
+                    packet << requestId;
+
+                if (midnight)
+                {
+                    packet << static_cast<uint32_t>(count);
+                }
+                else
+                {
+                    packet.writeBits(static_cast<uint32_t>(count), 6);
+                    packet.flushBits();
+                }
 
                 for (size_t i = 0; i < count; ++i)
                 {
@@ -66,6 +86,11 @@ namespace AscEmu::Packets
 
                     packet.writeBit(false);             // deleted
                     packet.writeBits(static_cast<uint32_t>(player.name.length()), 6);
+                    if (midnight)
+                    {
+                        packet.writeBits(0, 9);         // surname
+                        packet.writeBits(0, 9);
+                    }
                     for (uint8_t declined = 0; declined < 5; ++declined)
                         packet.writeBits(0, 7);
                     packet.flushBits();
@@ -73,11 +98,17 @@ namespace AscEmu::Packets
                     packet << WoWGuid128::global(HighGuid128::WowAccount, player.accountId);
                     packet << WoWGuid128::global(HighGuid128::BNetAccount, player.accountId);
                     packet << WoWGuid(player.guid).toGuid128(m_protocol.realmId, 0);
+                    if (fromBfA)
+                        packet << uint64_t(0);          // club member number
                     packet << uint32_t(m_protocol.getVirtualRealmAddress());
                     packet << static_cast<uint8_t>(player.raceId);
                     packet << player.gender;
                     packet << static_cast<uint8_t>(player.classId);
                     packet << static_cast<uint8_t>(player.level);
+                    if (fromShadowlands)
+                        packet << uint8_t(0);
+                    if (fromDragonflight)
+                        packet << int32_t(0);           // season of a timerunning character
                     packet.writeString(player.name);
 
                     if (player.guildId != 0)
@@ -86,9 +117,17 @@ namespace AscEmu::Packets
                         packet << WoWGuid128();
                     packet << uint32_t(m_protocol.getVirtualRealmAddress());
                     packet << player.zoneId;
+                    if (midnight)
+                    {
+                        packet << int32_t(0) << int32_t(0);                                 // two more zones
+                        packet << uint32_t(0) << uint32_t(0) << uint32_t(0) << uint32_t(0); // district
+                        packet << int8_t(0);
+                    }
 
                     packet.writeBits(static_cast<uint32_t>(player.guildName.length()), 7);
                     packet.writeBit(player.isGameMaster);
+                    if (midnight)
+                        packet.writeBit(true);          // can be searched
                     packet.flushBits();
                     packet.writeString(player.guildName);
                 }

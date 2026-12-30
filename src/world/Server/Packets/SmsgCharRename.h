@@ -38,13 +38,18 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
-                // result, guid flag, 6 bit name length, then the guid and the name
+                // result (four bytes from 11.x), guid flag, 6 bit name length, then the guid and the name; 12.x adds the length of a surname
                 packet.setOpcode(SMSG_CHARACTER_RENAME_RESULT);
-                packet << toClientCharacterErrorCode(result, m_protocol);
+                if (m_protocol.isMainlineAtLeast(WoW::Expansion::_TheWarWithin))
+                    packet << uint32_t(toClientCharacterErrorCode(result, m_protocol));
+                else
+                    packet << toClientCharacterErrorCode(result, m_protocol);
                 packet.writeBit(true);
                 packet.writeBits(static_cast<uint32_t>(name.length()), 6);
+                if (m_protocol.isMidnight())
+                    packet.writeBits(0, 9);
                 packet.flushBits();
                 packet << WoWGuid(guid).toGuid128(m_protocol.realmId, m_receiverMapId);
                 packet.writeString(name);

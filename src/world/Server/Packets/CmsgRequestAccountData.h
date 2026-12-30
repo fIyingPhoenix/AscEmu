@@ -55,7 +55,7 @@ namespace AscEmu::Packets
                 accountDataId = static_cast<uint32_t>(packet.readBits(3));
                 return true;
             }
-            else if (m_protocol.isWoD() || m_protocol.isLegion())
+            else if (m_protocol.isWoD() || (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_BfA)))
             {
                 // the character the data belongs to, then the 3 bit account data id
                 WoWGuid128 playerGuid;

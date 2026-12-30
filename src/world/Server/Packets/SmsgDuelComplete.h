@@ -30,7 +30,7 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isMop() || m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isMop() || m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 packet.writeBit(isCompleted);
                 packet.flushBits();

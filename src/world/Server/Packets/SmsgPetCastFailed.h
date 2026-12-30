@@ -7,6 +7,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "ManagedPacket.h"
 #include "Spell/Definitions/SpellFailure.hpp"
+#include "WoWGuid.hpp"
 #include <cstdint>
 
 namespace AscEmu::Packets
@@ -35,6 +36,16 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
+            {
+                // 7.x and later: the cast, the spell, the reason and two arguments of the reason
+                packet << WoWGuid128();
+                packet << int32_t(spellId);
+                packet << int32_t(SpellFailureClient::castResultFor(m_protocol, reason));
+                packet << int32_t(0) << int32_t(0);
+                return true;
+            }
+
             packet << unk << spellId;
             packet << uint8_t(SpellFailureClient::castResultFor(m_protocol, reason));
             return true;

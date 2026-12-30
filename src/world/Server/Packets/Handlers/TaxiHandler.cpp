@@ -268,8 +268,8 @@ void WorldSession::handleMoveSplineDoneOpcode(WorldPacket& recvData)
 {
     sLogger.debugOpcode("Received CMSG_MOVE_SPLINE_DONE.");
 
-    // 6.x and 7.x: the mover is part of the movement state
-    if (!getClientProtocol().isWoD() && !getClientProtocol().isLegion())
+    // 6.x and later: the mover is part of the movement state
+    if (!getClientProtocol().isMainlineAtLeast(WoW::Expansion::_WoD))
     {
         WoWGuid guid;
         recvData >> guid;

@@ -81,7 +81,7 @@ void WorldSession::handleRequestVehicleSwitchSeat(WorldPacket& recvPacket)
     WoWGuid guid;
     int8_t seatId;
 
-    if (getClientProtocol().isMop() || getClientProtocol().isWoD() || getClientProtocol().isLegion())
+    if (getClientProtocol().isMop() || getClientProtocol().isWoD() || getClientProtocol().isMainlineAtLeast(WoW::Expansion::_Legion))
     {
         CmsgRequestVehicleSwitchSeat srlPacket;
         if (!parsePacket(recvPacket, srlPacket))
@@ -225,9 +225,9 @@ void WorldSession::handleSetVehicleRecIdAck(WorldPacket& recvPacket)
         return;
     }
 
-    const bool isGuid128Client = getClientProtocol().isWoD() || getClientProtocol().isLegion();
+    const bool isGuid128Client = getClientProtocol().isMainlineAtLeast(WoW::Expansion::_WoD);
 
-    // the layout of the answer is known for 5.x, 6.x and 7.x
+    // the layout of the answer is known from 5.x on
     if (!getClientProtocol().isMop() && !isGuid128Client)
     {
         recvPacket.rfinish();
@@ -237,7 +237,7 @@ void WorldSession::handleSetVehicleRecIdAck(WorldPacket& recvPacket)
     MovementInfo movementInfo;
     movementInfo.read(recvPacket, getClientProtocol());
 
-    // 6.x and 7.x: the vehicle id follows the movement state and the counter
+    // 6.x and later: the vehicle id follows the movement state and the counter
     if (isGuid128Client)
         recvPacket >> movementInfo.vehicleRecId;
 

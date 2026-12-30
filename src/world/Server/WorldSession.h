@@ -498,6 +498,12 @@ protected:
         void handleLootMethodOpcode(WorldPacket& recvPacket);
         void handleSetPlayerIconOpcode(WorldPacket& recvPacket);
         void handlePartyMemberStatsOpcode(WorldPacket& recvPacket);
+
+        /// Counts a change of map and returns its number within the session, the first is 1.
+        uint32_t nextNewWorldCounter() { return ++m_newWorldCounter; }
+
+        /// Sends the state of one member of the group of the player to the player.
+        void sendPartyMemberStatsOf(WoWGuid memberGuid);
         void handleConvertGroupToRaidOpcode(WorldPacket& /*recvPacket*/);
         void handleRequestRaidInfoOpcode(WorldPacket& /*recvPacket*/);
         void handleGroupChangeSubGroup(WorldPacket& recvPacket);
@@ -1105,6 +1111,9 @@ protected:
         WorldSocket* _instanceSocket = nullptr;
         uint64_t m_instanceConnectKey = 0;
         uint32_t m_connectToSerial = 0;
+
+        // changes of map the client was told of in this session
+        uint32_t m_newWorldCounter = 0;
         uint32_t m_pendingLoginGuid = 0;
 
         // connection a server packet is sent through

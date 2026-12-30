@@ -13186,6 +13186,8 @@ static std::span<MovementStep const> getShadowlandsGuid128MovementDescriptor(uin
         case CMSG_MOVE_SET_FLY:
         case CMSG_MOVE_CHNG_TRANSPORT:
         case CMSG_MOVE_FALL_RESET:
+        case CMSG_MOVE_DOUBLE_JUMP:
+        case CMSG_MOVE_SPLINE_DONE:                             // the spline id follows
         case SMSG_PLAYER_MOVE:
         case SMSG_MOVE_UPDATE_TELEPORT:
             return ShadowlandsMovementInfoDescriptor;
@@ -13264,7 +13266,14 @@ static std::span<MovementStep const> getShadowlandsGuid128MovementDescriptor(uin
         case CMSG_MOVE_HOVER_ACK:
         case CMSG_MOVE_GRAVITY_DISABLE_ACK:
         case CMSG_MOVE_GRAVITY_ENABLE_ACK:
-        case CMSG_MOVE_SET_COLLISION_HEIGHT_ACK:
+        case CMSG_MOVE_SET_COLLISION_HEIGHT_ACK:               // height, mount display and reason follow
+        case CMSG_MOVE_ENABLE_SWIM_TO_FLY_TRANS_ACK:
+        case CMSG_MOVE_SET_CAN_TURN_WHILE_FALLING_ACK:
+        case CMSG_MOVE_SET_IGNORE_MOVEMENT_FORCES_ACK:
+        case CMSG_MOVE_ENABLE_DOUBLE_JUMP_ACK:
+        case CMSG_MOVE_APPLY_MOVEMENT_FORCE_ACK:               // the force follows
+        case CMSG_MOVE_REMOVE_MOVEMENT_FORCE_ACK:              // the id of the force follows
+        case CMSG_MOVE_SET_VEHICLE_REC_ID_ACK:                 // the vehicle id follows
             return ShadowlandsAckDescriptor;
 
         case CMSG_FORCE_WALK_SPEED_CHANGE_ACK:
@@ -13543,6 +13552,8 @@ static std::span<MovementStep const> getDragonflightGuid128MovementDescriptor(ui
         case CMSG_MOVE_SET_FLY:
         case CMSG_MOVE_CHNG_TRANSPORT:
         case CMSG_MOVE_FALL_RESET:
+        case CMSG_MOVE_DOUBLE_JUMP:
+        case CMSG_MOVE_SPLINE_DONE:                             // the spline id follows
         case SMSG_PLAYER_MOVE:
         case SMSG_MOVE_UPDATE_TELEPORT:
             return DragonflightMovementInfoDescriptor;
@@ -13621,7 +13632,14 @@ static std::span<MovementStep const> getDragonflightGuid128MovementDescriptor(ui
         case CMSG_MOVE_HOVER_ACK:
         case CMSG_MOVE_GRAVITY_DISABLE_ACK:
         case CMSG_MOVE_GRAVITY_ENABLE_ACK:
-        case CMSG_MOVE_SET_COLLISION_HEIGHT_ACK:
+        case CMSG_MOVE_SET_COLLISION_HEIGHT_ACK:               // height, mount display and reason follow
+        case CMSG_MOVE_ENABLE_SWIM_TO_FLY_TRANS_ACK:
+        case CMSG_MOVE_SET_CAN_TURN_WHILE_FALLING_ACK:
+        case CMSG_MOVE_SET_IGNORE_MOVEMENT_FORCES_ACK:
+        case CMSG_MOVE_ENABLE_DOUBLE_JUMP_ACK:
+        case CMSG_MOVE_APPLY_MOVEMENT_FORCE_ACK:               // the force follows
+        case CMSG_MOVE_REMOVE_MOVEMENT_FORCE_ACK:              // the id of the force follows
+        case CMSG_MOVE_SET_VEHICLE_REC_ID_ACK:                 // the vehicle id follows
             return DragonflightAckDescriptor;
 
         case CMSG_FORCE_WALK_SPEED_CHANGE_ACK:
@@ -13908,6 +13926,8 @@ static std::span<MovementStep const> getTheWarWithinGuid128MovementDescriptor(ui
         case CMSG_MOVE_SET_FLY:
         case CMSG_MOVE_CHNG_TRANSPORT:
         case CMSG_MOVE_FALL_RESET:
+        case CMSG_MOVE_DOUBLE_JUMP:
+        case CMSG_MOVE_SPLINE_DONE:                             // the spline id follows
         case SMSG_PLAYER_MOVE:
         case SMSG_MOVE_UPDATE_TELEPORT:
             return TheWarWithinMovementInfoDescriptor;
@@ -13986,7 +14006,14 @@ static std::span<MovementStep const> getTheWarWithinGuid128MovementDescriptor(ui
         case CMSG_MOVE_HOVER_ACK:
         case CMSG_MOVE_GRAVITY_DISABLE_ACK:
         case CMSG_MOVE_GRAVITY_ENABLE_ACK:
-        case CMSG_MOVE_SET_COLLISION_HEIGHT_ACK:
+        case CMSG_MOVE_SET_COLLISION_HEIGHT_ACK:               // height, mount display and reason follow
+        case CMSG_MOVE_ENABLE_SWIM_TO_FLY_TRANS_ACK:
+        case CMSG_MOVE_SET_CAN_TURN_WHILE_FALLING_ACK:
+        case CMSG_MOVE_SET_IGNORE_MOVEMENT_FORCES_ACK:
+        case CMSG_MOVE_ENABLE_DOUBLE_JUMP_ACK:
+        case CMSG_MOVE_APPLY_MOVEMENT_FORCE_ACK:               // the force follows
+        case CMSG_MOVE_REMOVE_MOVEMENT_FORCE_ACK:              // the id of the force follows
+        case CMSG_MOVE_SET_VEHICLE_REC_ID_ACK:                 // the vehicle id follows
             return TheWarWithinAckDescriptor;
 
         case CMSG_FORCE_WALK_SPEED_CHANGE_ACK:
@@ -14269,6 +14296,8 @@ static std::span<MovementStep const> getMidnightGuid128MovementDescriptor(uint32
         case CMSG_MOVE_SET_FLY:
         case CMSG_MOVE_CHNG_TRANSPORT:
         case CMSG_MOVE_FALL_RESET:
+        case CMSG_MOVE_DOUBLE_JUMP:
+        case CMSG_MOVE_SPLINE_DONE:                             // the spline id follows
         case SMSG_PLAYER_MOVE:
         case SMSG_MOVE_UPDATE_TELEPORT:
             return MidnightMovementInfoDescriptor;
@@ -14347,7 +14376,14 @@ static std::span<MovementStep const> getMidnightGuid128MovementDescriptor(uint32
         case CMSG_MOVE_HOVER_ACK:
         case CMSG_MOVE_GRAVITY_DISABLE_ACK:
         case CMSG_MOVE_GRAVITY_ENABLE_ACK:
-        case CMSG_MOVE_SET_COLLISION_HEIGHT_ACK:
+        case CMSG_MOVE_SET_COLLISION_HEIGHT_ACK:               // height, mount display and reason follow
+        case CMSG_MOVE_ENABLE_SWIM_TO_FLY_TRANS_ACK:
+        case CMSG_MOVE_SET_CAN_TURN_WHILE_FALLING_ACK:
+        case CMSG_MOVE_SET_IGNORE_MOVEMENT_FORCES_ACK:
+        case CMSG_MOVE_ENABLE_DOUBLE_JUMP_ACK:
+        case CMSG_MOVE_APPLY_MOVEMENT_FORCE_ACK:               // the force follows
+        case CMSG_MOVE_REMOVE_MOVEMENT_FORCE_ACK:              // the id of the force follows
+        case CMSG_MOVE_SET_VEHICLE_REC_ID_ACK:                 // the vehicle id follows
             return MidnightAckDescriptor;
 
         case CMSG_FORCE_WALK_SPEED_CHANGE_ACK:
