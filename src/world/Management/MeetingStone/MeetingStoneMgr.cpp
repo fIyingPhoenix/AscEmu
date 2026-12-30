@@ -6,9 +6,6 @@ This file is released under the MIT license. See README-MIT for more information
 #include "MeetingStoneMgr.hpp"
 #include "Server/PacketBroadcast.hpp"
 
-#include <algorithm>
-
-#include "Logging/Logger.hpp"
 #include "Management/Group.h"
 #include "Management/ObjectMgr.hpp"
 #include "Objects/Units/Players/Player.hpp"
@@ -21,6 +18,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/Packets/SmsgMeetingstoneComplete.h"
 #include "Server/Packets/SmsgMeetingstoneInProgress.h"
 #include "Server/Packets/SmsgMeetingstoneMemberAdded.h"
+#include "Server/Packets/SmsgMeetingstoneSetQueue.h"
 #include "Server/Packets/MsgLookingForGroup.h"
 #include "WoWGuid.hpp"
 
@@ -28,9 +26,37 @@ using namespace AscEmu::Packets;
 
 namespace
 {
+    constexpr uint32_t UPDATE_INTERVAL = 1000;
+
     Player* resolvePlayer(uint64_t guid)
     {
         return sObjectMgr.getPlayer(WoWGuid::getLowGuidFromRaw(guid));
+    }
+
+    // Adds a packet to the list of things to send, built when the lock is no longer held
+    template <typename TPacket, typename TActions, typename... TArgs>
+    void queuePacket(TActions& actions, uint64_t playerGuid, TArgs... args)
+    {
+        actions.emplace_back([playerGuid, args...]
+        {
+            if (auto* const player = resolvePlayer(playerGuid))
+            {
+                TPacket managedPacket(args...);
+                player->getSession()->sendManagedPacket(managedPacket);
+            }
+        });
+    }
+
+    template <typename TActions>
+    void run(TActions const& actions)
+    {
+        for (auto const& action : actions)
+            action();
+    }
+
+    uint32_t packSlot(MeetingStoneSlot const& slot)
+    {
+        return static_cast<uint32_t>(slot.entry) | (static_cast<uint32_t>(slot.type) << 24);
     }
 }
 
@@ -42,494 +68,540 @@ MeetingStoneQueue& MeetingStoneQueue::getInstance()
 
 void MeetingStoneQueue::initialize()
 {
+    std::lock_guard lock(m_mutex);
     m_queuedPlayers.clear();
 }
 
 void MeetingStoneQueue::finalize()
 {
+    std::lock_guard lock(m_mutex);
     m_queuedPlayers.clear();
 }
 
-MeetingStonePlayerInfo const* MeetingStoneQueue::getInfo(uint64_t guid) const
+//////////////////////////////////////////////////////////////////////////////////////////
+// Update and logout
+
+void MeetingStoneQueue::update(uint32_t diff)
 {
-    const auto itr = m_queuedPlayers.find(guid);
-    return itr != m_queuedPlayers.end() ? &itr->second : nullptr;
+    m_updateTimer += diff;
+    if (m_updateTimer < UPDATE_INTERVAL)
+        return;
+
+    m_updateTimer = 0;
+
+    std::vector<uint64_t> leaderGuids;
+    {
+        std::lock_guard lock(m_mutex);
+        for (auto const& [guid, _] : m_queuedPlayers)
+            leaderGuids.push_back(guid);
+    }
+
+    struct GroupState
+    {
+        bool isLeader = true;
+        bool isFull = false;
+        std::vector<MeetingStoneGroupMember> members;
+    };
+
+    std::map<uint64_t, GroupState> states;
+    for (const auto guid : leaderGuids)
+    {
+        auto* const player = resolvePlayer(guid);
+        if (player == nullptr)
+            continue;
+
+        GroupState state;
+        if (auto* const group = player->getGroup())
+        {
+            std::lock_guard groupLock(group->getLock());
+            auto const* leader = group->GetLeader();
+            state.isLeader = leader != nullptr && leader->guid == player->getGuidLow();
+            state.isFull = group->IsFull();
+
+            for (uint32_t i = 0; i < group->GetSubGroupCount(); ++i)
+                for (auto const* info : group->GetSubGroup(i)->getGroupMembers())
+                    if (info->guid != player->getGuidLow())
+                        state.members.push_back({ WoWGuid(info->guid, 0, HIGHGUID_TYPE_PLAYER).getRawGuid(), info->lastLevel });
+        }
+        states.emplace(guid, std::move(state));
+    }
+
+    Actions actions;
+    {
+        std::lock_guard lock(m_mutex);
+        for (auto& [guid, state] : states)
+        {
+            const auto itr = m_queuedPlayers.find(guid);
+            if (itr == m_queuedPlayers.end())
+                continue;
+
+            if (!state.isLeader || state.isFull)
+            {
+                eraseEntry(itr, state.isFull, actions);
+                continue;
+            }
+
+            itr->second.members = std::move(state.members);
+            updateQueueStatus(guid, actions);
+        }
+    }
+
+    run(actions);
 }
+
+void MeetingStoneQueue::removePlayer(uint64_t playerGuid)
+{
+    Actions actions;
+    {
+        std::lock_guard lock(m_mutex);
+        if (const auto itr = m_queuedPlayers.find(playerGuid); itr != m_queuedPlayers.end())
+            eraseEntry(itr, false, actions);
+    }
+
+    run(actions);
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////
+// Requests of players
 
 void MeetingStoneQueue::setComment(uint64_t playerGuid, std::string const& comment)
 {
-    const auto itr = m_queuedPlayers.find(playerGuid);
-    if (itr == m_queuedPlayers.end())
-        return;
-
-    itr->second.comment = comment;
+    std::lock_guard lock(m_mutex);
+    if (const auto itr = m_queuedPlayers.find(playerGuid); itr != m_queuedPlayers.end())
+        itr->second.comment = comment;
 }
 
 void MeetingStoneQueue::setAutoFill(uint64_t playerGuid, bool state)
 {
-    const auto itr = m_queuedPlayers.find(playerGuid);
-    if (itr == m_queuedPlayers.end())
-        return;
+    Actions actions;
+    {
+        std::lock_guard lock(m_mutex);
+        const auto itr = m_queuedPlayers.find(playerGuid);
+        if (itr == m_queuedPlayers.end())
+            return;
 
-    itr->second.autoFill = state;
-    tryFill(playerGuid);
+        itr->second.autoFill = state;
+        tryFill(playerGuid, false, actions);
+    }
+
+    run(actions);
 }
 
 void MeetingStoneQueue::setAutoJoin(uint64_t playerGuid, bool state)
 {
-    const auto itr = m_queuedPlayers.find(playerGuid);
-    if (itr == m_queuedPlayers.end())
-        return;
-
-    itr->second.autoJoin = state;
-    tryJoin(playerGuid);
-}
-
-void MeetingStoneQueue::startLookingForMore(MeetingStonePlayerInfo info, uint64_t invokerGuid)
-{
-    const auto itr = m_queuedPlayers.find(info.leaderGuid);
-    if (itr != m_queuedPlayers.end())
+    Actions actions;
     {
-        if (info.leaderGuid != invokerGuid)
-        {
-            if (auto* const invoker = resolvePlayer(invokerGuid))
-            {
-                SmsgLfgLeaderIsLfm managedPacket;
-                invoker->getSession()->sendManagedPacket(managedPacket);
-            }
-        }
+        std::lock_guard lock(m_mutex);
+        const auto itr = m_queuedPlayers.find(playerGuid);
+        if (itr == m_queuedPlayers.end())
+            return;
 
-        sendLFGUpdate(info.leaderGuid, invokerGuid);
-        return;
+        itr->second.autoJoin = state;
+        tryJoin(playerGuid, false, actions);
     }
 
-    m_queuedPlayers.emplace(info.leaderGuid, std::move(info));
+    run(actions);
+}
 
-    groupUpdateUI(invokerGuid, false);
-    groupUpdateQueueStatus(invokerGuid);
+void MeetingStoneQueue::setLookingForMore(MeetingStonePlayerInfo info, uint64_t invokerGuid)
+{
+    const uint64_t leaderGuid = info.leaderGuid;
+    const MeetingStoneSlot search = info.more;
 
-    tryFill(invokerGuid);
+    Actions actions;
+    {
+        std::lock_guard lock(m_mutex);
+        const auto [itr, isNew] = m_queuedPlayers.try_emplace(leaderGuid, std::move(info));
+        itr->second.more = search;
+
+        if (itr->second.isEmpty())
+        {
+            eraseEntry(itr, false, actions);
+        }
+        else
+        {
+            queueUpdateForAll(leaderGuid, actions);
+            if (leaderGuid != invokerGuid)
+                queueUpdate(leaderGuid, invokerGuid, actions);
+
+            updateQueueStatus(leaderGuid, actions);
+            tryFill(leaderGuid, isNew, actions);
+        }
+    }
+
+    run(actions);
 }
 
 void MeetingStoneQueue::stopLookingForMore(uint64_t playerGuid)
 {
-    const auto itr = m_queuedPlayers.find(playerGuid);
-    if (itr == m_queuedPlayers.end())
-        return;
-
-    m_queuedPlayers.erase(itr);
-}
-
-void MeetingStoneQueue::startLookingForGroup(MeetingStonePlayerInfo info, uint64_t invokerGuid)
-{
-    const auto itr = m_queuedPlayers.find(info.leaderGuid);
-    if (itr != m_queuedPlayers.end())
+    Actions actions;
     {
-        if (info.leaderGuid != invokerGuid)
-        {
-            if (auto* const invoker = resolvePlayer(invokerGuid))
-            {
-                SmsgLfgLeaderIsLfm managedPacket;
-                invoker->getSession()->sendManagedPacket(managedPacket);
-            }
-        }
+        std::lock_guard lock(m_mutex);
+        const auto itr = m_queuedPlayers.find(playerGuid);
+        if (itr == m_queuedPlayers.end())
+            return;
 
-        sendLFGUpdate(info.leaderGuid, invokerGuid);
-        return;
+        itr->second.more.clear();
+        if (itr->second.isEmpty())
+        {
+            eraseEntry(itr, false, actions);
+        }
+        else
+        {
+            queueUpdateForAll(playerGuid, actions);
+            updateQueueStatus(playerGuid, actions);
+        }
     }
 
-    const uint64_t leaderGuid = info.leaderGuid;
-    m_queuedPlayers.emplace(leaderGuid, std::move(info));
-
-    sendLFGUpdate(leaderGuid, invokerGuid);
-    groupUpdateQueueStatus(leaderGuid);
-
-    tryJoin(leaderGuid);
+    run(actions);
 }
 
-void MeetingStoneQueue::stopLookingForGroup(uint64_t leaderGuid, uint64_t /*playerGuid*/)
-{
-    const auto itr = m_queuedPlayers.find(leaderGuid);
-    if (itr != m_queuedPlayers.end())
-        m_queuedPlayers.erase(itr);
-
-    groupUpdateUI(leaderGuid, false);
-}
-
-void MeetingStoneQueue::setLfgSlot(uint64_t leaderGuid, uint8_t slot, uint16_t entry, uint16_t type)
+void MeetingStoneQueue::setLookingForGroup(MeetingStonePlayerInfo info, uint8_t slot, uint64_t invokerGuid)
 {
     if (slot >= MEETINGSTONE_MAX_LFG_SLOTS)
         return;
 
-    const auto itr = m_queuedPlayers.find(leaderGuid);
-    if (itr == m_queuedPlayers.end())
-        return;
+    const uint64_t leaderGuid = info.leaderGuid;
+    const MeetingStoneSlot search = info.group[slot];
 
-    auto& info = itr->second;
-    info.group[slot].set(entry, type);
+    Actions actions;
+    {
+        std::lock_guard lock(m_mutex);
+        const auto [itr, isNew] = m_queuedPlayers.try_emplace(leaderGuid, std::move(info));
 
-    const bool stillLfg = info.isLFG();
+        if (leaderGuid != invokerGuid && itr->second.isLFM())
+        {
+            // the leader already searches for more members, that search is not changed by a member
+            queuePacket<SmsgLfgLeaderIsLfm>(actions, invokerGuid);
+            queueUpdate(leaderGuid, invokerGuid, actions);
+        }
+        else
+        {
+            itr->second.group[slot] = search;
 
-    groupUpdateUI(leaderGuid, false);
+            if (itr->second.isEmpty())
+            {
+                eraseEntry(itr, false, actions);
+            }
+            else
+            {
+                queueUpdateForAll(leaderGuid, actions);
+                updateQueueStatus(leaderGuid, actions);
+                tryJoin(leaderGuid, isNew, actions);
+            }
+        }
+    }
 
-    if (!stillLfg)
-        m_queuedPlayers.erase(leaderGuid);
+    run(actions);
 }
 
-void MeetingStoneQueue::setLfmData(uint64_t leaderGuid, uint16_t entry, uint16_t type)
+void MeetingStoneQueue::stopLookingForGroup(uint64_t leaderGuid)
 {
-    const auto itr = m_queuedPlayers.find(leaderGuid);
-    if (itr == m_queuedPlayers.end())
-        return;
+    Actions actions;
+    {
+        std::lock_guard lock(m_mutex);
+        const auto itr = m_queuedPlayers.find(leaderGuid);
+        if (itr == m_queuedPlayers.end())
+        {
+            queueUpdate(leaderGuid, leaderGuid, actions);
+        }
+        else
+        {
+            for (auto& slot : itr->second.group)
+                slot.clear();
 
-    auto& info = itr->second;
-    info.more.set(entry, type);
+            if (itr->second.isEmpty())
+            {
+                eraseEntry(itr, false, actions);
+            }
+            else
+            {
+                queueUpdateForAll(leaderGuid, actions);
+                updateQueueStatus(leaderGuid, actions);
+            }
+        }
+    }
 
-    const bool stillLfm = info.isLFM();
-
-    groupUpdateUI(leaderGuid, false);
-
-    if (!stillLfm)
-        m_queuedPlayers.erase(leaderGuid);
+    run(actions);
 }
 
-void MeetingStoneQueue::tryJoin(uint64_t playerGuid)
+//////////////////////////////////////////////////////////////////////////////////////////
+// Matching
+
+void MeetingStoneQueue::tryJoin(uint64_t playerGuid, bool isFirstTry, Actions& actions)
 {
     const auto itr = m_queuedPlayers.find(playerGuid);
-    if (itr == m_queuedPlayers.end() || !itr->second.autoJoin)
+    if (itr == m_queuedPlayers.end() || !itr->second.autoJoin || itr->second.pendingTransfer)
         return;
 
     auto& info = itr->second;
-    bool attempted = false;
+    bool isWaiting = false;
 
     for (auto& [_, otherInfo] : m_queuedPlayers)
     {
-        if (!otherInfo.autoFill)
+        if (!otherInfo.autoFill || !info.isLFG(otherInfo, true))
             continue;
 
-        if (!info.isLFG(otherInfo, true))
-            continue;
+        if (offerMember(otherInfo, info, actions))
+            return;
 
-        if (addMember(otherInfo, info, otherInfo.more.entry))
-        {
-            attempted = false;
-            break;
-        }
-
-        attempted = true;
+        isWaiting = true;
     }
 
-    if (attempted)
-    {
-        if (auto* const player = resolvePlayer(playerGuid))
-        {
-            SmsgMeetingstoneInProgress managedPacket;
-            player->getSession()->sendManagedPacket(managedPacket);
-        }
-    }
+    if (isWaiting && !isFirstTry)
+        queuePacket<SmsgMeetingstoneInProgress>(actions, playerGuid);
 }
 
-void MeetingStoneQueue::tryFill(uint64_t leaderGuid)
+void MeetingStoneQueue::tryFill(uint64_t leaderGuid, bool isFirstTry, Actions& actions)
 {
     const auto itr = m_queuedPlayers.find(leaderGuid);
     if (itr == m_queuedPlayers.end() || !itr->second.autoFill)
         return;
 
     auto& info = itr->second;
-    bool attempted = false;
+    bool isWaiting = false;
 
     for (auto& [_, otherInfo] : m_queuedPlayers)
     {
-        if (!otherInfo.autoJoin)
+        if (!otherInfo.autoJoin || !otherInfo.isLFG(info, true))
             continue;
 
-        if (!otherInfo.isLFG(info, true))
-            continue;
-
-        if (!addMember(info, otherInfo, info.more.entry))
-        {
-            attempted = true;
-            break;
-        }
+        if (!offerMember(info, otherInfo, actions))
+            isWaiting = true;
     }
 
-    if (attempted)
-    {
-        if (auto* const leader = resolvePlayer(leaderGuid))
-        {
-            SmsgMeetingstoneInProgress managedPacket;
-            leader->getSession()->sendManagedPacket(managedPacket);
-        }
-    }
+    if (isWaiting && !isFirstTry)
+        queuePacket<SmsgMeetingstoneInProgress>(actions, leaderGuid);
 }
 
-bool MeetingStoneQueue::addMember(MeetingStonePlayerInfo& leaderInfo, MeetingStonePlayerInfo& joinerInfo, uint32_t entry)
+bool MeetingStoneQueue::offerMember(MeetingStonePlayerInfo& leaderInfo, MeetingStonePlayerInfo& joinerInfo, Actions& actions)
 {
-    const uint64_t leaderGuid = leaderInfo.leaderGuid;
-    const uint64_t joinerGuid = joinerInfo.leaderGuid;
+    if (leaderInfo.leaderGuid == joinerInfo.leaderGuid || leaderInfo.team != joinerInfo.team)
+        return false;
 
-    leaderInfo.pendingMembers.push_back(joinerGuid);
+    // one offer at a time, and none for a party that brings its own members
+    if (joinerInfo.pendingTransfer || !joinerInfo.members.empty() || joinerInfo.declinedLeaders.contains(leaderInfo.leaderGuid))
+        return false;
 
+    // the leader, the members and those who still have to answer
+    if (1 + leaderInfo.members.size() + leaderInfo.pendingMembers.size() >= MAX_GROUP_SIZE_PARTY)
+        return false;
+
+    const uint32_t entry = leaderInfo.more.entry;
+
+    leaderInfo.pendingMembers.push_back(joinerInfo.leaderGuid);
     joinerInfo.pendingTransfer = true;
-    joinerInfo.pendingLeaderGuid = leaderGuid;
+    joinerInfo.pendingLeaderGuid = leaderInfo.leaderGuid;
     joinerInfo.pendingEntry = entry;
 
-    auto* const joiner = resolvePlayer(joinerGuid);
-    auto* const leader = resolvePlayer(leaderGuid);
-
-    if (leader != nullptr && leader->getGroup() != nullptr && leader->getGroup()->IsFull())
-    {
-        removePendingJoin(leaderGuid, joinerGuid);
-        return false;
-    }
-
-    if (joiner != nullptr)
-    {
-        SmsgLfgPendingInvite managedPacket(entry);
-        joiner->getSession()->sendManagedPacket(managedPacket);
-    }
-
-    if (leader != nullptr)
-    {
-        SmsgLfgPendingMatch managedPacket(entry);
-        leader->getSession()->sendManagedPacket(managedPacket);
-    }
-
+    queuePacket<SmsgLfgPendingInvite>(actions, joinerInfo.leaderGuid, entry);
+    queuePacket<SmsgLfgPendingMatch>(actions, leaderInfo.leaderGuid, entry);
     return true;
 }
 
-void MeetingStoneQueue::handlePendingJoin(uint64_t playerGuid)
+void MeetingStoneQueue::clearPendingJoin(MeetingStonePlayerInfo& joinerInfo)
 {
-    const auto itr = m_queuedPlayers.find(playerGuid);
-    if (itr == m_queuedPlayers.end() || !itr->second.pendingTransfer)
-        return;
+    if (const auto itr = m_queuedPlayers.find(joinerInfo.pendingLeaderGuid); itr != m_queuedPlayers.end())
+        std::erase(itr->second.pendingMembers, joinerInfo.leaderGuid);
 
-    auto& info = itr->second;
-    const uint64_t leaderGuid = info.pendingLeaderGuid;
+    joinerInfo.pendingTransfer = false;
+    joinerInfo.pendingLeaderGuid = 0;
+    joinerInfo.pendingEntry = 0;
+}
+
+void MeetingStoneQueue::acceptPendingJoin(uint64_t playerGuid)
+{
+    uint64_t leaderGuid = 0;
+    {
+        std::lock_guard lock(m_mutex);
+        const auto itr = m_queuedPlayers.find(playerGuid);
+        if (itr == m_queuedPlayers.end() || !itr->second.pendingTransfer)
+            return;
+
+        leaderGuid = itr->second.pendingLeaderGuid;
+        clearPendingJoin(itr->second);
+    }
 
     auto* const player = resolvePlayer(playerGuid);
     auto* const leader = resolvePlayer(leaderGuid);
-    if (player == nullptr || leader == nullptr)
-    {
-        sLogger.failure("MeetingStoneQueue::handlePendingJoin: offline player or leader for guid {} {}", playerGuid, leaderGuid);
-        removePendingJoin(leaderGuid, playerGuid);
+    if (player == nullptr || leader == nullptr || player->getGroup() != nullptr)
         return;
-    }
 
-    Group* grp = leader->getGroup();
+    auto* group = leader->getGroup();
+    if (group != nullptr && (group->IsFull() || group->isRaidGroup() || group->isBGGroup()))
+        return;
 
-    if (Group* const currentGroup = player->getGroup(); currentGroup != nullptr && currentGroup != grp)
-        currentGroup->RemovePlayer(player->getPlayerInfo());
-
-    bool created = false;
-    if (grp == nullptr)
+    const bool isNewGroup = group == nullptr;
+    if (isNewGroup)
     {
-        grp = sObjectMgr.createGroup();
-        if (grp == nullptr)
-        {
-            removePendingJoin(leaderGuid, playerGuid);
-            return;
-        }
-
-        created = true;
-        grp->AddMember(leader->getPlayerInfo());
+        group = sObjectMgr.createGroup();
+        group->AddMember(leader->getPlayerInfo());
     }
 
-    if (player->getGroup() != grp)
-    {
-        if (!grp->AddMember(player->getPlayerInfo()))
-        {
-            removePendingJoin(leaderGuid, playerGuid);
-            return;
-        }
-    }
+    if (!group->AddMember(player->getPlayerInfo()))
+        return;
 
-    if (created)
+    if (isNewGroup)
     {
         SmsgMeetingstoneComplete completePacket;
         leader->getSession()->sendManagedPacket(completePacket);
     }
 
     SmsgMeetingstoneMemberAdded memberAddedPacket(player->getGuid());
-    PacketBroadcast::sendFromGroup(*grp, memberAddedPacket);
+    PacketBroadcast::sendFromGroup(*group, memberAddedPacket, player);
 
-    SmsgMeetingstoneComplete completePacket;
-    player->getSession()->sendManagedPacket(completePacket);
+    const bool isFull = group->IsFull();
 
-    const bool full = grp->IsFull();
-    pendingJoinSuccess(leaderGuid, playerGuid, full);
-}
-
-void MeetingStoneQueue::handleDeclinePendingJoin(uint64_t playerGuid)
-{
-    const auto itr = m_queuedPlayers.find(playerGuid);
-    if (itr == m_queuedPlayers.end() || !itr->second.pendingTransfer)
-        return;
-
-    removePendingJoin(itr->second.pendingLeaderGuid, playerGuid);
-}
-
-void MeetingStoneQueue::removePendingJoin(uint64_t leaderGuid, uint64_t playerGuid)
-{
-    if (const auto leaderItr = m_queuedPlayers.find(leaderGuid); leaderItr != m_queuedPlayers.end())
+    Actions actions;
     {
-        auto& members = leaderItr->second.pendingMembers;
-        members.erase(std::remove(members.begin(), members.end(), playerGuid), members.end());
-    }
+        std::lock_guard lock(m_mutex);
 
-    if (const auto playerItr = m_queuedPlayers.find(playerGuid); playerItr != m_queuedPlayers.end())
-        playerItr->second.pendingTransfer = false;
-}
+        if (const auto itr = m_queuedPlayers.find(playerGuid); itr != m_queuedPlayers.end())
+            eraseEntry(itr, true, actions);
 
-void MeetingStoneQueue::pendingJoinSuccess(uint64_t leaderGuid, uint64_t playerGuid, bool full)
-{
-    const auto leaderItr = m_queuedPlayers.find(leaderGuid);
-    const auto playerItr = m_queuedPlayers.find(playerGuid);
-
-    if (leaderItr != m_queuedPlayers.end())
-    {
-        auto& members = leaderItr->second.pendingMembers;
-        members.erase(std::remove(members.begin(), members.end(), playerGuid), members.end());
-
-        if (playerItr != m_queuedPlayers.end())
+        if (const auto itr = m_queuedPlayers.find(leaderGuid); itr != m_queuedPlayers.end())
         {
-            MeetingStoneGroupMember member;
-            member.guid = playerGuid;
-            member.level = playerItr->second.level;
-            leaderItr->second.members.push_back(member);
+            itr->second.members.push_back({ playerGuid, player->getLevel() });
 
-            m_queuedPlayers.erase(playerItr);
+            if (isFull)
+            {
+                eraseEntry(itr, true, actions);
+            }
+            else
+            {
+                queueUpdateForAll(leaderGuid, actions);
+                updateQueueStatus(leaderGuid, actions);
+            }
         }
     }
-    else if (playerItr != m_queuedPlayers.end())
-    {
-        playerItr->second.pendingTransfer = false;
-    }
 
-    if (full && leaderItr != m_queuedPlayers.end())
-        m_queuedPlayers.erase(leaderItr);
-
-    groupUpdate(leaderGuid, full);
+    run(actions);
 }
 
-void MeetingStoneQueue::sendLFGUpdate(uint64_t leaderGuid, uint64_t playerGuid) const
+void MeetingStoneQueue::declinePendingJoin(uint64_t playerGuid)
 {
-    auto* const player = resolvePlayer(playerGuid);
-    if (player == nullptr)
-        return;
+    Actions actions;
+    {
+        std::lock_guard lock(m_mutex);
+        const auto itr = m_queuedPlayers.find(playerGuid);
+        if (itr == m_queuedPlayers.end() || !itr->second.pendingTransfer)
+            return;
 
-    const auto itr = m_queuedPlayers.find(leaderGuid);
-    bool queued = itr != m_queuedPlayers.end();
-    bool lfg = false;
-    bool lfm = false;
+        const uint64_t leaderGuid = itr->second.pendingLeaderGuid;
+        itr->second.declinedLeaders.insert(leaderGuid);
+        clearPendingJoin(itr->second);
+
+        // the place is free again, and the player may fit into another party
+        tryJoin(playerGuid, true, actions);
+        tryFill(leaderGuid, true, actions);
+    }
+
+    run(actions);
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////
+// State of an entry
+
+MeetingStoneQueue::Queue::iterator MeetingStoneQueue::eraseEntry(Queue::iterator itr, bool completed, Actions& actions)
+{
+    const auto info = std::move(itr->second);
+    const uint64_t leaderGuid = itr->first;
+    const auto next = m_queuedPlayers.erase(itr);
+
+    if (info.pendingTransfer)
+        if (const auto leaderItr = m_queuedPlayers.find(info.pendingLeaderGuid); leaderItr != m_queuedPlayers.end())
+            std::erase(leaderItr->second.pendingMembers, leaderGuid);
+
+    for (const auto pendingGuid : info.pendingMembers)
+        if (const auto pendingItr = m_queuedPlayers.find(pendingGuid); pendingItr != m_queuedPlayers.end())
+            clearPendingJoin(pendingItr->second);
+
+    const auto notify = [&](uint64_t playerGuid)
+    {
+        if (completed)
+            queuePacket<SmsgMeetingstoneComplete>(actions, playerGuid);
+
+        if (info.status)
+            queuePacket<SmsgLfgUpdateQueued>(actions, playerGuid, false);
+
+        queueUpdate(leaderGuid, playerGuid, actions);
+    };
+
+    notify(leaderGuid);
+    for (auto const& member : info.members)
+        notify(member.guid);
+
+    return next;
+}
+
+void MeetingStoneQueue::queueUpdate(uint64_t leaderGuid, uint64_t playerGuid, Actions& actions) const
+{
+    bool isQueued = false;
+    bool isLfg = false;
+    bool isLfm = false;
     uint32_t data = 0;
 
-    if (queued)
+    if (const auto itr = m_queuedPlayers.find(leaderGuid); itr != m_queuedPlayers.end())
     {
-        auto const& info = itr->second;
-        lfm = info.isLFM();
-        lfg = info.isLFG();
-        data = uint32_t(info.more.entry | (info.more.type << 24));
+        isQueued = true;
+        isLfg = itr->second.isLFG();
+        isLfm = itr->second.isLFM();
+        data = packSlot(itr->second.more);
     }
 
-    SmsgLfgUpdate managedPacket(queued, lfg, lfm, data);
-    player->getSession()->sendManagedPacket(managedPacket);
+    queuePacket<SmsgLfgUpdate>(actions, playerGuid, isQueued, isLfg, isLfm, data);
 }
 
-void MeetingStoneQueue::groupUpdate(uint64_t leaderGuid, bool completed)
+void MeetingStoneQueue::queueUpdateForAll(uint64_t leaderGuid, Actions& actions) const
 {
-    groupUpdateQueueStatus(leaderGuid);
-    groupUpdateUI(leaderGuid, completed);
-}
-
-bool MeetingStoneQueue::groupUpdateQueueStatus(uint64_t leaderGuid)
-{
-    const auto itr = m_queuedPlayers.find(leaderGuid);
-    if (itr == m_queuedPlayers.end())
-        return false;
-
-    auto& info = itr->second;
-
-    const bool autojoin = info.isAutoJoin();
-    const bool autofill = info.isAutoFill();
-    const bool status = (autojoin && info.members.empty()) || (autofill && !info.members.empty());
-
-    if (info.status == status)
-        return false;
-
-    info.status = status;
-
-    const bool queued = true;
-    const bool lfm = info.isLFM();
-
-    SmsgLfgUpdateQueued queuedPacket(queued);
-
-    if (auto* const leader = resolvePlayer(leaderGuid))
-    {
-        leader->getSession()->sendManagedPacket(queuedPacket);
-        if (lfm)
-            leader->sendMeetingStoneSetQueuePacket(info.more.entry, static_cast<uint8_t>(MeetingStoneQueueStatus::InQueue));
-    }
-
-    for (auto const& member : info.members)
-    {
-        if (auto* const memberPlayer = resolvePlayer(member.guid))
-        {
-            memberPlayer->getSession()->sendManagedPacket(queuedPacket);
-            if (lfm)
-                memberPlayer->sendMeetingStoneSetQueuePacket(info.more.entry, static_cast<uint8_t>(MeetingStoneQueueStatus::InQueue));
-        }
-    }
-
-    return true;
-}
-
-void MeetingStoneQueue::groupUpdateUI(uint64_t leaderGuid, bool completed)
-{
-    std::vector<uint64_t> memberGuids;
+    queueUpdate(leaderGuid, leaderGuid, actions);
 
     if (const auto itr = m_queuedPlayers.find(leaderGuid); itr != m_queuedPlayers.end())
         for (auto const& member : itr->second.members)
-            memberGuids.push_back(member.guid);
-
-    auto notify = [completed](Player* player)
-    {
-        if (player == nullptr)
-            return;
-
-        if (completed)
-        {
-            SmsgMeetingstoneComplete managedPacket;
-            player->getSession()->sendManagedPacket(managedPacket);
-        }
-        else
-        {
-            SmsgLfgUpdateQueued managedPacket(false);
-            player->getSession()->sendManagedPacket(managedPacket);
-        }
-    };
-
-    notify(resolvePlayer(leaderGuid));
-
-    for (auto const memberGuid : memberGuids)
-        notify(resolvePlayer(memberGuid));
+            queueUpdate(leaderGuid, member.guid, actions);
 }
 
-void MeetingStoneQueue::sendListQueryResponse(uint64_t playerGuid, PlayerTeam playerTeam, uint32_t type, uint32_t entry) const
+void MeetingStoneQueue::updateQueueStatus(uint64_t leaderGuid, Actions& actions)
+{
+    const auto itr = m_queuedPlayers.find(leaderGuid);
+    if (itr == m_queuedPlayers.end())
+        return;
+
+    auto& info = itr->second;
+
+    const bool status = (info.isAutoJoin() && info.members.empty()) || (info.isAutoFill() && !info.members.empty());
+    if (info.status == status)
+        return;
+
+    info.status = status;
+
+    const auto notify = [&](uint64_t playerGuid)
+    {
+        queuePacket<SmsgLfgUpdateQueued>(actions, playerGuid, status);
+
+        if (status && info.isLFM())
+            queuePacket<SmsgMeetingstoneSetQueue>(actions, playerGuid, static_cast<uint32_t>(info.more.entry), static_cast<uint8_t>(MeetingStoneQueueStatus::InQueue));
+    };
+
+    notify(leaderGuid);
+    for (auto const& member : info.members)
+        notify(member.guid);
+}
+
+void MeetingStoneQueue::sendListQueryResponse(uint64_t playerGuid, PlayerTeam playerTeam, uint32_t type, uint32_t entry)
 {
     auto* const player = resolvePlayer(playerGuid);
     if (player == nullptr)
         return;
 
     std::vector<MsgLookingForGroupEntry> entries;
+
+    std::unique_lock lock(m_mutex);
     entries.reserve(m_queuedPlayers.size());
 
     for (auto const& [leaderGuid, info] : m_queuedPlayers)
     {
         if (info.team != playerTeam)
-            continue;
-
-        if (!info.isLeader || info.full)
             continue;
 
         MsgLookingForGroupEntry entry_;
@@ -540,12 +612,12 @@ void MeetingStoneQueue::sendListQueryResponse(uint64_t playerGuid, PlayerTeam pl
 
         if (entry_.isLFM)
         {
-            entry_.lfmData = uint32_t(info.more.entry | (info.more.type << 24));
+            entry_.lfmData = packSlot(info.more);
         }
         else
         {
             for (uint8_t i = 0; i < MEETINGSTONE_MAX_LFG_SLOTS; ++i)
-                entry_.lfgSlots[i] = uint32_t(info.group[i].entry | (info.group[i].type << 24));
+                entry_.lfgSlots[i] = packSlot(info.group[i]);
         }
 
         entry_.comment = info.comment;
@@ -558,6 +630,8 @@ void MeetingStoneQueue::sendListQueryResponse(uint64_t playerGuid, PlayerTeam pl
 
         entries.push_back(std::move(entry_));
     }
+
+    lock.unlock();
 
     MsgLookingForGroup managedPacket(type, entry, std::move(entries));
     player->getSession()->sendManagedPacket(managedPacket);

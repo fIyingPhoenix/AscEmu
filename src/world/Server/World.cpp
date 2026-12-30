@@ -1195,6 +1195,8 @@ void World::Update(unsigned long timePassed)
     sLfgMgr.Update(static_cast<uint32_t>(timePassed));
     if (WoW::isServerExpansion(WoW::Expansion::_Vanilla))
         sMeetingStoneGroupQueue.update(static_cast<uint32_t>(timePassed));
+    else if (WoW::isServerExpansion(WoW::Expansion::_TBC))
+        sMeetingStoneQueue.update(static_cast<uint32_t>(timePassed));
     mEventableObjectHolder->Update(static_cast<uint32_t>(timePassed));
     sAuctionMgr.update();
     updateWaitingLogins();

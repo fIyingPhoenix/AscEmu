@@ -350,6 +350,8 @@ void WorldSession::LogoutPlayer(bool Save)
 
         if (WoW::isServerExpansion(WoW::Expansion::_Vanilla))
             sMeetingStoneGroupQueue.onLogout(_player->getGuidLow());
+        else if (WoW::isServerExpansion(WoW::Expansion::_TBC))
+            sMeetingStoneQueue.removePlayer(_player->getGuid());
 
         // Repop or Resurrect and remove from battlegrounds
         if (_player->m_bg)
@@ -1086,10 +1088,10 @@ void WorldSession::registerOpcodeHandler()
     registry.registerOpcode(CMSG_CLEAR_LOOKING_FOR_GROUP, &WorldSession::handleClearLookingForGroupOpcode, false, true, false, false, false);
     registry.registerOpcode(CMSG_SET_LOOKING_FOR_MORE, &WorldSession::handleSetLookingForMoreOpcode, false, true, false, false, false);
     registry.registerOpcode(CMSG_CLEAR_LOOKING_FOR_MORE, &WorldSession::handleClearLookingForMoreOpcode, false, true, false, false, false);
-    registry.registerOpcode(CMSG_LFG_SET_AUTOJOIN, &WorldSession::handleLfgSetAutoJoinOpcode, false, true, false, false, false);
-    registry.registerOpcode(CMSG_LFG_CLEAR_AUTOJOIN, &WorldSession::handleLfgClearAutoJoinOpcode, false, true, false, false, false);
-    registry.registerOpcode(CMSG_LFM_SET_AUTOFILL, &WorldSession::handleLfmSetAutoFillOpcode, false, true, false, false, false);
-    registry.registerOpcode(CMSG_LFM_CLEAR_AUTOFILL, &WorldSession::handleLfmClearAutoFillOpcode, false, true, false, false, false);
+    registry.registerOpcode<STATUS_AUTHED>(CMSG_LFG_SET_AUTOJOIN, &WorldSession::handleLfgSetAutoJoinOpcode, false, true, false, false, false);
+    registry.registerOpcode<STATUS_AUTHED>(CMSG_LFG_CLEAR_AUTOJOIN, &WorldSession::handleLfgClearAutoJoinOpcode, false, true, false, false, false);
+    registry.registerOpcode<STATUS_AUTHED>(CMSG_LFM_SET_AUTOFILL, &WorldSession::handleLfmSetAutoFillOpcode, false, true, false, false, false);
+    registry.registerOpcode<STATUS_AUTHED>(CMSG_LFM_CLEAR_AUTOFILL, &WorldSession::handleLfmClearAutoFillOpcode, false, true, false, false, false);
     registry.registerOpcode(CMSG_MEETINGSTONE_INFO, &WorldSession::handleMeetingstoneInfoOpcode, true, true, false, false, false);
     registry.registerOpcode(CMSG_MEETINGSTONE_JOIN, &WorldSession::handleMeetingStoneJoinOpcode, true, false, false, false, false);
     registry.registerOpcode(CMSG_MEETINGSTONE_LEAVE, &WorldSession::handleMeetingStoneLeaveOpcode, true, false, false, false, false);
