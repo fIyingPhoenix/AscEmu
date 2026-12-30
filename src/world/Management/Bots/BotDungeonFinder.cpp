@@ -109,12 +109,13 @@ namespace
     {
         uint32_t follow = 0;        // low guid of the member that goes first
         uint64_t tank = 0;          // guid of the tank, 0: none or the bot itself
+        uint64_t escort = 0;        // guid of the player that goes first, 0: a bot does
         bool isLowestBot = false;   // the bot has the lowest guid of the bots in the group
     };
 
     /// Every member comes to the same result on its own. The members can be on any map,
     /// only their session, their role and their guid are read.
-    GroupView readGroup(Player& bot, Group& group, uint8_t ownRoles, std::vector<uint64_t>* partyGuids)
+    GroupView readGroup(Player& bot, Group& group, uint8_t ownRoles, std::vector<uint64_t>* partyGuids, std::vector<uint64_t>* healerGuids)
     {
         thread_local std::vector<CachedCharacterInfo*> s_infos;
         s_infos.clear();
@@ -147,6 +148,8 @@ namespace
         uint32_t lowestBot = 0;
         uint32_t tankLow = 0;
         uint64_t tankGuid = 0;
+        uint64_t playerTankGuid = 0;
+        uint64_t playerLeaderGuid = 0;
         bool isLeaderPlayer = false;
 
         for (CachedCharacterInfo const* info : s_infos)
@@ -161,7 +164,8 @@ namespace
 
             WorldSession* session = member->getSession();
             const bool isBot = isSelf || (session != nullptr && session->isBot());
-            const bool isTank = ((isSelf ? ownRoles : member->retRoles()) & ROLE_TANK) != 0;
+            const uint8_t memberRoles = isSelf ? ownRoles : member->retRoles();
+            const bool isTank = (memberRoles & ROLE_TANK) != 0;
 
             if (isBot)
             {
@@ -171,10 +175,17 @@ namespace
             }
             else
             {
-                if (isTank)
-                    lower(playerTank, info->guid);
+                if (isTank && (playerTank == 0 || info->guid < playerTank))
+                {
+                    playerTank = info->guid;
+                    playerTankGuid = member->getGuid();
+                }
+
                 if (info->guid == leaderGuid)
+                {
                     isLeaderPlayer = true;
+                    playerLeaderGuid = member->getGuid();
+                }
             }
 
             if (isTank && (tankLow == 0 || info->guid < tankLow))
@@ -185,6 +196,9 @@ namespace
 
             if (partyGuids != nullptr && !isSelf && member->IsInWorld())
                 partyGuids->push_back(member->getGuid());
+
+            if (healerGuids != nullptr && !isSelf && !isTank && (memberRoles & ROLE_HEALER) != 0 && member->IsInWorld())
+                healerGuids->push_back(member->getGuid());
         }
 
         GroupView view;
@@ -200,6 +214,11 @@ namespace
             view.follow = lowestBot;
         else
             view.follow = ownGuid;
+
+        if (playerTank != 0)
+            view.escort = playerTankGuid;
+        else if (isLeaderPlayer)
+            view.escort = playerLeaderGuid;
 
         view.tank = tankLow == ownGuid ? 0 : tankGuid;
         view.isLowestBot = lowestBot == ownGuid;
@@ -613,7 +632,7 @@ void BotDungeonFinder::stepAnswered(Player& bot, BotState& state)
         touchSeat(bot.getGuidLow(), true);
 
         // one of the bots counts the group
-        if (readGroup(bot, *group, rolesOf(bot, state), nullptr).isLowestBot)
+        if (readGroup(bot, *group, rolesOf(bot, state), nullptr, nullptr).isLowestBot)
             m_groups.fetch_add(1, std::memory_order_relaxed);
         return;
     }
@@ -709,6 +728,7 @@ void BotDungeonFinder::enterDungeon(Player& bot, BotState& state)
     state.dungeonTries = 0;
     state.enterTimer = 0;
     state.doorTimer = 0;
+    BotMgr::clearDungeonVisit(state);
 
     // the finder took the bot off its mount, its speed is still the speed of the ride
     if (state.mounted)
@@ -732,7 +752,10 @@ void BotDungeonFinder::enterDungeon(Player& bot, BotState& state)
 bool BotDungeonFinder::applyRoles(Player& bot, BotState& state) const
 {
     state.partyGuids.clear();
+    state.healerGuids.clear();
     state.tankGuid = 0;
+    state.escortGuid = 0;
+    state.countsForGroup = true;
 
     const uint8_t roles = rolesOf(bot, state);
     if ((roles & ROLE_TANK) != 0)
@@ -749,9 +772,11 @@ bool BotDungeonFinder::applyRoles(Player& bot, BotState& state) const
         return true;
     }
 
-    const GroupView view = readGroup(bot, *group, roles, &state.partyGuids);
+    const GroupView view = readGroup(bot, *group, roles, &state.partyGuids, &state.healerGuids);
     state.plan.leaderGuid = view.follow;
     state.tankGuid = view.tank;
+    state.escortGuid = view.escort;
+    state.countsForGroup = view.isLowestBot;
     return view.isLowestBot;
 }
 
@@ -834,7 +859,11 @@ void BotDungeonFinder::leaveDungeon(Player& bot, BotState& state)
     state.targetGuid = 0;
     state.lootGuid = 0;
     state.partyGuids.clear();
+    state.healerGuids.clear();
     state.tankGuid = 0;
+    state.escortGuid = 0;
+    state.countsForGroup = false;
+    BotMgr::clearDungeonVisit(state);
     state.combatRole = CombatRole::Damage;
     state.roleTimer = 0;
     state.dungeonStage = 0;
@@ -844,6 +873,12 @@ void BotDungeonFinder::leaveDungeon(Player& bot, BotState& state)
     state.doorTimer = 0;
 
     queueExit(bot, state, true);
+}
+
+void BotDungeonFinder::abandon(Player& bot, BotState& state)
+{
+    if (isInside(state))
+        leaveDungeon(bot, state);
 }
 
 bool BotDungeonFinder::stepLeaving(Player& bot, BotState& state, uint32_t thinkTime)

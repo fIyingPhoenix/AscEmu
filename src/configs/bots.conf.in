@@ -6,9 +6,9 @@
 #    quotes, save the file and restart the world server.
 #
 #    A setting that is missing takes its default, so a line can be deleted.
-#    The file has ten blocks: Bots, BotActivities, BotCombat, BotBehaviour,
-#    BotGear, BotTravel, BotDungeonFinder, BotAuction, BotProfessions,
-#    BotQuests.
+#    The file has eleven blocks: Bots, BotActivities, BotCombat, BotDungeons,
+#    BotBehaviour, BotGear, BotTravel, BotDungeonFinder, BotAuction,
+#    BotProfessions, BotQuests.
 #    A setting only counts in the block it is listed under.
 #
 ################################################################################
@@ -172,6 +172,61 @@
            SelfHealAtPercent  = "40"
            EmergencyAtPercent = "30"
            CasterRange        = "20">
+
+################################################################################
+# How a group of bots plays a dungeon or a raid
+#
+#    For the parties and raid groups of BotActivities and for the groups of
+#    the dungeon finder, with ClassPlay = 1 in BotCombat.
+#
+#    The tank goes first and the others follow it. It pulls one pack at a
+#    time, the nearest one first, and only when the group is ready: everybody
+#    alive, together, out of a fight and rested. Until then the bots eat and
+#    drink and the dead are brought back. In the fight everybody attacks the
+#    target of the tank, the healers heal the tank first, and a bot steps out
+#    of a harmful area on the ground. A group that has died walks on from the
+#    entrance. A party leaves when the dungeon is finished or given up and
+#    goes in again a minute or two later.
+#
+#    A player who is the tank or the leader of a group of the dungeon finder
+#    is followed: the bots do not pull, they help with what the player fights.
+#
+#    PullHealthPercent
+#        The tank pulls when every member has at least this percent of its
+#        health. A member below it sits down to eat. 0: nobody waits for
+#        health. Range 0 - 100.
+#        Default: 80
+#
+#    PullManaPercent
+#        The tank pulls when every healer has at least this percent of its
+#        mana. A healer below it sits down to drink. 0: nobody waits for
+#        mana. Range 0 - 100.
+#        Default: 60
+#
+#    ThreatSeconds
+#        For this many seconds after a fight has begun only the tank does
+#        area damage, the others attack one target. Gives the tank time to
+#        get the whole pack on itself. 0: no wait. Range 0 - 10.
+#        Default: 3
+#
+#    MaxWipes
+#        The group has died this many times in a row at the same place: it
+#        gives the dungeon up and leaves. Range 1 - 10.
+#        Default: 3
+#
+#    GroupRange
+#        Yards every member has to be within the tank before it pulls. A
+#        member that stays further away for 20 seconds is put next to the
+#        tank. Range 10 - 60.
+#        Default: 25
+#
+################################################################################
+
+<BotDungeons PullHealthPercent = "80"
+             PullManaPercent   = "60"
+             ThreatSeconds     = "3"
+             MaxWipes          = "3"
+             GroupRange        = "25">
 
 ################################################################################
 # How the bots behave

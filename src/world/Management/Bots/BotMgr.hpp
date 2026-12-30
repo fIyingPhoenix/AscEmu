@@ -13,6 +13,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Platform/SymbolVisibility.hpp"
 #include "Utilities/LocationVector.hpp"
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <map>
@@ -162,8 +163,41 @@ namespace Bots
         uint32_t enemyScanAt = 0;           // ms time of the next count of the enemies around the victim
         uint32_t enemyCount = 0;            // creatures that fight the party next to the victim
         uint64_t looseGuid = 0;             // a creature that is on a member of the party and not on the bot
+        bool looseOnHealer = false;         // ... and that member is a healer
         uint64_t holdGuid = 0;              // the victim the bot leaves to the tank first
         uint32_t holdUntil = 0;             // ms time until which it does so
+        std::vector<uint64_t> healerGuids;  // the other healers of its party
+        uint64_t escortGuid = 0;            // a player who is the tank or the leader of the group: the bots follow, they never pull
+        bool countsForGroup = false;        // the bot with the lowest guid of its group: it counts what the group does
+        uint32_t fightStartedAt = 0;        // ms time at which the fight the bot is in began
+        uint32_t lastFightAt = 0;           // ms time of its last decision in a fight
+        uint64_t backOffGuid = 0;           // a creature that turned to the bot and that it leaves to the tank
+        uint32_t backOffAt = 0;             // ms time at which it let go of it
+        uint32_t sightCheckedAt = 0;        // healer: ms time of the last look whether it sees its tank
+
+        // a group in a dungeon, see BotMgr::playDungeon()
+        uint32_t groupTimer = 0;            // ms until the one who goes first looks at its group and at what is ahead
+        uint32_t groupWait = 0;             // ms the group has not been ready for the next pull
+        uint32_t clearTimer = 0;            // ms with nothing left to pull
+        uint32_t stuckTimer = 0;            // ms without a pull while something is left
+        uint64_t walkGuid = 0;              // the creature the group walks to or pulls
+        uint32_t walkTimer = 0;             // ms on the way to it
+        std::array<uint64_t, 4> skipGuids = {};     // creatures the group found no way to
+        uint8_t skipNext = 0;
+        uint32_t groundTimer = 0;           // ms until the next look at the ground under its feet
+        uint32_t apartTimer = 0;            // ms it has been too far from the one it follows
+        bool guideSeen = false;             // the one it follows was in the dungeon with it
+        uint32_t guideAway = 0;             // ... ms since it is not
+        uint32_t wipeSeen = 0;              // dead: ms in which nobody of the group was alive next to it
+        uint32_t deadCalm = 0;              // dead: ms in which the group next to it did not fight
+        uint8_t wipes = 0;                  // wipes in a row at the same place
+        bool hasWipeSpot = false;
+        LocationVector wipeSpot;            // where it fell in the last wipe
+        uint8_t bossKills = 0;              // bosses it saw die in this visit
+        bool hasPulled = false;             // it pulled something in this visit
+        bool dungeonQuit = false;           // the dungeon is finished or given up: on the way out
+        uint32_t dungeonPause = 0;          // leader: ms outside before the party goes in again
+        bool dungeonReset = false;          // leader: the dungeon is reset before the party goes in again
 
         // the dungeon finder, see BotDungeonFinder.hpp
         uint8_t finderStage = 0;            // Bots::FinderStage, 0: the bot does not use the finder
@@ -226,6 +260,11 @@ namespace Bots
         uint64_t finderJoins = 0;           // times a bot joined the queue of the dungeon finder
         uint64_t finderGroups = 0;          // groups with bots that the dungeon finder made
         uint64_t finderDungeons = 0;        // dungeons that such a group finished
+        uint64_t pulls = 0;                 // packs a group in a dungeon pulled
+        uint64_t wipes = 0;                 // times a whole group died in a dungeon
+        uint64_t bossKills = 0;             // bosses that groups killed
+        uint64_t dungeonsFinished = 0;      // dungeons that a party of the bots finished
+        uint64_t dungeonsGivenUp = 0;       // dungeons that a party of the bots gave up
         uint64_t auctionsPosted = 0;        // auctions the bots created
         uint64_t auctionsBought = 0;        // auctions the bots bought out
         uint64_t mailsTaken = 0;            // mails of the auction house the bots emptied
@@ -291,6 +330,9 @@ public:
     void setClassPlay(bool enabled) { m_classPlay.store(enabled, std::memory_order_relaxed); }
     [[nodiscard]] bool isClassPlay() const { return m_classPlay.load(std::memory_order_relaxed); }
 
+    /// forgets what a bot remembers of its visit to a dungeon (map thread of the bot)
+    static void clearDungeonVisit(Bots::BotState& state);
+
     [[nodiscard]] Bots::Totals getTotals() const;
     /// "map 0 instance 0: 12 bots" lines for .bot status
     [[nodiscard]] std::vector<std::string> describeDistribution() const;
@@ -348,6 +390,29 @@ private:
     void updateDungeonLeader(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     void updateDungeonMember(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     void formParty(Player& leader, Bots::BotState& state);
+
+    // a group in a dungeon
+    enum class GroupNeed : uint8_t
+    {
+        Ready,      // together, alive, rested
+        Rest,       // somebody is low on health, a healer low on mana
+        Apart,      // somebody is not here yet
+        Dead,       // somebody is dead
+        Fight       // somebody fights
+    };
+
+    [[nodiscard]] bool isInDungeonGroup(Player& bot, Bots::BotState const& state) const;
+    [[nodiscard]] Player* dungeonGuide(Player& bot, Bots::BotState const& state, bool& leads) const;
+    void playDungeon(Player& bot, Bots::BotState& state, uint32_t thinkTime);
+    void leadDungeon(Player& bot, Bots::BotState& state, uint32_t thinkTime);
+    void followInDungeon(Player& bot, Bots::BotState& state, Player& guide, uint32_t thinkTime);
+    void quitDungeon(Player& bot, Bots::BotState& state);
+    [[nodiscard]] GroupNeed checkGroup(Player& bot, Bots::BotState const& state) const;
+    [[nodiscard]] Creature* findPull(Player& bot, Bots::BotState const& state, Creature*& walkTo) const;
+    [[nodiscard]] Unit* findGroupTarget(Player& bot, Bots::BotState const& state) const;
+    [[nodiscard]] bool isLastBossDead(Player& bot) const;
+    bool handleDungeonDeath(Player& bot, Bots::BotState& state, uint32_t thinkTime);
+    bool leaveGround(Player& bot, Bots::BotState& state);
     bool travelStep(Player& bot, Bots::BotState& state, LocationVector const& target);
     void goHome(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     bool walkToDoor(Player& bot, Bots::BotState& state, uint32_t thinkTime);
@@ -404,6 +469,11 @@ private:
     std::atomic<uint64_t> m_logouts = 0;
     std::atomic<uint64_t> m_partiesFormed = 0;
     std::atomic<uint64_t> m_dungeonEntries = 0;
+    std::atomic<uint64_t> m_pulls = 0;
+    std::atomic<uint64_t> m_wipes = 0;
+    std::atomic<uint64_t> m_bossKills = 0;
+    std::atomic<uint64_t> m_dungeonsFinished = 0;
+    std::atomic<uint64_t> m_dungeonsGivenUp = 0;
     std::atomic<uint64_t> m_bgQueues = 0;
     std::atomic<uint64_t> m_bgEntries = 0;
     std::atomic<uint64_t> m_pvpKills = 0;

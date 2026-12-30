@@ -49,7 +49,11 @@ namespace
     constexpr uint32_t BuffDuration = 30000;    // ms, an aura that lasts shorter is not kept up
     constexpr size_t MaxPerCategory = 8;
 
+    constexpr float TankWatchRange = 30.0f;     // a tank sees a creature that is on a member this far away
+
     constexpr uint8_t UpkeepHealBelow = 80;
+    constexpr int32_t TankHealBias = 25;        // percent of health a tank counts lower than it is for a healer
+    constexpr int32_t SelfHealBias = 10;        // ... and the healer itself
     constexpr uint8_t NoDotsBelow = 20;
 
     /// a time of Util::getMSTime() is reached, also when the counter wrapped around
@@ -1017,12 +1021,43 @@ namespace
         return healthPct < worldConfig.bots.bigHealAtPercent && castFirst(bot, book.of(SpellCategory::GroupHeal), target, turn, 0);
     }
 
-    /// the healer looks at its party, itself included
-    bool healParty(Player& bot, BotState& state, Turn& turn, uint8_t healBelow)
+    enum class HealResult : uint8_t
     {
-        Player* lowest = &bot;
-        uint8_t lowestPct = bot.getHealthPct();
-        uint32_t hurt = lowestPct < worldConfig.bots.groupHealAtPercent ? 1 : 0;
+        Nobody,             // nobody needs a heal
+        Waiting,            // somebody does, no heal could be cast in this decision
+        Cast
+    };
+
+    /// The healer looks at its party, itself included. The tank comes first, then the healer
+    /// itself, then whoever has the least health. Several healers share the members out by
+    /// their guid, so that not all of them heal the same one: a member of another healer is
+    /// healed only when it is close to death.
+    HealResult healParty(Player& bot, BotState& state, Turn& turn, uint8_t healBelow)
+    {
+        const uint64_t ownGuid = bot.getGuid();
+
+        // every healer comes to the same order on its own
+        uint32_t healers = 1;
+        uint32_t ownIndex = 0;
+        for (const uint64_t guid : state.healerGuids)
+        {
+            ++healers;
+            if (guid < ownGuid)
+                ++ownIndex;
+        }
+
+        const uint8_t ownPct = bot.getHealthPct();
+        uint32_t hurt = ownPct < worldConfig.bots.groupHealAtPercent ? 1 : 0;
+
+        Player* lowest = nullptr;
+        uint8_t lowestPct = 100;
+        int32_t lowestScore = 1000;
+        if (ownPct < healBelow)
+        {
+            lowest = &bot;
+            lowestPct = ownPct;
+            lowestScore = static_cast<int32_t>(ownPct) - SelfHealBias;
+        }
 
         for (const uint64_t guid : state.partyGuids)
         {
@@ -1034,29 +1069,41 @@ namespace
             if (healthPct < worldConfig.bots.groupHealAtPercent)
                 ++hurt;
 
-            if (healthPct < lowestPct)
+            if (healthPct >= healBelow)
+                continue;
+
+            // a player the bots follow is healed like a tank
+            const bool isTank = guid == state.tankGuid || guid == state.escortGuid;
+            const bool isOwn = healers == 1 || (isTank ? ownIndex == 0 : static_cast<uint32_t>(guid & 0xFFFFFFFFu) % healers == ownIndex);
+            if (!isOwn && healthPct >= worldConfig.bots.bigHealAtPercent)
+                continue;
+
+            const int32_t score = static_cast<int32_t>(healthPct) - (isTank ? TankHealBias : 0);
+            if (score < lowestScore)
             {
+                lowestScore = score;
                 lowestPct = healthPct;
                 lowest = member;
             }
         }
 
-        if (lowestPct >= healBelow)
-            return false;
+        if (lowest == nullptr)
+            return HealResult::Nobody;
 
         // one check of the line of sight per decision: for the one that gets the heal
         if (lowest != &bot && !bot.IsWithinLOSInMap(lowest))
         {
+            if (ownPct >= healBelow)
+                return HealResult::Waiting;
+
             lowest = &bot;
-            lowestPct = bot.getHealthPct();
-            if (lowestPct >= healBelow)
-                return false;
+            lowestPct = ownPct;
         }
 
         if (hurt >= 3 && castFirst(bot, state.book.of(SpellCategory::GroupHeal), *lowest, turn, 0))
-            return true;
+            return HealResult::Cast;
 
-        return healTarget(bot, state.book, *lowest, lowestPct, turn);
+        return healTarget(bot, state.book, *lowest, lowestPct, turn) ? HealResult::Cast : HealResult::Waiting;
     }
 
     //////////////////////////////////////////////////////////////////////////////////////////
@@ -1068,16 +1115,24 @@ namespace
     }
 
     /// Counts the creatures that fight the party next to the victim and remembers one that is
-    /// on a member and not on the bot. Now and then, the result is kept in the state.
+    /// on a member and not on the bot, one that is on a healer first. Now and then, the result
+    /// is kept in the state.
     void scanEnemies(Player& bot, BotState& state, Unit& victim, uint32_t now)
     {
         state.enemyScanAt = now + 1500;
         state.enemyCount = 0;
         state.looseGuid = 0;
+        state.looseOnHealer = false;
+
+        // a tank looks further than its victim: a creature that runs to the healer is its business
+        const bool isTank = state.combatRole == CombatRole::Tank;
 
         thread_local std::vector<Creature*> s_around;
         s_around.clear();
-        bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Creature>(victim.GetPosition(), AreaRange, s_around);
+        if (isTank)
+            bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Creature>(bot.GetPosition(), TankWatchRange, s_around);
+        else
+            bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Creature>(victim.GetPosition(), AreaRange, s_around);
 
         const uint64_t ownGuid = bot.getGuid();
 
@@ -1097,10 +1152,19 @@ namespace
             if (!bot.isValidAttackableTarget(creature))
                 continue;
 
-            ++state.enemyCount;
+            if (!isTank || creature->CalcDistance(&victim) <= AreaRange)
+                ++state.enemyCount;
 
-            if (onMember && state.looseGuid == 0)
+            // (a second tank leaves to the first one what that one holds)
+            if (!onMember || targetGuid == state.tankGuid)
+                continue;
+
+            const bool onHealer = std::find(state.healerGuids.begin(), state.healerGuids.end(), targetGuid) != state.healerGuids.end();
+            if (state.looseGuid == 0 || (onHealer && !state.looseOnHealer))
+            {
                 state.looseGuid = creature->getGuid();
+                state.looseOnHealer = onHealer;
+            }
         }
     }
 
@@ -1119,6 +1183,28 @@ namespace
         return victim.getHealth() > bot.getMaxHealth() + bot.getMaxHealth() / 2;
     }
 
+    /// the tank taunts the creature that is on a member of the party
+    bool tauntLoose(Player& bot, BotState& state, Unit const& victim, Turn& turn)
+    {
+        if (state.looseGuid == 0 || state.looseGuid == victim.getGuid())
+            return false;
+
+        Unit* loose = bot.getWorldMapUnit(state.looseGuid);
+        if (loose == nullptr || !loose->isAlive() || loose->getTargetGuid() == bot.getGuid() || !bot.isValidAttackableTarget(loose))
+        {
+            state.looseGuid = 0;
+            state.looseOnHealer = false;
+            return false;
+        }
+
+        if (!castFirst(bot, state.book.of(SpellCategory::Taunt), *loose, turn, 0))
+            return false;
+
+        state.looseGuid = 0;
+        state.looseOnHealer = false;
+        return true;
+    }
+
     bool tankActs(Player& bot, BotState& state, Unit& victim, Turn& turn)
     {
         SpellBook& book = state.book;
@@ -1126,28 +1212,19 @@ namespace
 
         if (book.has(SpellCategory::Taunt))
         {
-            // the victim is on somebody else
-            if (victim.isCreature() && victim.isInCombat() && victim.getTargetGuid() != 0 && victim.getTargetGuid() != ownGuid &&
+            // a creature on a healer comes before everything else
+            if (state.looseOnHealer && tauntLoose(bot, state, victim, turn))
+                return true;
+
+            // the victim is on somebody else (a second tank leaves it to the first one)
+            const uint64_t victimTarget = victim.getTargetGuid();
+            if (victim.isCreature() && victim.isInCombat() && victimTarget != 0 && victimTarget != ownGuid && victimTarget != state.tankGuid &&
                 castFirst(bot, book.of(SpellCategory::Taunt), victim, turn, 0))
                 return true;
 
             // another creature is on a member of the party
-            if (state.looseGuid != 0 && state.looseGuid != victim.getGuid())
-            {
-                Unit* loose = bot.getWorldMapUnit(state.looseGuid);
-                if (loose != nullptr && loose->isAlive() && loose->getTargetGuid() != ownGuid && bot.isValidAttackableTarget(loose))
-                {
-                    if (castFirst(bot, book.of(SpellCategory::Taunt), *loose, turn, 0))
-                    {
-                        state.looseGuid = 0;
-                        return true;
-                    }
-                }
-                else
-                {
-                    state.looseGuid = 0;
-                }
-            }
+            if (!state.looseOnHealer && tauntLoose(bot, state, victim, turn))
+                return true;
         }
 
         return castFirst(bot, book.of(SpellCategory::Threat), victim, turn, 0);
@@ -1160,6 +1237,15 @@ namespace
 bool Bots::canTank(uint8_t playerClass)
 {
     return playerClass == WARRIOR || playerClass == PALADIN || playerClass == DEATHKNIGHT || playerClass == DRUID;
+}
+
+bool Bots::isBoss(Unit& unit)
+{
+    if (!unit.isCreature())
+        return false;
+
+    CreatureProperties const* properties = static_cast<Creature&>(unit).GetCreatureProperties();
+    return properties != nullptr && (properties->Rank == static_cast<uint32_t>(ELITE_WORLDBOSS) || properties->isBoss);
 }
 
 bool Bots::canHeal(uint8_t playerClass)
@@ -1283,8 +1369,21 @@ bool Bots::castInFight(Player& bot, BotState& state, Unit& victim)
     const uint8_t healthPct = bot.getHealthPct();
     const CombatRole role = state.combatRole;
 
-    // a. in danger: a defensive cooldown, a tank earlier than the others
-    if (healthPct < worldConfig.bots.emergencyAtPercent || (role == CombatRole::Tank && healthPct < 45))
+    // a. in danger: a defensive cooldown. A tank earlier than the others, and earlier still
+    // when a boss or a whole pack is on it (the count is the one of the last look around).
+    uint8_t dangerBelow = worldConfig.bots.emergencyAtPercent;
+    if (role == CombatRole::Tank)
+    {
+        uint8_t tankBelow = 45;
+        if (Bots::isBoss(victim))
+            tankBelow = 70;
+        else if (state.enemyCount >= 3 && isStrongEnemy(bot, victim))
+            tankBelow = 60;
+
+        dangerBelow = std::max(dangerBelow, tankBelow);
+    }
+
+    if (healthPct < dangerBelow)
     {
         if (castFirst(bot, book.of(SpellCategory::Defensive), bot, turn, 0))
             return true;
@@ -1293,8 +1392,13 @@ bool Bots::castInFight(Player& bot, BotState& state, Unit& victim)
     // b. heals: the healer for the party, everybody else for itself
     if (role == CombatRole::Healer)
     {
-        if (healParty(bot, state, turn, worldConfig.bots.healAtPercent))
+        const HealResult healed = healParty(bot, state, turn, worldConfig.bots.healAtPercent);
+        if (healed == HealResult::Cast)
             return true;
+
+        // somebody is hurt and the heal is not ready: nothing else is cast, the next spell is the heal
+        if (healed == HealResult::Waiting)
+            return false;
     }
     else if (healthPct < worldConfig.bots.selfHealAtPercent)
     {
@@ -1343,8 +1447,12 @@ bool Bots::castInFight(Player& bot, BotState& state, Unit& victim)
     if (role == CombatRole::Healer && bot.getPowerType() == POWER_TYPE_MANA && bot.getPowerPct(POWER_TYPE_MANA) < 40)
         return false;
 
-    // f. three or more enemies together: area damage
-    if (state.enemyCount >= 3)
+    // f. three or more enemies together: area damage. In a party with a tank not in the first
+    // seconds of a fight: the tank needs them to get the whole pack on itself.
+    const bool tankHoldsPack = role == CombatRole::Tank || state.tankGuid == 0 ||
+        turn.now - state.fightStartedAt >= worldConfig.bots.threatSeconds * 1000;
+
+    if (state.enemyCount >= 3 && tankHoldsPack)
     {
         for (BookSpell& entry : book.of(SpellCategory::AreaDamage))
         {
@@ -1463,7 +1571,7 @@ UpkeepResult Bots::castUpkeep(Player& bot, BotState& state)
 
     if (state.combatRole == CombatRole::Healer)
     {
-        if (healParty(bot, state, turn, UpkeepHealBelow))
+        if (healParty(bot, state, turn, UpkeepHealBelow) == HealResult::Cast)
             return UpkeepResult::Cast;
     }
     else if (const uint8_t healthPct = bot.getHealthPct(); healthPct < worldConfig.bots.healAtPercent)

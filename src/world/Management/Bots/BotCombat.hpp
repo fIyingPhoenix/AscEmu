@@ -113,6 +113,9 @@ namespace Bots
     /// the bot has spells that make it stay away from its victim
     [[nodiscard]] bool hasRangedAttack(SpellBook const& book);
 
+    /// a boss of a dungeon or of the world
+    [[nodiscard]] bool isBoss(Unit& unit);
+
     /// a member of the party next to the dead bot can bring it back
     [[nodiscard]] bool hasResurrectorNear(Player& bot, BotState const& state);
 }

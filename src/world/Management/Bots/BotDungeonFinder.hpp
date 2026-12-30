@@ -81,6 +81,10 @@ namespace Bots
         /// guid of the bots of the group.
         bool applyRoles(Player& bot, BotState& state) const;
 
+        /// Map thread: the bot gives up the dungeon of the finder it plays, it leaves its
+        /// group and the dungeon like at the end of its time there.
+        void abandon(Player& bot, BotState& state);
+
         /// Any thread: a group is offered to a bot, or the offer has changed. What the
         /// packet of the proposal is for a client.
         void onProposal(BotState& state, uint32_t proposalId, LfgProposal const& proposal) const;

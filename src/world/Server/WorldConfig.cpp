@@ -615,6 +615,12 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.emergencyAtPercent = health("EmergencyAtPercent", 30);
         bots.casterRange = std::clamp(file.getFloatDefault("BotCombat", "CasterRange", 20.0f), 10.0f, 35.0f);
 
+        bots.pullHealthPercent = static_cast<uint8_t>(std::clamp(file.getIntDefault("BotDungeons", "PullHealthPercent", 80), 0, 100));
+        bots.pullManaPercent = static_cast<uint8_t>(std::clamp(file.getIntDefault("BotDungeons", "PullManaPercent", 60), 0, 100));
+        bots.threatSeconds = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotDungeons", "ThreatSeconds", 3), 0, 10));
+        bots.maxWipes = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotDungeons", "MaxWipes", 3), 1, 10));
+        bots.groupRange = std::clamp(file.getFloatDefault("BotDungeons", "GroupRange", 25.0f), 10.0f, 60.0f);
+
         bots.searchRange = std::clamp(file.getFloatDefault("BotBehaviour", "SearchRange", 30.0f), 10.0f, 80.0f);
         bots.leashRange = std::clamp(file.getFloatDefault("BotBehaviour", "LeashRange", 60.0f), 20.0f, 150.0f);
         bots.chatter = file.getBoolDefault("BotBehaviour", "Chatter", true);

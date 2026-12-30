@@ -386,6 +386,13 @@ public:
         uint8_t emergencyAtPercent;     // below this a bot uses what keeps it alive
         float casterRange;              // yards a ranged bot keeps to its victim
 
+        // how a group plays a dungeon
+        uint8_t pullHealthPercent;      // everybody has this much health before the tank pulls
+        uint8_t pullManaPercent;        // ... and every healer this much mana
+        uint32_t threatSeconds;         // seconds after the pull in which nobody but the tank does area damage
+        uint32_t maxWipes;              // wipes at the same place after which the group gives the dungeon up
+        float groupRange;               // yards everybody is within the tank before it pulls
+
         // how they behave
         float searchRange;              // yards in which a bot looks for something to hunt
         float leashRange;               // yards after which a bot gives a victim up
