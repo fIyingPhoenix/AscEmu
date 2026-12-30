@@ -251,6 +251,10 @@ namespace Bots
         bool pullBackArmed = false;         // ... and it goes back there when the pack has seen it
         uint32_t pullBackUntil = 0;         // ... ms time until which it does so, 0: not on its way back
         uint8_t skippedWipes = 0;           // wipes of this visit next to a place the group has left out
+        bool lastBossKilled = false;        // the group killed the boss its dungeon ends with
+        bool leadsNow = false;              // it goes first in its dungeon
+        uint8_t timeKind = 0;               // ... and what its group did at its last look, for the statistics
+        bool diedFirstAtBoss = false;       // it lies dead, and was the first of its group to die in a fight with a boss
 
         // what the memory of the bots is told and asked, see BotMemory.hpp
         uint32_t visitStartedAt = 0;        // the one who goes first: ms time of its first look in this visit, 0: none yet
@@ -359,6 +363,12 @@ namespace Bots
         uint64_t leftNearSkipped = 0;       // ... after wipes next to a place it had left out
         uint64_t leftWipeLimit = 0;         // ... with every other place done and one left out after its wipes
         uint64_t leftNoPlace = 0;           // ... with every place done and none left out
+        uint64_t finishedBossKills = 0;     // bosses killed in the visits that were finished
+        uint64_t finishedBossKnown = 0;     // ... of this many that stood on their way
+        uint64_t leftBossKills = 0;         // the same for the visits that ended with bosses alive
+        uint64_t leftBossKnown = 0;
+        std::array<uint64_t, 6> groupTime{}; // ms of the groups in dungeons: fight, pull, walk, rest, wait, other
+        std::array<uint64_t, 3> bossFirstDeaths{}; // wipes at a boss by who died first: tank, healer, damage
         uint32_t finderQueued = 0;          // bots that wait in the queue of the dungeon finder right now
         uint64_t dungeonsFinished = 0;      // dungeons that a party of the bots finished
         uint64_t dungeonsGivenUp = 0;       // dungeons that a party of the bots gave up
@@ -438,7 +448,7 @@ public:
 
     /// How the visit of its group to a dungeon ended, for the memory of the bots: told once
     /// per visit, by the one who goes first. (map thread of the bot)
-    void noteDungeonOutcome(Player& bot, Bots::BotState& state, Bots::DungeonOutcome outcome) const;
+    void noteDungeonOutcome(Player& bot, Bots::BotState& state, Bots::DungeonOutcome outcome);
 
     /// a dungeon the parties of the bots go to: one a group of bots can fight in (any thread)
     [[nodiscard]] static bool isDungeonForBots(uint32_t mapId);
@@ -624,6 +634,12 @@ private:
     std::atomic<uint64_t> m_leftNearSkipped = 0;
     std::atomic<uint64_t> m_leftWipeLimit = 0;
     std::atomic<uint64_t> m_leftNoPlace = 0;
+    std::atomic<uint64_t> m_finishedBossKills = 0;
+    std::atomic<uint64_t> m_finishedBossKnown = 0;
+    std::atomic<uint64_t> m_leftBossKills = 0;
+    std::atomic<uint64_t> m_leftBossKnown = 0;
+    std::array<std::atomic<uint64_t>, 6> m_groupTime{};         // index: what the group does, see BotMgr.cpp
+    std::array<std::atomic<uint64_t>, 3> m_bossFirstDeaths{};   // index: tank, healer, damage
     std::atomic<uint64_t> m_placesSkipped = 0;
     std::atomic<uint64_t> m_dungeonsFinished = 0;
     std::atomic<uint64_t> m_dungeonsGivenUp = 0;
