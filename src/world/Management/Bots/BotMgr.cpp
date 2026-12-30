@@ -125,7 +125,8 @@ namespace
     constexpr float RouteReachHeight = 12.0f;
     constexpr uint32_t RouteStallLimit = 20000;     // ms without coming nearer after which a place is left out
     constexpr uint32_t RaidMinMembers = 8;          // a raid group does not go on with fewer
-    constexpr uint32_t TankFirstTime = 1500;        // ms the tank has a creature for itself
+    constexpr uint8_t PullRepeatLimit = 3;          // a pull that ends without a fight this often is left out
+    constexpr uint32_t TankFirstTime = 2000;        // ms the tank has a creature for itself
     constexpr uint8_t FleeToTankBelow = 35;         // health below which a member brings what hits it to the tank
     constexpr uint32_t BehindEvery = 3000;          // ms between two walks behind the victim
     constexpr float AheadHeight = 25.0f;            // ... and how far above or below
@@ -1592,6 +1593,11 @@ void BotMgr::update(uint32_t diff)
                     totals.aimStats[0], totals.aimStats[1], totals.aimStats[2], totals.aimStats[3], totals.aimStats[4], totals.pullStats[0], totals.pullStats[1], totals.pullStats[2]);
                 sLogger.info("TestBots : walking in dungeons: toward a boss {} %, back after a wipe {} %, to a pack in sight {} %, to another place {} % of the group time (nobody walks to a member: the one who goes first waits), ways to a pack given up {}",
                     percent(TimeWalkRoute), percent(TimeWalkBack), percent(TimeWalk), percent(TimeWalkPlace), totals.walkSkips);
+                sLogger.info("TestBots : pulls that ended without a fight: creature not reached in time {}, gone {}, dead {}, not to be seen or attacked {}, too far {}, other {} | the same pull begun again (not counted as a pull) {}, left out after that {}",
+                    totals.pullEnds[0], totals.pullEnds[1], totals.pullEnds[2], totals.pullEnds[3], totals.pullEnds[4], totals.pullEnds[5], totals.pullEnds[6], totals.pullEnds[7]);
+                sLogger.info("TestBots : walking speed of the one who goes first: toward a boss {} yards a minute, otherwise {} (a run is about 420), stood still in {} % of its walking time",
+                    totals.walkMeasure[2] != 0 ? totals.walkMeasure[0] * 6000 / totals.walkMeasure[2] : 0, totals.walkMeasure[3] != 0 ? totals.walkMeasure[1] * 6000 / totals.walkMeasure[3] : 0,
+                    totals.walkMeasure[2] + totals.walkMeasure[3] != 0 ? totals.walkMeasure[4] * 100 / (totals.walkMeasure[2] + totals.walkMeasure[3]) : 0);
                 sLogger.info("TestBots : wipes after which a member came back to life by itself and nobody ran back: {}, not done as enemies stood too near: {}",
                     totals.selfRises[0], totals.selfRises[1]);
                 sLogger.info("TestBots : waiting for members: eating {} %, dead {} %, behind {} %, not in the dungeon {} %, in a fight elsewhere {} %, for a creature that walks by {} % of the group time (resting is the one who goes first itself)",
@@ -1711,6 +1717,10 @@ Totals BotMgr::getTotals() const
     totals.attackerStanding = m_attackerStanding.load();
     totals.membersSummoned = m_membersSummoned.load();
     totals.walkSkips = m_walkSkips.load();
+    for (size_t i = 0; i < totals.pullEnds.size(); ++i)
+        totals.pullEnds[i] = m_pullEnds[i].load();
+    for (size_t i = 0; i < totals.walkMeasure.size(); ++i)
+        totals.walkMeasure[i] = m_walkMeasure[i].load();
     totals.selfRises[0] = m_selfRises[0].load();
     totals.selfRises[1] = m_selfRises[1].load();
     for (size_t i = 0; i < totals.aimStats.size(); ++i)
@@ -3265,6 +3275,9 @@ void BotMgr::clearDungeonVisit(BotState& state)
     state.routeTimer = 0;
     state.routeBest = 0.0f;
     state.routeAims = false;
+    state.pullGuid = 0;
+    state.pullUnfought = false;
+    state.pullRepeats = 0;
     state.restedPull = false;
     state.aimBlocked = 0xFFFF;
     state.healWait = 0;
@@ -3993,7 +4006,8 @@ Creature* BotMgr::findPull(Player& bot, BotState& state, Creature*& walkTo)
 
         // (pulled before it sees the group: a creature that begins the fight itself begins it
         // with whoever stands nearest to it)
-        if (pack.distance <= std::max(worldConfig.bots.searchRange, pack.aggro + PullMargin) && !pack.creature->isInEvadeMode() && bot.IsWithinLOSInMap(pack.creature))
+        if (pack.distance <= std::max(worldConfig.bots.searchRange, pack.aggro + PullMargin) && !pack.creature->isInEvadeMode() && bot.IsWithinLOSInMap(pack.creature)
+            && bot.isValidAttackableTarget(pack.creature))
         {
             state.pullSize = static_cast<uint8_t>(std::min<uint32_t>(pack.size, 255));
             return pack.creature;
@@ -4129,6 +4143,13 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
             state.targetGuid = 0;
             bot.eventAttackStop();
             bot.setTargetGuid(0);
+
+            if (state.hasPullPlace && !state.pullFought)
+            {
+                ++m_pullEnds[0];
+                state.hasPullPlace = false;
+                state.pullUnfought = true;
+            }
         }
     }
 
@@ -4182,6 +4203,25 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
             if (state.pullFought && !state.pullBoss)
                 sBotMemory.noteKillAt(bot.GetMapId(), state.pullPlace, false);
 
+            // It never came to a fight: why, as far as it can be seen now. The next look
+            // may choose the same creature again, see below.
+            state.pullUnfought = !state.pullFought;
+            if (!state.pullFought)
+            {
+                Unit* left = bot.getWorldMapUnit(state.pullGuid);
+                size_t reason = 5;
+                if (left == nullptr)
+                    reason = 1;
+                else if (!left->isAlive())
+                    reason = 2;
+                else if (!bot.isValidAttackableTarget(left))
+                    reason = 3;
+                else if (bot.CalcDistance(left) > worldConfig.bots.leashRange)
+                    reason = 4;
+
+                ++m_pullEnds[reason];
+            }
+
             state.hasPullPlace = false;
             state.pullFought = false;
         }
@@ -4201,6 +4241,25 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
     const bool wasWalking = state.leadWalking;
     state.leadWalking = false;
     state.timeKind = TimeOther;
+
+    // how far it came since the last look, when it walked then: measured, see the log
+    {
+        const LocationVector lookPos = bot.GetPosition();
+        const uint32_t lookMs = Util::getMSTime();
+        const uint32_t passed = lookMs - state.lookMs;
+        const float moved = distance2d(lookPos, state.lookPos);
+        if (wasWalking && passed <= 3 * GroupLookTime && moved < 100.0f)
+        {
+            const size_t which = timeKind == TimeWalkRoute ? 0 : 1;
+            m_walkMeasure[which] += static_cast<uint64_t>(moved * 10.0f);
+            m_walkMeasure[2 + which] += passed;
+            if (moved < 1.0f)
+                m_walkMeasure[4] += passed;
+        }
+
+        state.lookPos = lookPos;
+        state.lookMs = lookMs;
+    }
 
     // a group of the dungeon finder is finished and left by the rules of the finder
     const bool isParty = !Bots::BotDungeonFinder::isInside(state);
@@ -4322,7 +4381,9 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
     }
 
     // the last boss is dead: a moment for the loot, then out
-    if (isParty && (state.lastBossKilled || isLastBossDead(bot)))
+    // (a group of the dungeon finder too when it has seen that itself: the finder ends only a
+    // dungeon whose encounters the core counts)
+    if (state.lastBossKilled || (isParty && isLastBossDead(bot)))
     {
         state.clearTimer += GroupLookTime;
         if (state.clearTimer >= DungeonLootTime)
@@ -4333,7 +4394,12 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
             // comes again, see updateDungeonLeader().
             if (state.bossKills != 0)
             {
-                ++m_dungeonsFinished;
+                // (not twice: the finder may have ended the dungeon itself in this moment)
+                if (isParty)
+                    ++m_dungeonsFinished;
+                else if (!state.finderFinished)
+                    sBotDungeonFinder.countCleared();
+
                 noteDungeonOutcome(bot, state, DungeonOutcome::Finished);
             }
 
@@ -4364,6 +4430,26 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
                 bot.stopMoving();
             return;
         }
+
+        // The same creature again after a pull of it that came to nothing: not a new pull, and
+        // after a few of them it is left out like one there is no way to.
+        const bool isRepeat = state.pullUnfought && state.pullGuid == pull->getGuid();
+        if (!isRepeat)
+        {
+            state.pullRepeats = 0;
+        }
+        else if (++state.pullRepeats >= PullRepeatLimit)
+        {
+            state.skipGuids[state.skipNext % state.skipGuids.size()] = pull->getGuid();
+            ++state.skipNext;
+            state.pullRepeats = 0;
+            state.pullUnfought = false;
+            ++m_pullEnds[7];
+            return;
+        }
+
+        state.pullGuid = pull->getGuid();
+        state.pullUnfought = false;
 
         state.bossWait = 0;
         if (isBossPull)
@@ -4404,15 +4490,22 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         state.walkTimer = 0;
         state.pullCounted = true;
         state.hasPulled = true;
-        ++m_pulls;
-        if (state.visitPulls < 0xFFFF)
-            ++state.visitPulls;
-        ++m_pullStats[state.routeAims ? 0 : 1];
+        if (isRepeat)
+        {
+            ++m_pullEnds[6];
+        }
+        else
+        {
+            ++m_pulls;
+            if (state.visitPulls < 0xFFFF)
+                ++state.visitPulls;
+            ++m_pullStats[state.routeAims ? 0 : 1];
+            sBotMemory.notePull(bot.GetMapId(), pullPlace, state.pullSize, isBossPull);
+        }
 
         state.hasPullPlace = true;
         state.pullFought = false;
         state.pullPlace = pullPlace;
-        sBotMemory.notePull(bot.GetMapId(), pullPlace, state.pullSize, isBossPull);
         return;
     }
 
@@ -6549,7 +6642,8 @@ void BotMgr::fightClassPlay(Player& bot, BotState& state, Unit& victim)
     }
 
     // ... and for a moment after the fight has begun: the first hit is the tank's.
-    if (role != CombatRole::Tank && state.tankGuid != 0 && victim.isCreature() && now - state.fightStartedAt < TankFirstTime && victim.getTargetGuid() != bot.getGuid())
+    // (not the healer: what it casts first is a heal for who is hurt, see castInFight())
+    if (role == CombatRole::Damage && state.tankGuid != 0 && victim.isCreature() && now - state.fightStartedAt < TankFirstTime && victim.getTargetGuid() != bot.getGuid())
     {
         Player* tank = bot.getWorldMapPlayer(state.tankGuid);
         if (tank != nullptr && tank->IsInWorld() && tank->isAlive() && bot.CalcDistance(tank) < worldConfig.bots.leashRange)
