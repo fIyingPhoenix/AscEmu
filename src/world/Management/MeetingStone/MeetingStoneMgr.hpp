@@ -8,20 +8,20 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Objects/Units/Players/PlayerDefines.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <map>
+#include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
-// TBC-only "Looking For Group" matchmaking (predates the WotLK+ Dungeon Finder, which is
-// implemented separately in Management/LFG/LFGMgr.hpp - do not confuse the two or reuse their
-// names). Players queue at a Meeting Stone as either "looking for group" (LFG, up to 3 dungeon
-// slots) or "looking for more" (LFM, a group leader with an opening); with auto-join/auto-fill
-// enabled the server matches compatible LFG/LFM entries automatically.
+// "Looking For Group" of 2.x. A player searches as "looking for group" (up to three slots) or, as the
+// leader of a party, as "looking for more". With auto join and auto fill the server matches the two.
+// The queue of the meeting stones in 1.x is in MeetingStoneGroupQueue.hpp, the dungeon finder of 3.x
+// and later in LFG/LFGMgr.hpp.
 //
-// Verified independently for both Classic and TBC (not assumed identical): Classic's meeting
-// stones use a completely different, simpler group+area-id queueing mechanic with no per-player
-// LFG/LFM slot selection at all - it is not implemented in AscEmu. This whole system is
-// registered for TBC only (WorldSession.cpp, isServerExpansion(WoW::Expansion::_TBC)).
+// Players of all maps use it. The lock only covers the list; packets are sent and groups are changed
+// after it has been released.
 static constexpr uint8_t MEETINGSTONE_MAX_LFG_SLOTS = 3;
 
 enum class MeetingStoneLfgType : uint16_t
@@ -114,8 +114,6 @@ struct MeetingStonePlayerInfo
     MeetingStoneSlot more;
     std::string comment;
     PlayerTeam team = TEAM_ALLIANCE;
-    bool isLeader = true;
-    bool full = false;
     uint32_t level = 0;
     uint32_t zoneId = 0;
     bool status = false;
@@ -127,6 +125,7 @@ struct MeetingStonePlayerInfo
     bool pendingTransfer = false;
     uint64_t pendingLeaderGuid = 0;
     uint32_t pendingEntry = 0;
+    std::set<uint64_t> declinedLeaders;     // not offered again in this search
 
     std::vector<MeetingStoneGroupMember> members;
     std::vector<uint64_t> pendingMembers;
@@ -147,37 +146,42 @@ public:
     MeetingStoneQueue& operator=(MeetingStoneQueue&&) = delete;
     MeetingStoneQueue& operator=(MeetingStoneQueue const&) = delete;
 
+    // keeps the entries equal to the real groups, called by the world thread
+    void update(uint32_t diff);
+    void removePlayer(uint64_t playerGuid);
+
     void setComment(uint64_t playerGuid, std::string const& comment);
     void setAutoFill(uint64_t playerGuid, bool state);
     void setAutoJoin(uint64_t playerGuid, bool state);
 
-    void startLookingForMore(MeetingStonePlayerInfo info, uint64_t invokerGuid);
+    void setLookingForMore(MeetingStonePlayerInfo info, uint64_t invokerGuid);
     void stopLookingForMore(uint64_t playerGuid);
 
-    void startLookingForGroup(MeetingStonePlayerInfo info, uint64_t invokerGuid);
-    void stopLookingForGroup(uint64_t leaderGuid, uint64_t playerGuid);
-    void setLfgSlot(uint64_t leaderGuid, uint8_t slot, uint16_t entry, uint16_t type);
-    void setLfmData(uint64_t leaderGuid, uint16_t entry, uint16_t type);
+    void setLookingForGroup(MeetingStonePlayerInfo info, uint8_t slot, uint64_t invokerGuid);
+    void stopLookingForGroup(uint64_t leaderGuid);
 
-    void handlePendingJoin(uint64_t playerGuid);
-    void handleDeclinePendingJoin(uint64_t playerGuid);
+    void acceptPendingJoin(uint64_t playerGuid);
+    void declinePendingJoin(uint64_t playerGuid);
 
-    void sendListQueryResponse(uint64_t playerGuid, PlayerTeam playerTeam, uint32_t type, uint32_t entry) const;
-
-    MeetingStonePlayerInfo const* getInfo(uint64_t guid) const;
+    void sendListQueryResponse(uint64_t playerGuid, PlayerTeam playerTeam, uint32_t type, uint32_t entry);
 
 private:
-    void tryJoin(uint64_t playerGuid);
-    void tryFill(uint64_t leaderGuid);
-    bool addMember(MeetingStonePlayerInfo& leaderInfo, MeetingStonePlayerInfo& joinerInfo, uint32_t entry);
-    void removePendingJoin(uint64_t leaderGuid, uint64_t playerGuid);
-    void pendingJoinSuccess(uint64_t leaderGuid, uint64_t playerGuid, bool full);
+    using Actions = std::vector<std::function<void()>>;
+    using Queue = std::map<uint64_t, MeetingStonePlayerInfo>;
 
-    void sendLFGUpdate(uint64_t leaderGuid, uint64_t playerGuid) const;
-    void groupUpdate(uint64_t leaderGuid, bool completed);
-    bool groupUpdateQueueStatus(uint64_t leaderGuid);
-    void groupUpdateUI(uint64_t leaderGuid, bool completed);
+    // The functions below need the lock and only collect what has to be sent
+    void tryJoin(uint64_t playerGuid, bool isFirstTry, Actions& actions);
+    void tryFill(uint64_t leaderGuid, bool isFirstTry, Actions& actions);
+    bool offerMember(MeetingStonePlayerInfo& leaderInfo, MeetingStonePlayerInfo& joinerInfo, Actions& actions);
+    void clearPendingJoin(MeetingStonePlayerInfo& joinerInfo);
+    Queue::iterator eraseEntry(Queue::iterator itr, bool completed, Actions& actions);
 
+    void queueUpdate(uint64_t leaderGuid, uint64_t playerGuid, Actions& actions) const;
+    void queueUpdateForAll(uint64_t leaderGuid, Actions& actions) const;
+    void updateQueueStatus(uint64_t leaderGuid, Actions& actions);
+
+    std::mutex m_mutex;
+    uint32_t m_updateTimer = 0;
     std::map<uint64_t, MeetingStonePlayerInfo> m_queuedPlayers;
 };
 
