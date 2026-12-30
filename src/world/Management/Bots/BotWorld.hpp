@@ -41,13 +41,24 @@ namespace Bots
         uint32_t teams = 0;     // who may attack the creatures here
     };
 
+    /// no food (or no drink) is sold there
+    inline constexpr uint32_t NoFoodLevel = 0xFFFFFFFF;
+
+    /// a vendor of food or drink in a town
+    struct FoodVendorSpot
+    {
+        LocationVector pos;
+        uint32_t foodLevel = NoFoodLevel;   // the lowest level that a food it sells asks for
+        uint32_t drinkLevel = NoFoodLevel;  // ... and a drink
+    };
+
     struct TownSpot
     {
         uint32_t mapId = 0;
         LocationVector pos;
         uint32_t teams = 0;     // who is welcome
         std::vector<LocationVector> points;   // where its service npcs stand
-        std::vector<LocationVector> foodPoints;     // where its vendors of food and drink stand, see keepFoodVendors()
+        std::vector<FoodVendorSpot> foodPoints;     // its vendors of food and drink, see keepFoodVendors()
         std::vector<std::pair<uint32_t, LocationVector>> vendors;   // its vendors by entry, only until keepFoodVendors()
         uint32_t npcCount = 0;
     };
@@ -139,12 +150,13 @@ namespace Bots
         [[nodiscard]] TownSpot const* pickCity(uint32_t teamBit, std::mt19937& rng, int32_t mapId = -1) const;
         [[nodiscard]] TownSpot const* nearestTown(uint32_t mapId, LocationVector const& pos, uint32_t teamBit, float maxDistance) const;
 
-        /// The nearest town with a vendor of food or drink.
-        [[nodiscard]] TownSpot const* nearestFoodTown(uint32_t mapId, LocationVector const& pos, uint32_t teamBit, float maxDistance) const;
+        /// The nearest vendor that sells what a character of this level wants of food and
+        /// drink. One that has both kinds wanted is taken before a nearer one that has one.
+        [[nodiscard]] FoodVendorSpot const* nearestFoodVendor(uint32_t mapId, LocationVector const& pos, uint32_t teamBit, float maxDistance, uint32_t level, bool wantsFood, bool wantsDrink) const;
 
         /// World thread, once, after build(): of the vendors of every town those are kept for
-        /// which `sells` says that they sell food or drink.
-        void keepFoodVendors(bool (*sells)(uint32_t entry));
+        /// which `sells` says that they sell food or drink, with the lowest level each asks for.
+        void keepFoodVendors(bool (*sells)(uint32_t entry, uint32_t& foodLevel, uint32_t& drinkLevel));
         /// who is welcome at a place: the teams of the towns around it, both when there is none
         [[nodiscard]] uint32_t teamsAround(uint32_t mapId, LocationVector const& pos, float range) const;
         /// the flight masters on the continents, for the travel network

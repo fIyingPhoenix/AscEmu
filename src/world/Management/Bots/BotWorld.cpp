@@ -787,36 +787,57 @@ namespace Bots
         return nullptr;
     }
 
-    TownSpot const* BotWorld::nearestFoodTown(uint32_t mapId, LocationVector const& pos, uint32_t teamBit, float maxDistance) const
+    FoodVendorSpot const* BotWorld::nearestFoodVendor(uint32_t mapId, LocationVector const& pos, uint32_t teamBit, float maxDistance, uint32_t level, bool wantsFood, bool wantsDrink) const
     {
-        TownSpot const* found = nullptr;
-        float best = maxDistance;
+        // (a vendor that has only one of two kinds wanted counts as this much further away)
+        constexpr float OneKindOnly = 400.0f;
+
+        FoodVendorSpot const* found = nullptr;
+        float best = maxDistance + OneKindOnly;
 
         for (TownSpot const& town : m_towns)
         {
             if (town.mapId != mapId || (town.teams & teamBit) == 0 || town.foodPoints.empty())
                 continue;
 
-            const float distance = distance2d(town.pos, pos);
-            if (distance < best)
+            // (a town is a few hundred yards wide)
+            if (distance2d(town.pos, pos) > maxDistance + 600.0f)
+                continue;
+
+            for (FoodVendorSpot const& vendor : town.foodPoints)
             {
-                best = distance;
-                found = &town;
+                const bool hasFood = wantsFood && vendor.foodLevel <= level;
+                const bool hasDrink = wantsDrink && vendor.drinkLevel <= level;
+                if (!hasFood && !hasDrink)
+                    continue;
+
+                const float distance = distance2d(vendor.pos, pos);
+                if (distance > maxDistance)
+                    continue;
+
+                const float score = distance + ((wantsFood && !hasFood) || (wantsDrink && !hasDrink) ? OneKindOnly : 0.0f);
+                if (score < best)
+                {
+                    best = score;
+                    found = &vendor;
+                }
             }
         }
 
         return found;
     }
 
-    void BotWorld::keepFoodVendors(bool (*sells)(uint32_t entry))
+    void BotWorld::keepFoodVendors(bool (*sells)(uint32_t entry, uint32_t& foodLevel, uint32_t& drinkLevel))
     {
         size_t count = 0;
         for (TownSpot& town : m_towns)
         {
             for (const auto& [entry, pos] : town.vendors)
             {
-                if (town.foodPoints.size() < 8 && sells(entry))
-                    town.foodPoints.push_back(pos);
+                FoodVendorSpot vendor;
+                vendor.pos = pos;
+                if (town.foodPoints.size() < 12 && sells(entry, vendor.foodLevel, vendor.drinkLevel))
+                    town.foodPoints.push_back(vendor);
             }
 
             town.vendors.clear();

@@ -55,6 +55,15 @@ namespace Bots
         uint64_t dungeons = 0;      // dungeons that such a group finished
         uint64_t cleared = 0;       // dungeons such a group went through to the end without the reward of the finder
         uint32_t queued = 0;        // bots that wait in the queue right now
+
+        // the way of a bot from the offer of a group into its dungeon and out again
+        uint64_t accepted = 0;      // offers a bot said yes to
+        uint64_t grouped = 0;       // bots that were in a group the finder made
+        uint64_t entered = 0;       // ... that came into its dungeon
+        uint64_t notTakenIn = 0;    // ... that did not get in and left the group
+        uint64_t leftTime = 0;      // bots that left a dungeon: it took too long
+        uint64_t leftIdle = 0;      // ... nothing was fought for minutes
+        uint64_t leftGroup = 0;     // ... the group was gone or too small
     };
 
     class BotDungeonFinder
@@ -139,6 +148,13 @@ namespace Bots
         std::atomic<uint64_t> m_groups = 0;
         std::atomic<uint64_t> m_dungeons = 0;
         std::atomic<uint64_t> m_cleared = 0;
+        std::atomic<uint64_t> m_accepted = 0;
+        std::atomic<uint64_t> m_grouped = 0;
+        std::atomic<uint64_t> m_entered = 0;
+        std::atomic<uint64_t> m_notTakenIn = 0;
+        std::atomic<uint64_t> m_leftTime = 0;
+        std::atomic<uint64_t> m_leftIdle = 0;
+        std::atomic<uint64_t> m_leftGroup = 0;
     };
 }
 

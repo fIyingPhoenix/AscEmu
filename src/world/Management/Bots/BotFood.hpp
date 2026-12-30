@@ -9,7 +9,9 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 class Item;
@@ -41,7 +43,6 @@ class Player;
 namespace Bots
 {
     struct BotState;
-    struct TownSpot;
 
     /// the part of the state of a bot that belongs to its meals
     struct FoodState
@@ -72,7 +73,6 @@ namespace Bots
         uint32_t tripUntil = 0;         // ms time at which the trip is given up
         uint32_t tripMap = 0;           // the map of the trip
         float tripDistance = 0.0f;      // the nearest it has been to where it goes
-        TownSpot const* tripTown = nullptr;
         LocationVector tripTarget;      // where in the town
         LocationVector tripBack;        // where it came from
     };
@@ -89,6 +89,9 @@ namespace Bots
         uint64_t trips = 0;             // trips to a vendor for food and drink that were begun
         uint64_t tripsArrived = 0;      // ... that came to the vendor
         uint64_t tripsGivenUp = 0;      // ... that ended on the road: called away, or too long
+        uint64_t tripsLogout = 0;       // ... that ended with the session of the bot
+        uint64_t tripsReplaced = 0;     // ... of a bot that hunts alone that something else took the place of
+        uint64_t startItems = 0;        // food and drink a bot had in its bags when it was seen first
 
         // what a bot that wanted food or drink did at the vendors around it
         uint64_t visits = 0;
@@ -141,6 +144,15 @@ namespace Bots
         void noteTrip();
         void noteTripArrived();
         void noteTripGivenUp();
+        void noteTripLogout();
+        void noteTripReplaced();
+
+        /// A bot that is seen for the first time in a server run and carries no food (no
+        /// drink) has what a character of its level carries: BotFood.StartItems.
+        void giveStartItems(Player& bot);
+
+        /// What of the two the bot has run low on.
+        void needs(Player& bot, BotState& state, bool& food, bool& drink) const;
 
         /// The bot has run low on what it eats or drinks and can pay for more: a reason to go to a town.
         [[nodiscard]] bool needsShopping(Player& bot, BotState& state);
@@ -153,7 +165,8 @@ namespace Bots
         void noteNoTown(BotState& state) const;
 
         /// A creature with this entry sells food or drink for money, as much as one wants.
-        [[nodiscard]] bool isSoldBy(uint32_t entry) const;
+        /// The lowest level that its food and its drink ask for come back, NoFoodLevel for none.
+        [[nodiscard]] bool isSoldBy(uint32_t entry, uint32_t& foodLevel, uint32_t& drinkLevel) const;
 
         /// 0: not food or drink for this bot, 1: food, 2: drink.
         [[nodiscard]] uint8_t kindFor(Player& bot, uint32_t entry) const;
@@ -208,6 +221,12 @@ namespace Bots
         std::atomic<uint64_t> m_trips = 0;
         std::atomic<uint64_t> m_tripsArrived = 0;
         std::atomic<uint64_t> m_tripsGivenUp = 0;
+        std::atomic<uint64_t> m_tripsLogout = 0;
+        std::atomic<uint64_t> m_tripsReplaced = 0;
+        std::atomic<uint64_t> m_startItems = 0;
+
+        std::mutex m_startMutex;
+        std::unordered_set<uint32_t> m_startGiven;      // bots that had their start items in this server run
         std::atomic<uint64_t> m_visits = 0;
         std::atomic<uint64_t> m_visitsBought = 0;
         std::atomic<uint64_t> m_visitNoVendor = 0;

@@ -5,6 +5,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "BotFood.hpp"
 #include "BotMgr.hpp"
+#include "BotWorld.hpp"
 
 #include "Logging/Logger.hpp"
 #include "Management/ItemInterface.h"
@@ -220,8 +221,11 @@ void BotFood::build()
     sLogger.info("TestBots : food: {} items to eat or drink, {} of them sold by vendors, {} spells that make them", m_items.size(), m_sold.size(), m_conjures.size());
 }
 
-bool BotFood::isSoldBy(uint32_t entry) const
+bool BotFood::isSoldBy(uint32_t entry, uint32_t& foodLevel, uint32_t& drinkLevel) const
 {
+    foodLevel = NoFoodLevel;
+    drinkLevel = NoFoodLevel;
+
     std::vector<CreatureItem>* sold = sObjectMgr.getVendorList(entry);
     if (sold == nullptr)
         return false;
@@ -232,11 +236,64 @@ bool BotFood::isSoldBy(uint32_t entry) const
             continue;
 
         const auto itr = m_items.find(offer.itemid);
-        if (itr != m_items.end() && itr->second.price != 0)
-            return true;
+        if (itr == m_items.end() || itr->second.price == 0)
+            continue;
+
+        if (itr->second.food)
+            foodLevel = std::min(foodLevel, itr->second.level);
+        if (itr->second.drink)
+            drinkLevel = std::min(drinkLevel, itr->second.level);
     }
 
-    return false;
+    return foodLevel != NoFoodLevel || drinkLevel != NoFoodLevel;
+}
+
+void BotFood::needs(Player& bot, BotState& state, bool& food, bool& drink) const
+{
+    refreshStock(bot, state);
+
+    const uint32_t limit = worldConfig.bots.buyAtCount;
+    food = worldConfig.bots.foodCount != 0 && state.food.foodHave < limit;
+    drink = worldConfig.bots.drinkCount != 0 && usesMana(bot) && state.food.drinkHave < limit;
+}
+
+void BotFood::giveStartItems(Player& bot)
+{
+    if (!m_isBuilt || !worldConfig.bots.eatAndDrink || !worldConfig.bots.foodStartItems)
+        return;
+
+    // once per bot and server run: after that it buys
+    {
+        std::lock_guard<std::mutex> guard(m_startMutex);
+        if (!m_startGiven.insert(bot.getGuidLow()).second)
+            return;
+    }
+
+    ItemInterface* items = bot.getItemInterface();
+    if (items == nullptr)
+        return;
+
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        const bool drink = pass == 1;
+        const uint32_t wanted = drink ? worldConfig.bots.drinkCount : worldConfig.bots.foodCount;
+        if (wanted == 0 || (drink && !usesMana(bot)) || countOf(bot, drink ? KindDrink : KindFood) != 0)
+            continue;
+
+        // the best one that vendors sell for its level
+        for (FoodItem const& item : m_sold)
+        {
+            if ((drink ? !item.drink : !item.food) || !mayUse(bot, item))
+                continue;
+
+            const uint32_t before = items->GetItemCount(item.entry);
+            items->AddItemById(item.entry, wanted, 0);
+            const uint32_t after = items->GetItemCount(item.entry);
+            if (after > before)
+                m_startItems += after - before;
+            break;
+        }
+    }
 }
 
 bool BotFood::mayUse(Player& bot, FoodItem const& item) const
@@ -572,6 +629,16 @@ void BotFood::noteTripGivenUp()
     ++m_tripsGivenUp;
 }
 
+void BotFood::noteTripLogout()
+{
+    ++m_tripsLogout;
+}
+
+void BotFood::noteTripReplaced()
+{
+    ++m_tripsReplaced;
+}
+
 void BotFood::giveStartMoney(Player& bot) const
 {
     const uint32_t stocks = worldConfig.bots.foodStartStocks;
@@ -873,6 +940,9 @@ FoodTotals BotFood::getTotals() const
     totals.trips = m_trips.load();
     totals.tripsArrived = m_tripsArrived.load();
     totals.tripsGivenUp = m_tripsGivenUp.load();
+    totals.tripsLogout = m_tripsLogout.load();
+    totals.tripsReplaced = m_tripsReplaced.load();
+    totals.startItems = m_startItems.load();
     totals.visits = m_visits.load();
     totals.visitsBought = m_visitsBought.load();
     totals.visitNoVendor = m_visitNoVendor.load();

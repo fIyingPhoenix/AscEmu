@@ -191,6 +191,7 @@ namespace
                                                         // gathering at the door, hunting outside, on the way in, inside
     constexpr uint16_t CensusRaidLeader = 0x0800;       // the same five for a raid group
 
+    constexpr float FoodAwayRange = 150.0f;         // yards from the door of its dungeon beyond which a member counts as away
     constexpr float FoodTripRange = 2500.0f;        // yards to a town that a bot of a group rides for food and drink
     constexpr uint32_t FoodTripLimit = 300000;      // ms one way of that trip may take
     constexpr uint32_t FoodTripLook = 30000;        // ms between two looks of such a bot at what it carries
@@ -210,6 +211,7 @@ namespace
         TimeWaitDead,       // ... that is dead
         TimeWaitBehind,     // ... that is in the dungeon and not with the group
         TimeWaitAbsent,     // ... that is not in the dungeon
+        TimeWalkRoute,      // walks to the next place of the dungeon (TimeWalk: to a pack it sees)
         TimeKinds
     };
 
@@ -611,7 +613,7 @@ uint32_t BotMgr::addBots(uint32_t count)
         if (s_world.isReady())
         {
             sBotFood.build();
-            s_world.keepFoodVendors([](uint32_t entry) { return sBotFood.isSoldBy(entry); });
+            s_world.keepFoodVendors([](uint32_t entry, uint32_t& foodLevel, uint32_t& drinkLevel) { return sBotFood.isSoldBy(entry, foodLevel, drinkLevel); });
         }
 
         // which quests a bot can do; the lists of all spawns were only kept for this
@@ -1209,7 +1211,11 @@ void BotMgr::onSessionDestroyed(WorldSession const* session)
         {
             // (it is gone: out of the counts of all bots)
             if (BotState* state = session->getBotState())
+            {
                 applyCensus(*state, 0, 0);
+                if (state->food.tripStage != 0 || state->food.soloTrip)
+                    sBotFood.noteTripLogout();
+            }
 
             record.session = nullptr;
         }
@@ -1419,6 +1425,14 @@ void BotMgr::update(uint32_t diff)
 
         if (m_realistic)
         {
+            const uint64_t tripsOver = totals.food.tripsArrived + totals.food.tripsGivenUp + totals.food.tripsLogout + totals.food.tripsReplaced;
+            sLogger.info("TestBots : food trips ended otherwise: by the end of the session {}, replaced by another plan {}, still on the road {} | start items {}",
+                totals.food.tripsLogout, totals.food.tripsReplaced, totals.food.trips > tripsOver ? totals.food.trips - tripsOver : 0, totals.food.startItems);
+
+            const FinderTotals finder = sBotDungeonFinder.getTotals();
+            sLogger.info("TestBots : finder: offers accepted {}, bots in a made group {}, entered the dungeon {}, not taken in {} | left a dungeon: finished {} groups, time limit {}, nothing fought {}, group gone {} bots",
+                finder.accepted, finder.grouped, finder.entered, finder.notTakenIn, finder.dungeons, finder.leftTime, finder.leftIdle, finder.leftGroup);
+
             sLogger.info("TestBots : food trips: begun {}, arrived {}, given up on the road {} | at the vendor {} times: bought {}, no vendor in reach {}, vendor sells nothing for the level {}, no money {}, nothing went into the bags {} | items per buying visit {}",
                 totals.food.trips, totals.food.tripsArrived, totals.food.tripsGivenUp, totals.food.visits, totals.food.visitsBought, totals.food.visitNoVendor,
                 totals.food.visitNothing, totals.food.visitNoMoney, totals.food.visitBagsFull, totals.food.visitsBought != 0 ? totals.food.bought / totals.food.visitsBought : 0);
@@ -1464,7 +1478,9 @@ void BotMgr::update(uint32_t diff)
                 const auto percent = [&totals, groupTime](size_t kind) { return totals.groupTime[kind] * 100 / groupTime; };
                 const uint64_t waiting = totals.groupTime[TimeWait] + totals.groupTime[TimeWaitEating] + totals.groupTime[TimeWaitDead] + totals.groupTime[TimeWaitBehind] + totals.groupTime[TimeWaitAbsent];
                 sLogger.info("TestBots : group time in dungeons: fighting {} %, pulling {} %, walking {} %, resting {} %, waiting for members {} %, other {} % of {} minutes (the time the one who goes first is dead is not in it)",
-                    percent(TimeFight), percent(TimePull), percent(TimeWalk), percent(TimeRest), waiting * 100 / groupTime, percent(TimeOther), groupTime / 60000);
+                    percent(TimeFight), percent(TimePull), (totals.groupTime[TimeWalk] + totals.groupTime[TimeWalkRoute]) * 100 / groupTime, percent(TimeRest), waiting * 100 / groupTime, percent(TimeOther), groupTime / 60000);
+                sLogger.info("TestBots : walking in dungeons: to a pack in sight {} %, to the next place {} % of the group time, ways to a pack given up {}",
+                    percent(TimeWalk), percent(TimeWalkRoute), totals.walkSkips);
                 sLogger.info("TestBots : waiting for members: eating {} %, dead {} %, behind {} %, not in the dungeon {} %, other {} % of the group time (resting is the one who goes first itself)",
                     percent(TimeWaitEating), percent(TimeWaitDead), percent(TimeWaitBehind), percent(TimeWaitAbsent), percent(TimeWait));
             }
@@ -1581,6 +1597,7 @@ Totals BotMgr::getTotals() const
     totals.attackerPatrol = m_attackerPatrol.load();
     totals.attackerStanding = m_attackerStanding.load();
     totals.membersSummoned = m_membersSummoned.load();
+    totals.walkSkips = m_walkSkips.load();
     for (size_t i = 0; i < totals.census.size(); ++i)
         totals.census[i] = std::max<int64_t>(m_census[i].load(), 0);
     for (size_t i = 0; i < totals.gateMissing.size(); ++i)
@@ -1920,6 +1937,7 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
             if (isFirst)
             {
                 sBotFood.giveStartMoney(bot);
+                sBotFood.giveStartItems(bot);
                 bot.setHealth(bot.getMaxHealth());
                 if (bot.getPowerType() == POWER_TYPE_MANA)
                     bot.setPower(POWER_TYPE_MANA, bot.getMaxPower(POWER_TYPE_MANA));
@@ -2507,6 +2525,13 @@ bool BotMgr::grindStep(Player& bot, BotState& state, bool searchNew, bool elites
 
 void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bool errands)
 {
+    // (its way to a vendor was given up for something else)
+    if (state.food.soloTrip && (state.errand != 1 || !state.travelling))
+    {
+        state.food.soloTrip = false;
+        sBotFood.noteTripReplaced();
+    }
+
     // Nothing to eat or to drink: to a vendor first. Asked before the next creature is picked
     // and before its quests, else a bot between many creatures never leaves and rests
     // without food for ever.
@@ -2604,30 +2629,20 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
     {
         state.bagTimer = 30000;
 
-        // a full backpack, or nothing left to eat or drink
-        const bool isFull = usedBackpackSlots(bot) >= 12;
-        const bool needsFood = !isFull && sBotFood.needsShopping(bot, state);
-        if (isFull || needsFood)
+        // a full backpack (for food and drink it goes before that, see startFoodErrand())
+        if (usedBackpackSlots(bot) >= 12)
         {
-            // (for food to a town that sells it, and there to the vendor that does)
-            TownSpot const* town = needsFood ? s_world.nearestFoodTown(bot.GetMapId(), bot.GetPosition(), state.plan.teamBit, 2500.0f)
-                : s_world.nearestTown(bot.GetMapId(), bot.GetPosition(), state.plan.teamBit, 2500.0f);
-            if (town != nullptr)
+            if (TownSpot const* town = s_world.nearestTown(bot.GetMapId(), bot.GetPosition(), state.plan.teamBit, 2500.0f))
             {
-                std::vector<LocationVector> const& points = town->foodPoints.empty() ? town->points : town->foodPoints;
-
                 state.errand = 1;
                 state.huntingGround = state.home;
                 state.travelling = true;
-                state.travelTarget = points.empty() ? town->pos : points[Util::getRandomUInt(static_cast<uint32_t>(points.size()) - 1)];
+                state.travelTarget = town->points.empty() ? town->pos : town->points[Util::getRandomUInt(static_cast<uint32_t>(town->points.size()) - 1)];
                 return;
             }
 
             // no town in reach: the junk is thrown away
-            if (isFull)
-                sellAndRepair(bot);
-            else
-                sBotFood.noteNoTown(state);
+            sellAndRepair(bot);
         }
     }
 
@@ -4134,6 +4149,7 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         {
             state.skipGuids[state.skipNext % state.skipGuids.size()] = state.walkGuid;
             ++state.skipNext;
+            ++m_walkSkips;
             state.walkGuid = 0;
             state.walkTimer = 0;
         }
@@ -4163,7 +4179,7 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
     if (Bots::DungeonRoute const* route = s_world.routeOf(bot.GetMapId()); route != nullptr && walkRoute(bot, state, *route))
     {
         state.leadWalking = true;
-        state.timeKind = TimeWalk;
+        state.timeKind = TimeWalkRoute;
         state.clearTimer = 0;
         state.stuckTimer = 0;
         state.finderIdle = 0;
@@ -5338,13 +5354,9 @@ void BotMgr::summonMembers(Player& bot, BotState& state)
     }
 }
 
-// A bot of a party, of a dungeon or raid group, or one that lives in a city gets its food and
-// drink like a player: from a vendor. When it has run low, has the money and is not in an
-// instance, it rides to the next town, buys from a vendor there and rides back to where it
-// was. Its group waits at the door, where it gathers anyway. true: the step of the bot is used.
-// A bot that hunts alone and has run low rides to the next town with a vendor of food and
-// drink, the way it goes there with a full backpack. Looked at once in a while.
-// true: it is on its way.
+// A bot that hunts alone and has run low rides to the nearest vendor that sells what it
+// needs for its level, the way it goes to a town with a full backpack. Looked at once in a
+// while. true: it is on its way.
 bool BotMgr::startFoodErrand(Player& bot, BotState& state)
 {
     FoodState& food = state.food;
@@ -5357,8 +5369,12 @@ bool BotMgr::startFoodErrand(Player& bot, BotState& state)
     if (state.sitting || !state.hasHome || !onContinent(bot) || !sBotFood.needsShopping(bot, state))
         return false;
 
-    TownSpot const* town = s_world.nearestFoodTown(bot.GetMapId(), bot.GetPosition(), state.plan.teamBit, FoodTripRange);
-    if (town == nullptr)
+    bool wantsFood = false;
+    bool wantsDrink = false;
+    sBotFood.needs(bot, state, wantsFood, wantsDrink);
+
+    FoodVendorSpot const* vendor = s_world.nearestFoodVendor(bot.GetMapId(), bot.GetPosition(), state.plan.teamBit, FoodTripRange, bot.getLevel(), wantsFood, wantsDrink);
+    if (vendor == nullptr)
     {
         sBotFood.noteNoTown(state);
         return false;
@@ -5370,7 +5386,7 @@ bool BotMgr::startFoodErrand(Player& bot, BotState& state)
     state.errand = 1;
     state.huntingGround = state.home;
     state.travelling = true;
-    state.travelTarget = town->foodPoints[Util::getRandomUInt(static_cast<uint32_t>(town->foodPoints.size()) - 1)];
+    state.travelTarget = vendor->pos;
     return true;
 }
 
@@ -5446,6 +5462,10 @@ void BotMgr::applyCensus(BotState& state, uint16_t mask, uint8_t missing)
     state.censusMissing = missing;
 }
 
+// A bot of a party, of a dungeon or raid group, or one that lives in a city gets its food and
+// drink like a player: from a vendor. When it has run low, has the money and is not in an
+// instance, it rides to the nearest vendor that sells what it needs, buys there and rides
+// back to where it was. true: the step of the bot is used.
 bool BotMgr::foodTrip(Player& bot, BotState& state)
 {
     FoodState& food = state.food;
@@ -5465,6 +5485,10 @@ bool BotMgr::foodTrip(Player& bot, BotState& state)
         if (!sBotFood.needsShopping(bot, state))
             return false;
 
+        bool wantsFood = false;
+        bool wantsDrink = false;
+        sBotFood.needs(bot, state, wantsFood, wantsDrink);
+
         // A group stocks up before it sets out and after its visit. While one of it is in the
         // dungeon or the raid nobody rides off for food: who is inside stays, who is outside
         // goes in. There a bot has what it brought, what the mage of its group gives it and
@@ -5475,20 +5499,38 @@ bool BotMgr::foodTrip(Player& bot, BotState& state)
             if (state.dungeonStage != 0)
                 return false;
 
+            // a group that gathers is not held up for a stock that is not used up yet: with
+            // half of what makes it go left, the bot goes after the visit
+            const uint32_t half = std::max<uint32_t>(worldConfig.bots.buyAtCount / 2, 1);
+            if (!(wantsFood && food.foodHave < half) && !(wantsDrink && food.drinkHave < half))
+                return false;
+
             Player* leader = plan.leaderGuid != bot.getGuidLow() ? sObjectMgr.getPlayer(plan.leaderGuid) : nullptr;
             if (leader != nullptr && leader->IsInWorld() && leader->GetMapId() == plan.dungeonMap)
                 return false;
 
+            // ... and not more than two of a group are away from the door at once. (Where
+            // the others are is read, nothing else of them.)
+            uint32_t away = 0;
             for (const uint64_t guid : state.partyGuids)
             {
                 Player* member = sObjectMgr.getPlayer(static_cast<uint32_t>(WoWGuid(guid).getCounter()));
-                if (member != nullptr && member->IsInWorld() && member->GetMapId() == plan.dungeonMap)
+                if (member == nullptr || !member->IsInWorld())
+                    continue;
+
+                if (member->GetMapId() == plan.dungeonMap)
                     return false;
+
+                if (member->GetMapId() != plan.homeMap || distance2d(member->GetPosition(), plan.home) > FoodAwayRange)
+                    ++away;
             }
+
+            if (away >= 2)
+                return false;
         }
 
-        TownSpot const* town = s_world.nearestFoodTown(bot.GetMapId(), bot.GetPosition(), state.plan.teamBit, FoodTripRange);
-        if (town == nullptr)
+        FoodVendorSpot const* vendor = s_world.nearestFoodVendor(bot.GetMapId(), bot.GetPosition(), plan.teamBit, FoodTripRange, bot.getLevel(), wantsFood, wantsDrink);
+        if (vendor == nullptr)
         {
             sBotFood.noteNoTown(state);
             return false;
@@ -5496,10 +5538,9 @@ bool BotMgr::foodTrip(Player& bot, BotState& state)
 
         food.tripStage = 1;
         food.tripTries = 0;
-        food.tripTown = town;
         food.tripMap = bot.GetMapId();
         food.tripBack = bot.GetPosition();
-        food.tripTarget = town->foodPoints[Util::getRandomUInt(static_cast<uint32_t>(town->foodPoints.size()) - 1)];
+        food.tripTarget = vendor->pos;
         food.tripUntil = now + FoodTripLimit;
         food.tripDistance = distance2d(bot.GetPosition(), food.tripTarget);
         sBotFood.noteTrip();
@@ -5519,7 +5560,6 @@ bool BotMgr::foodTrip(Player& bot, BotState& state)
         }
 
         food.tripStage = 0;
-        food.tripTown = nullptr;
         setMounted(bot, state, false);
         return false;
     }
@@ -5540,20 +5580,9 @@ bool BotMgr::foodTrip(Player& bot, BotState& state)
     {
         // A bot of a group makes no other trips to a town: what it looted fills its bags,
         // and into full bags nothing is bought. It sells first, the vendor is here.
-        if (food.tripTries == 0)
-        {
-            sBotFood.noteTripArrived();
-            sellAndRepair(bot);
-        }
-
-        // This vendor has nothing for it: a town can have more than one. A few of them are tried.
-        if (!sBotFood.buyNear(bot, state) && food.tripTown != nullptr && food.tripTown->foodPoints.size() > 1 && food.tripTries < 3)
-        {
-            ++food.tripTries;
-            food.tripTarget = food.tripTown->foodPoints[Util::getRandomUInt(static_cast<uint32_t>(food.tripTown->foodPoints.size()) - 1)];
-            food.tripDistance = distance2d(bot.GetPosition(), food.tripTarget);
-            return true;
-        }
+        sBotFood.noteTripArrived();
+        sellAndRepair(bot);
+        sBotFood.buyNear(bot, state);
 
         // one trip is what a group waits for: the next one is made after its visit, not before
         sBotFood.noteNoTown(state);
@@ -5565,7 +5594,6 @@ bool BotMgr::foodTrip(Player& bot, BotState& state)
     }
 
     food.tripStage = 0;
-    food.tripTown = nullptr;
     return false;
 }
 

@@ -469,6 +469,7 @@ public:
         uint32_t drinkCount;            // ... and drink
         uint32_t buyAtCount;            // below this many it buys again
         bool mageConjures;              // a mage makes its own food and water
+        bool foodStartItems;            // a bot without food or drink has some when it is seen first
         uint8_t freeRestPercent;        // percent of health and mana a resting bot gets per step without food, 0: none
     } bots;
 

@@ -303,6 +303,13 @@ FinderTotals BotDungeonFinder::getTotals() const
     totals.groups = m_groups.load(std::memory_order_relaxed);
     totals.dungeons = m_dungeons.load(std::memory_order_relaxed);
     totals.cleared = m_cleared.load(std::memory_order_relaxed);
+    totals.accepted = m_accepted.load(std::memory_order_relaxed);
+    totals.grouped = m_grouped.load(std::memory_order_relaxed);
+    totals.entered = m_entered.load(std::memory_order_relaxed);
+    totals.notTakenIn = m_notTakenIn.load(std::memory_order_relaxed);
+    totals.leftTime = m_leftTime.load(std::memory_order_relaxed);
+    totals.leftIdle = m_leftIdle.load(std::memory_order_relaxed);
+    totals.leftGroup = m_leftGroup.load(std::memory_order_relaxed);
 
     {
         std::lock_guard<std::mutex> guard(m_seatMutex);
@@ -645,6 +652,7 @@ void BotDungeonFinder::stepProposal(Player& bot, BotState& state)
         return;
     }
 
+    m_accepted.fetch_add(1, std::memory_order_relaxed);
     state.finderStage = static_cast<uint8_t>(FinderStage::Answered);
     state.finderIdle = 0;
     state.finderTimer = 1000;
@@ -667,6 +675,7 @@ void BotDungeonFinder::stepAnswered(Player& bot, BotState& state)
         }
 
         state.finderStage = static_cast<uint8_t>(FinderStage::Entering);
+        m_grouped.fetch_add(1, std::memory_order_relaxed);
         state.finderGroup = group->GetID();
         state.finderMap = static_cast<uint32_t>(dungeon->map);
         state.finderIdle = 0;
@@ -720,6 +729,7 @@ bool BotDungeonFinder::stepEntering(Player& bot, BotState& state)
     state.finderIdle += 1000;
     if (state.finderIdle >= EnterLimit)
     {
+        m_notTakenIn.fetch_add(1, std::memory_order_relaxed);
         // the dungeon does not take the bot
         giveUp(bot, state, true);
         return false;
@@ -742,6 +752,7 @@ void BotDungeonFinder::enterDungeon(Player& bot, BotState& state)
     // From here on the bot is a member of a dungeon party for the rest of the code: the party
     // has no door to walk to and no list of members, the group of the finder is its party.
     state.finderPlan = state.plan;
+    m_entered.fetch_add(1, std::memory_order_relaxed);
 
     Plan& plan = state.plan;
     plan.role = Role::Dungeon;
@@ -830,6 +841,7 @@ void BotDungeonFinder::stepInside(Player& bot, BotState& state)
     Group* group = bot.getGroup();
     if (!isFinderGroup(group) || group->GetID() != state.finderGroup)
     {
+        m_leftGroup.fetch_add(1, std::memory_order_relaxed);
         leaveDungeon(bot, state);
         return;
     }
@@ -837,6 +849,7 @@ void BotDungeonFinder::stepInside(Player& bot, BotState& state)
     // never in a dungeon for ever, and not in a group that has fallen apart
     if (state.finderTime >= worldConfig.bots.finderMaxDungeonMinutes * 60000 || group->MemberCount() < 3)
     {
+        (group->MemberCount() < 3 ? m_leftGroup : m_leftTime).fetch_add(1, std::memory_order_relaxed);
         leaveDungeon(bot, state);
         return;
     }
@@ -870,7 +883,10 @@ void BotDungeonFinder::stepInside(Player& bot, BotState& state)
         state.finderIdle += 3000;
 
     if (state.finderIdle >= IdleLimit)
+    {
+        m_leftIdle.fetch_add(1, std::memory_order_relaxed);
         leaveDungeon(bot, state);
+    }
 }
 
 void BotDungeonFinder::leaveDungeon(Player& bot, BotState& state)

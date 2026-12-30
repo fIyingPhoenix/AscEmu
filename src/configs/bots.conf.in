@@ -781,10 +781,13 @@
 #        low. A bot of a party, a dungeon or raid group, or one that stays in
 #        a city rides to the next town with a vendor of food or drink (up to
 #        2500 yards away) when it runs low, buys there and rides back, at
-#        most once in half an hour. Its party does not ride along. A dungeon
-#        or raid group does this before it goes in and after it has come out:
-#        while one of the group is inside nobody leaves for food, and in an
-#        instance nobody buys anything. A mage makes
+#        most once in half an hour. Its party does not ride along. The vendor
+#        is the nearest one that sells what the bot has run low on for its
+#        level. A dungeon or raid group does this before it goes in and after
+#        it has come out: while one of the group is inside nobody leaves for
+#        food, a member goes only when it has less than half of BuyAtCount
+#        left, and not while two others of its group are away from the door.
+#        In an instance nobody buys anything. A mage makes
 #        its own and hands some to the members of its group (see
 #        MageConjures). Food and drink a bot loots are kept.
 #        0: no bot uses food or drink. Then a resting bot only gets what the
@@ -830,6 +833,20 @@
 #        sells, and most bots rest without food at first.
 #        Range 0 - 20. Default: 2
 #
+#    StartItems
+#        1: a bot that is seen for the first time in a server run and carries
+#        no food gets FoodCount of the best food that vendors sell for its
+#        level, and a bot with mana that carries no drink gets DrinkCount of
+#        the best drink: what a character of its level has in its bags when
+#        it logs in. Once per bot and server run, and only for the kind it
+#        has none of. After that it buys from vendors as described above.
+#        Without it every bot begins with a ride to a town, and a bot that is
+#        in an instance when the server starts has nothing until its visit
+#        is over. The statistics count the items as "start items".
+#        0: nothing is put into the bags, a bot only has what it buys, loots
+#        and is given by a mage.
+#        Default: 1
+#
 #    FreeRestPercent
 #        Percent of its health and of its mana that a resting bot gets with
 #        every step of its decisions (about twice a second) without using
@@ -847,5 +864,6 @@
          DrinkCount      = "20"
          BuyAtCount      = "4"
          StartStocks     = "2"
+         StartItems      = "1"
          MageConjures    = "1"
          FreeRestPercent = "0">

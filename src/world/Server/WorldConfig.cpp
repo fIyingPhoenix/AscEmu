@@ -692,6 +692,7 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.drinkCount = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotFood", "DrinkCount", 20), 0, 200));
         bots.buyAtCount = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotFood", "BuyAtCount", 4), 0, 100));
         bots.mageConjures = file.getBoolDefault("BotFood", "MageConjures", true);
+        bots.foodStartItems = file.getBoolDefault("BotFood", "StartItems", true);
         bots.freeRestPercent = static_cast<uint8_t>(std::clamp(file.getIntDefault("BotFood", "FreeRestPercent", 0), 0, 25));
     }
     if (layering.maxPlayersPerLayer == 0)

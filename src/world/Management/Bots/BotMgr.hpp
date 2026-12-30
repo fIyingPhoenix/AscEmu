@@ -361,6 +361,7 @@ namespace Bots
         uint64_t firstPet = 0;
         uint64_t attackerPatrol = 0;        // ... and by a creature that walks around
         uint64_t attackerStanding = 0;      // ... or by one that stands at its place
+        uint64_t walkSkips = 0;             // ways of a group to a pack that it gave up as no way
         uint64_t membersSummoned = 0;       // members a party called to the door of its dungeon
         uint64_t wipes = 0;                 // times a whole group died in a dungeon
         uint64_t bossKills = 0;             // bosses that groups killed
@@ -378,7 +379,7 @@ namespace Bots
         uint64_t finishedBossKnown = 0;     // ... of this many that stood on their way
         uint64_t leftBossKills = 0;         // the same for the visits that ended with bosses alive
         uint64_t leftBossKnown = 0;
-        std::array<uint64_t, 10> groupTime{}; // ms of the groups in dungeons, by what they did: see TimeKind in BotMgr.cpp
+        std::array<uint64_t, 11> groupTime{}; // ms of the groups in dungeons, by what they did: see TimeKind in BotMgr.cpp
         std::array<int64_t, 16> census{};   // bots by what they are now, see updateCensus()
         std::array<int64_t, 2> gateMissing{};   // members the leaders wait for at the door: dungeons, raids
         std::array<uint64_t, 3> bossFirstDeaths{}; // wipes at a boss by who died first: tank, healer, damage
@@ -647,6 +648,7 @@ private:
     std::atomic<uint64_t> m_attackerPatrol = 0;
     std::atomic<uint64_t> m_attackerStanding = 0;
     std::atomic<uint64_t> m_membersSummoned = 0;
+    std::atomic<uint64_t> m_walkSkips = 0;
     std::atomic<uint64_t> m_wipes = 0;
     std::atomic<uint64_t> m_bossKills = 0;
     std::atomic<uint64_t> m_bossPulls = 0;
@@ -663,7 +665,7 @@ private:
     std::atomic<uint64_t> m_finishedBossKnown = 0;
     std::atomic<uint64_t> m_leftBossKills = 0;
     std::atomic<uint64_t> m_leftBossKnown = 0;
-    std::array<std::atomic<uint64_t>, 10> m_groupTime{};         // index: what the group does, see BotMgr.cpp
+    std::array<std::atomic<uint64_t>, 11> m_groupTime{};         // index: what the group does, see BotMgr.cpp
     std::array<std::atomic<int64_t>, 16> m_census{};            // index: the bit of BotState::censusMask
     std::array<std::atomic<int64_t>, 2> m_gateMissing{};        // index: dungeons, raids
     std::array<std::atomic<uint64_t>, 3> m_bossFirstDeaths{};   // index: tank, healer, damage
