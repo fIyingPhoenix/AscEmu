@@ -54,12 +54,11 @@ void MapMgr::initialize()
     // without a lock. All maps are entered now: a map that was added by the thread of the
     // first dungeon of its kind moved the list under the readers and crashed them.
     {
+        // the store is keyed by map id and its size is the number of maps, not the highest id
         std::vector<uint32_t> mapIds;
-        for (uint32_t i = 0; i < sMapStore.getNumRows(); ++i)
-        {
-            if (const auto* entry = sMapStore.lookupEntry(i))
-                mapIds.push_back(i);
-        }
+        mapIds.reserve(sMapStore.size());
+        for (const auto& mapEntry : sMapStore)
+            mapIds.push_back(mapEntry.first);
         VMAP::VMapFactory::createOrGetVMapManager()->InitializeThreadUnsafe(mapIds);
     }
 
