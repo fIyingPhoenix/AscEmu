@@ -527,6 +527,8 @@ public:
     uint32_t m_underwaterState = 0;
     uint32_t m_underwaterLastDamage;
 
+    uint32_t m_raidBrowserTimer = 0;            // ms until the raid browser looks at the player again
+
     void handleKnockback(Object* caster, float horizontal, float vertical) override;
 
     bool teleport(const LocationVector& vec, WorldMap* map);

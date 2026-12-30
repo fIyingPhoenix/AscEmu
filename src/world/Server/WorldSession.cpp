@@ -26,6 +26,7 @@
 #include "Network/WorldPacket.hpp"
 #include "Objects/Item.hpp"
 #include "Exceptions/PlayerExceptions.hpp"
+#include "Management/LFG/RaidBrowser.hpp"
 #include "Management/ItemInterface.h"
 #include "Management/Battleground/Battleground.hpp"
 #include "Storage/MySQLDataStore.hpp"
@@ -301,6 +302,7 @@ void WorldSession::LogoutPlayer(bool Save)
         _player->setFaction(_player->getInitialFactionId());
 
         sObjectMgr.removePlayer(_player);
+        sRaidBrowser.removePlayer(_player->getGuid());
         _player->m_isReadyToBeRemoved = true;
 
         sHookInterface.OnLogout(pPlayer);
