@@ -51,25 +51,29 @@ namespace
     constexpr uint32_t IdleLimit = 300000;          // ms without a fight after which a bot leaves
     constexpr uint32_t ExitRetry = 15000;           // ms after which the way out is asked for again
 
-    struct RandomDungeon
+    struct FinderDungeon
     {
         uint32_t id;
         uint32_t minLevel;
         uint32_t maxLevel;
     };
 
-    std::vector<RandomDungeon> const& randomDungeons()
+    // The dungeons the bots queue for: by name, not at random. A random one can be any
+    // dungeon of its list, and the bots only go where their parties go too: where a group
+    // with their equipment can fight, see BotWorld.
+    std::vector<FinderDungeon> const& finderDungeons()
     {
-        // read by the first bot that asks, the stores are loaded long before
-        static const std::vector<RandomDungeon> s_list = []()
+        // read by the first bot that asks, the stores and the world of the bots are loaded long before
+        static const std::vector<FinderDungeon> s_list = []()
         {
-            std::vector<RandomDungeon> list;
+            std::vector<FinderDungeon> list;
             for (uint32_t i = 0; i < sLFGDungeonStore.getNumRows(); ++i)
             {
                 WDB::Structures::LFGDungeonEntry const* dungeon = sLFGDungeonStore.lookupEntry(i);
 
                 // a group of the finder enters on normal difficulty: no heroic ones
-                if (dungeon != nullptr && dungeon->type == LFG_TYPE_RANDOM && dungeon->difficulty == 0)
+                if (dungeon != nullptr && dungeon->type == LFG_TYPE_DUNGEON && dungeon->difficulty == 0 && dungeon->map > 0
+                    && BotMgr::isDungeonForBots(static_cast<uint32_t>(dungeon->map)))
                     list.push_back({ dungeon->ID, dungeon->minlevel, dungeon->maxlevel });
             }
             return list;
@@ -78,19 +82,22 @@ namespace
         return s_list;
     }
 
-    /// a random dungeon for this level, 0: there is none
+    /// A dungeon for this level, 0: there is none. Of those that fit the one that starts at
+    /// the highest level: the bots of a level wait for the same one, and it is one of their
+    /// level and not one they have outgrown.
     uint32_t pickDungeon(uint32_t level)
     {
-        uint32_t fitting[8] = {};
-        uint32_t count = 0;
-
-        for (RandomDungeon const& dungeon : randomDungeons())
+        FinderDungeon const* best = nullptr;
+        for (FinderDungeon const& dungeon : finderDungeons())
         {
-            if (dungeon.minLevel <= level && level <= dungeon.maxLevel && count < 8)
-                fitting[count++] = dungeon.id;
+            if (dungeon.minLevel > level || level > dungeon.maxLevel)
+                continue;
+
+            if (best == nullptr || dungeon.minLevel > best->minLevel || (dungeon.minLevel == best->minLevel && dungeon.id < best->id))
+                best = &dungeon;
         }
 
-        return count == 0 ? 0 : fitting[Util::getRandomUInt(count - 1)];
+        return best != nullptr ? best->id : 0;
     }
 
     bool onContinent(Player& bot)
@@ -270,6 +277,7 @@ FinderTotals BotDungeonFinder::getTotals() const
     totals.joins = m_joins.load(std::memory_order_relaxed);
     totals.groups = m_groups.load(std::memory_order_relaxed);
     totals.dungeons = m_dungeons.load(std::memory_order_relaxed);
+    totals.cleared = m_cleared.load(std::memory_order_relaxed);
     return totals;
 }
 
@@ -873,6 +881,11 @@ void BotDungeonFinder::leaveDungeon(Player& bot, BotState& state)
     state.doorTimer = 0;
 
     queueExit(bot, state, true);
+}
+
+void BotDungeonFinder::countCleared()
+{
+    m_cleared.fetch_add(1, std::memory_order_relaxed);
 }
 
 void BotDungeonFinder::abandon(Player& bot, BotState& state)

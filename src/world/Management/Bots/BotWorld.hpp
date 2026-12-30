@@ -151,6 +151,9 @@ namespace Bots
         /// the quest table is made: the two lists are not needed any more
         void releaseSpawnLists();
         [[nodiscard]] DungeonSpot const* pickDungeon(std::mt19937& rng) const;
+
+        /// a dungeon the parties of the bots go to (any thread)
+        [[nodiscard]] bool hasDungeon(uint32_t mapId) const;
         /// a raid that needs no quest or key to get in
         [[nodiscard]] DungeonSpot const* pickRaid(std::mt19937& rng) const;
 

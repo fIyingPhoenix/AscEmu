@@ -31,6 +31,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include <cmath>
 #include <map>
 #include <set>
+#include <string>
 #include <tuple>
 #include <unordered_map>
 
@@ -578,6 +579,20 @@ namespace Bots
                 m_dungeons.push_back(dungeon);
         }
 
+        // which ones the bots go to, by map
+        {
+            std::string dungeonMaps;
+            for (DungeonSpot const& dungeon : m_dungeons)
+                dungeonMaps += std::to_string(dungeon.mapId) + ' ';
+
+            std::string raidMaps;
+            for (DungeonSpot const& raid : m_raids)
+                raidMaps += std::to_string(raid.mapId) + ' ';
+
+            sLogger.info("TestBots : dungeons of the bots: {}", dungeonMaps);
+            sLogger.info("TestBots : raids of the bots: {}", raidMaps);
+        }
+
         // what the class trainers teach
         std::set<std::pair<uint32_t, uint32_t>> classSets;
         for (const auto& [entry, properties] : *sMySQLStore.getCreaturePropertiesStore())
@@ -773,6 +788,11 @@ namespace Bots
     DungeonSpot const* BotWorld::pickRaid(std::mt19937& rng) const
     {
         return m_raids.empty() ? nullptr : &m_raids[rng() % m_raids.size()];
+    }
+
+    bool BotWorld::hasDungeon(uint32_t mapId) const
+    {
+        return std::any_of(m_dungeons.begin(), m_dungeons.end(), [mapId](DungeonSpot const& dungeon) { return dungeon.mapId == mapId; });
     }
 
     DungeonSpot const* BotWorld::pickDungeon(std::mt19937& rng) const

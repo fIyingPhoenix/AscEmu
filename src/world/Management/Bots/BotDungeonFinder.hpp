@@ -53,6 +53,7 @@ namespace Bots
         uint64_t joins = 0;         // times a bot joined the queue
         uint64_t groups = 0;        // groups with bots that the finder formed
         uint64_t dungeons = 0;      // dungeons that such a group finished
+        uint64_t cleared = 0;       // dungeons such a group went through to the end without the reward of the finder
     };
 
     class BotDungeonFinder
@@ -84,6 +85,10 @@ namespace Bots
         /// Map thread: the bot gives up the dungeon of the finder it plays, it leaves its
         /// group and the dungeon like at the end of its time there.
         void abandon(Player& bot, BotState& state);
+
+        /// The group has been everywhere in its dungeon and killed a boss, and the finder has
+        /// not called it finished. Called by the one who goes first, once. (map thread)
+        void countCleared();
 
         /// Any thread: a group is offered to a bot, or the offer has changed. What the
         /// packet of the proposal is for a client.
@@ -132,6 +137,7 @@ namespace Bots
         std::atomic<uint64_t> m_joins = 0;
         std::atomic<uint64_t> m_groups = 0;
         std::atomic<uint64_t> m_dungeons = 0;
+        std::atomic<uint64_t> m_cleared = 0;
     };
 }
 

@@ -53,6 +53,7 @@ namespace
 
     constexpr uint8_t UpkeepHealBelow = 80;
     constexpr int32_t TankHealBias = 25;        // percent of health a tank counts lower than it is for a healer
+    constexpr uint8_t TankSafeAbove = 70;       // ... while it is below this: above it everybody else who is hurt comes first
     constexpr int32_t SelfHealBias = 10;        // ... and the healer itself
     constexpr uint8_t NoDotsBelow = 20;
 
@@ -1100,7 +1101,7 @@ namespace
             if (!isOwn && healthPct >= worldConfig.bots.bigHealAtPercent)
                 continue;
 
-            const int32_t score = static_cast<int32_t>(healthPct) - (isTank ? TankHealBias : 0);
+            const int32_t score = static_cast<int32_t>(healthPct) - (isTank && healthPct < TankSafeAbove ? TankHealBias : 0);
             if (score < lowestScore)
             {
                 lowestScore = score;
@@ -1479,11 +1480,12 @@ bool Bots::castInFight(Player& bot, BotState& state, Unit& victim)
         return false;
 
     // f. three or more enemies together: area damage. In a party with a tank not in the first
-    // seconds of a fight: the tank needs them to get the whole pack on itself.
+    // seconds of a fight: the tank needs them to get the whole pack on itself. The tank
+    // itself from two enemies on: what it hits with it stays on it.
     const bool tankHoldsPack = role == CombatRole::Tank || state.tankGuid == 0 ||
         turn.now - state.fightStartedAt >= worldConfig.bots.threatSeconds * 1000;
 
-    if (state.enemyCount >= 3 && tankHoldsPack)
+    if (state.enemyCount >= (role == CombatRole::Tank ? 2u : 3u) && tankHoldsPack)
     {
         for (BookSpell& entry : book.of(SpellCategory::AreaDamage))
         {

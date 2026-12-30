@@ -134,8 +134,11 @@ namespace
     constexpr float GroundSearchRange = 30.0f;      // yards in which a bot looks for harmful areas on the ground
     constexpr uint32_t BackOffTime = 2500;          // ms a bot leaves a creature that turned to it to the tank
     constexpr uint32_t BackOffEvery = 10000;        // ... and not more often than this
-    constexpr float HealerTankRange = 30.0f;        // yards a healer stays within its tank
-    constexpr float HealerTankDistance = 15.0f;     // ... and how near it goes when it has to move
+    constexpr float HealerTankRange = 20.0f;        // yards a healer stays within its tank
+    constexpr float HealerTankDistance = 12.0f;     // ... and how near it goes when it has to move
+    constexpr float RangedTankRange = 20.0f;        // the same for who fights from a distance
+    constexpr float RangedTankDistance = 12.0f;
+    constexpr float AvoidRange = 60.0f;             // yards around a place the group leaves out
 
     // everybody queues for the same battleground, a new one every twenty minutes
     constexpr uint32_t BattlegroundTypes[] = { 2, 3, 7 };  // Warsong Gulch, Arathi Basin, Eye of the Storm
@@ -1007,9 +1010,9 @@ void BotMgr::update(uint32_t diff)
     if (writeLog)
     {
         const Totals totals = getTotals();
-        sLogger.info("TestBots : {} bots, {} in world, kills {}, casts {}, looted items {}, looted copper {}, deaths {}, walks {}, flights {}, transport rides {}, portals {}, teleport fallbacks {}, finder joins {}, finder groups {}, finder dungeons {}",
+        sLogger.info("TestBots : {} bots, {} in world, kills {}, casts {}, looted items {}, looted copper {}, deaths {}, walks {}, flights {}, transport rides {}, portals {}, teleport fallbacks {}, finder joins {}, finder groups {}, finder dungeons {}, finder dungeons cleared {}",
             totals.bots, totals.inWorld, totals.kills, totals.casts, totals.lootedItems, totals.lootedCopper, totals.deaths, totals.walks,
-            totals.flights, totals.transportRides, totals.portals, totals.teleportFallbacks, totals.finderJoins, totals.finderGroups, totals.finderDungeons);
+            totals.flights, totals.transportRides, totals.portals, totals.teleportFallbacks, totals.finderJoins, totals.finderGroups, totals.finderDungeons, totals.finderCleared);
 
         if (m_realistic && worldConfig.bots.auctionEnabled)
             sLogger.info("TestBots : auction house: auctions posted {}, auctions bought {}, mails taken {}", totals.auctionsPosted, totals.auctionsBought, totals.mailsTaken);
@@ -1024,8 +1027,8 @@ void BotMgr::update(uint32_t diff)
             sLogger.info("TestBots : players: invites accepted {}, invites declined {}, whisper commands {}", totals.invitesAccepted, totals.invitesDeclined, totals.whisperCommands);
 
         if (m_realistic)
-            sLogger.info("TestBots : dungeons: pulls {}, wipes {}, bosses killed {}, party dungeons finished {}, party dungeons given up {}",
-                totals.pulls, totals.wipes, totals.bossKills, totals.dungeonsFinished, totals.dungeonsGivenUp);
+            sLogger.info("TestBots : dungeons: pulls {}, wipes {}, bosses killed {}, party dungeons finished {}, party dungeons given up {}, places skipped {}",
+                totals.pulls, totals.wipes, totals.bossKills, totals.dungeonsFinished, totals.dungeonsGivenUp, totals.placesSkipped);
 
         if (m_realistic)
             sLogger.info("TestBots : deaths solo={} city={} party={} dungeon={} raid={} pvp={} | on the way={}",
@@ -1123,6 +1126,8 @@ Totals BotMgr::getTotals() const
     totals.finderJoins = finder.joins;
     totals.finderGroups = finder.groups;
     totals.finderDungeons = finder.dungeons;
+    totals.finderCleared = finder.cleared;
+    totals.placesSkipped = m_placesSkipped.load();
 
     const AuctionTotals auction = sBotAuction.getTotals();
     totals.auctionsPosted = auction.posted;
@@ -1459,6 +1464,13 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
         restHealth = std::max(restHealth, worldConfig.bots.pullHealthPercent);
         if (state.combatRole == CombatRole::Healer)
             restMana = std::max(restMana, worldConfig.bots.pullManaPercent);
+
+        // the group has wiped here: the next try is made rested, not just rested enough
+        if (state.wipes != 0)
+        {
+            restHealth = std::max<uint8_t>(restHealth, 95);
+            restMana = std::max<uint8_t>(restMana, 90);
+        }
     }
 
     if (state.sitting)
@@ -2295,8 +2307,14 @@ void BotMgr::updateDungeonMember(Player& bot, BotState& state, uint32_t thinkTim
 // the other members on its map (where they are, their health, their target), nothing is
 // written into the state of another bot.
 
+bool BotMgr::isDungeonForBots(uint32_t mapId)
+{
+    return s_world.hasDungeon(mapId);
+}
+
 void BotMgr::clearDungeonVisit(BotState& state)
 {
+    state.avoidCount = 0;
     state.groupTimer = 0;
     state.groupWait = 0;
     state.clearTimer = 0;
@@ -2501,8 +2519,9 @@ void BotMgr::quitDungeon(Player& bot, BotState& state)
 
 BotMgr::GroupNeed BotMgr::checkGroup(Player& bot, BotState const& state) const
 {
-    const uint8_t pullHealth = worldConfig.bots.pullHealthPercent;
-    const uint8_t pullMana = worldConfig.bots.pullManaPercent;
+    // (after a wipe the next try is made rested, see updateRealistic())
+    const uint8_t pullHealth = state.wipes != 0 ? std::max<uint8_t>(worldConfig.bots.pullHealthPercent, 90) : worldConfig.bots.pullHealthPercent;
+    const uint8_t pullMana = state.wipes != 0 ? std::max<uint8_t>(worldConfig.bots.pullManaPercent, 85) : worldConfig.bots.pullManaPercent;
     const float groupRange = worldConfig.bots.groupRange;
 
     GroupNeed need = GroupNeed::Ready;
@@ -2580,6 +2599,17 @@ Creature* BotMgr::findPull(Player& bot, BotState const& state, Creature*& walkTo
             if (std::find(state.skipGuids.begin(), state.skipGuids.end(), creature->getGuid()) != state.skipGuids.end())
                 continue;
 
+            // where the group wiped too often
+            bool isAvoided = false;
+            for (uint8_t i = 0; i < state.avoidCount; ++i)
+            {
+                if (distance2d(creature->GetPosition(), state.avoidSpots[i]) < AvoidRange)
+                    isAvoided = true;
+            }
+
+            if (isAvoided)
+                continue;
+
             // (whether the bot sees it does not count here: it is far away. It is pulled when it is seen.)
             if (!bot.isValidAttackableTarget(creature, nullptr, false))
                 continue;
@@ -2618,7 +2648,8 @@ Creature* BotMgr::findPull(Player& bot, BotState const& state, Creature*& walkTo
             company += other.creature->GetCreatureProperties()->Rank != 0 ? 1.5f : 1.0f;
         }
 
-        pack.score = pack.distance + PackPenalty * company;
+        // (after a wipe the smaller pack counts for more: the group tries another one first)
+        pack.score = pack.distance + PackPenalty * static_cast<float>(1 + std::min<uint8_t>(state.wipes, 3)) * company;
     }
 
     std::sort(s_packs.begin(), nearestEnd, [](Pack const& left, Pack const& right) { return left.score < right.score; });
@@ -2645,7 +2676,16 @@ Unit* BotMgr::findGroupTarget(Player& bot, BotState const& state) const
     bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Creature>(bot.GetPosition(), GroupFightRange, s_fighting);
 
     const uint64_t ownGuid = bot.getGuid();
-    const bool isSecondTank = state.combatRole == CombatRole::Tank && state.tankGuid != 0;
+    const bool isTank = state.combatRole == CombatRole::Tank;
+
+    // everybody else fights what the tank fights, then what the tank holds
+    uint64_t tankTarget = 0;
+    if (!isTank && state.tankGuid != 0)
+    {
+        Player* tank = bot.getWorldMapPlayer(state.tankGuid);
+        if (tank != nullptr && tank->IsInWorld() && tank->isAlive())
+            tankTarget = tank->getTargetGuid();
+    }
 
     Creature* best = nullptr;
     uint32_t bestTier = 0;
@@ -2663,9 +2703,21 @@ Unit* BotMgr::findGroupTarget(Player& bot, BotState const& state) const
         if (!bot.isValidAttackableTarget(creature))
             continue;
 
+        // A tank takes what is on somebody who is not a tank, on a healer first: that is how
+        // it goes from one creature of a pack to the next.
         uint32_t tier = 2;
-        if (isSecondTank && targetGuid != state.tankGuid)
-            tier = containsGuid(state.healerGuids, targetGuid) ? 0 : 1;
+        if (isTank)
+        {
+            if (targetGuid != ownGuid && targetGuid != state.tankGuid)
+                tier = containsGuid(state.healerGuids, targetGuid) ? 0 : 1;
+        }
+        else if (state.tankGuid != 0)
+        {
+            if (creature->getGuid() == tankTarget)
+                tier = 0;
+            else if (targetGuid == state.tankGuid)
+                tier = 1;
+        }
 
         const uint32_t health = creature->getHealth();
         const bool isBetter = best == nullptr || tier < bestTier
@@ -2893,10 +2945,12 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
     {
         // (a group of the dungeon finder that the finder has not rewarded leaves it this way,
         // and has given it up)
-        if (isParty && state.bossKills != 0)
+        if (state.bossKills == 0)
+            ++m_dungeonsGivenUp;
+        else if (isParty)
             ++m_dungeonsFinished;
         else
-            ++m_dungeonsGivenUp;
+            sBotDungeonFinder.countCleared();
 
         state.dungeonQuit = true;
     }
@@ -3115,12 +3169,37 @@ bool BotMgr::handleDungeonDeath(Player& bot, BotState& state, uint32_t thinkTime
             ++m_wipes;
 
         // too often at the same place: the group gives the dungeon up when it stands again
-        if (state.wipes >= worldConfig.bots.maxWipes)
+        // Too often at the same place. The one who goes first decides, the others go where
+        // it goes: the place is left out and the group goes on with the rest of the dungeon.
+        // (What stands behind a boss that is left out is found unreachable and left out too.)
+        // Only when that has happened a few times the dungeon is given up.
+        bool leads = false;
+        if (state.wipes >= worldConfig.bots.maxWipes && dungeonGuide(bot, state, leads) == nullptr && leads)
         {
-            if (isLowestHere)
-                ++m_dungeonsGivenUp;
+            if (state.avoidCount < state.avoidSpots.size())
+            {
+                state.avoidSpots[state.avoidCount++] = fell;
 
-            state.dungeonQuit = true;
+                if (Bots::DungeonRoute const* route = s_world.routeOf(bot.GetMapId()))
+                {
+                    const size_t count = std::min(route->points.size(), Bots::DungeonRoute::Limit);
+                    for (size_t i = 0; i < count; ++i)
+                    {
+                        Bots::RoutePoint const& point = route->points[i];
+                        if (distance2d(LocationVector(point.x, point.y, point.z, 0.0f), fell) < AvoidRange)
+                            state.routeDone[i / 64] |= uint64_t{ 1 } << (i % 64);
+                    }
+                }
+
+                state.wipes = 0;
+                state.hasWipeSpot = false;
+                ++m_placesSkipped;
+            }
+            else
+            {
+                ++m_dungeonsGivenUp;
+                state.dungeonQuit = true;
+            }
         }
     }
 
@@ -4045,6 +4124,18 @@ void BotMgr::fightClassPlay(Player& bot, BotState& state, Unit& victim)
         fromRange = true;
     else if (role != CombatRole::Tank)
         fromRange = fightsFromRange(bot) && Bots::hasRangedAttack(state.book) && bot.getPowerPct(bot.getPowerType()) >= 15;
+
+    // Who fights from a distance stays with the tank: at its full range it stands alone, next
+    // to the pack behind it, and what comes for it is far from the tank.
+    if (fromRange && role == CombatRole::Damage && state.tankGuid != 0)
+    {
+        Player* tank = bot.getWorldMapPlayer(state.tankGuid);
+        if (tank != nullptr && tank->IsInWorld() && tank->isAlive() && bot.CalcDistance(tank) > RangedTankRange && bot.CalcDistance(tank) < worldConfig.bots.leashRange)
+        {
+            moveNear(bot, state, *tank, RangedTankDistance);
+            return;
+        }
+    }
 
     if (fromRange)
     {

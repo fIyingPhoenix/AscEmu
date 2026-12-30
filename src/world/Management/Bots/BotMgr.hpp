@@ -205,6 +205,8 @@ namespace Bots
         uint32_t routeTimer = 0;            // ms it has not come nearer to that place
         float routeBest = 0.0f;             // how near it has come
         uint32_t behindAt = 0;              // ms time it last went behind its victim
+        std::array<LocationVector, 3> avoidSpots{}; // where the group wiped too often: left out from now on
+        uint8_t avoidCount = 0;
         bool dungeonQuit = false;           // the dungeon is finished or given up: on the way out
         uint32_t dungeonPause = 0;          // leader: ms outside before the party goes in again
         bool dungeonReset = false;          // leader: the dungeon is reset before the party goes in again
@@ -273,6 +275,8 @@ namespace Bots
         uint64_t finderJoins = 0;           // times a bot joined the queue of the dungeon finder
         uint64_t finderGroups = 0;          // groups with bots that the dungeon finder made
         uint64_t finderDungeons = 0;        // dungeons that such a group finished
+        uint64_t finderCleared = 0;         // dungeons such a group went through without the reward of the finder
+        uint64_t placesSkipped = 0;         // places in a dungeon a group left out after it had wiped there too often
         uint64_t pulls = 0;                 // packs a group in a dungeon pulled
         uint64_t wipes = 0;                 // times a whole group died in a dungeon
         uint64_t bossKills = 0;             // bosses that groups killed
@@ -351,6 +355,9 @@ public:
 
     /// forgets what a bot remembers of its visit to a dungeon (map thread of the bot)
     static void clearDungeonVisit(Bots::BotState& state);
+
+    /// a dungeon the parties of the bots go to: one a group of bots can fight in (any thread)
+    [[nodiscard]] static bool isDungeonForBots(uint32_t mapId);
 
     [[nodiscard]] Bots::Totals getTotals() const;
     /// "map 0 instance 0: 12 bots" lines for .bot status
@@ -492,6 +499,7 @@ private:
     std::atomic<uint64_t> m_pulls = 0;
     std::atomic<uint64_t> m_wipes = 0;
     std::atomic<uint64_t> m_bossKills = 0;
+    std::atomic<uint64_t> m_placesSkipped = 0;
     std::atomic<uint64_t> m_dungeonsFinished = 0;
     std::atomic<uint64_t> m_dungeonsGivenUp = 0;
     std::atomic<uint64_t> m_bgQueues = 0;
