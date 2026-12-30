@@ -6,9 +6,9 @@
 #    quotes, save the file and restart the world server.
 #
 #    A setting that is missing takes its default, so a line can be deleted.
-#    The file has eleven blocks: Bots, BotActivities, BotCombat, BotDungeons,
+#    The file has twelve blocks: Bots, BotActivities, BotCombat, BotDungeons,
 #    BotBehaviour, BotGear, BotTravel, BotDungeonFinder, BotAuction,
-#    BotProfessions, BotQuests.
+#    BotProfessions, BotQuests, BotSocial.
 #    A setting only counts in the block it is listed under.
 #
 ################################################################################
@@ -633,3 +633,83 @@
            MaxQuests      = "5"
            GiverRange     = "400"
            AbandonMinutes = "20">
+
+################################################################################
+# BotSocial
+#
+#    A player can play together with the bots. A bot that hunts alone or
+#    stands in a city, and that is free (in no group, not in the dungeon
+#    finder, not in or queued for a battleground, not on a flight or a ship),
+#    accepts the group invitation of a player of its faction after a moment.
+#    Every other bot declines, the player sees the usual message.
+#
+#    In the group the bot follows the player: the leader of the group when
+#    that is a player, else the player who invited it. It mounts when the
+#    player is mounted, fights what the player fights and what attacks the
+#    group, loots, and heals, buffs and resurrects the members like a member
+#    of a bot party (see BotCombat). A group without a tank gets one when a
+#    bot can tank, a group without a healer gets one when a bot can heal;
+#    the player counts as damage dealer unless the dungeon finder gave it
+#    another role. When the player goes to another map, into a dungeon or is
+#    teleported, the bot comes after it once the player has arrived. It
+#    accepts a summon and a resurrection, answers a ready check and the role
+#    check and the proposal of the dungeon finder, and declines a duel, a
+#    trade, a guild invitation and a guild charter.
+#
+#    The bot leaves the group when the player removes it, the group is
+#    disbanded, no player of the group is online any more, or the player
+#    has not been on its map for LeaveAfterMinutes. It then goes back to
+#    what it did before. It does not log out while it is with a player.
+#
+#    The player of its group gives it orders by whisper:
+#        follow   come along again (after stay)
+#        stay     stand here, still fight what attacks the group
+#        attack   attack my target now
+#        tank     take the role of the tank
+#        heal     take the role of the healer
+#        dps      take the role of a damage dealer
+#        loot     loot the corpses around you
+#        leave    leave the group
+#        help     list these orders
+#
+#    AcceptInvites
+#        1: free bots accept the group invitation of a player.
+#        0: every bot declines.
+#        Default: 1
+#
+#    InvitePercent
+#        Chance in percent that a free bot accepts an invitation. Below 100
+#        some invitations are declined, like by players who are busy.
+#        Range 0 - 100.
+#        Default: 100
+#
+#    FollowDistance
+#        Yards a bot stays behind the player it follows. Range 2 - 15.
+#        Default: 4
+#
+#    WhisperCommands
+#        1: a bot does what the player of its group whispers to it (the list
+#           above).
+#        0: whispers are not read as orders.
+#        Default: 1
+#
+#    ChatReplies
+#        1: a bot answers a whisper it does not understand with a short line
+#           now and then, at most once in a while for the same player, and
+#           says a word when it declines a guild invitation or leaves.
+#        0: a bot only answers orders.
+#        Default: 1
+#
+#    LeaveAfterMinutes
+#        Minutes the player may be on another map, where the bot cannot come
+#        after it, before the bot leaves the group. Range 1 - 60.
+#        Default: 5
+#
+################################################################################
+
+<BotSocial AcceptInvites     = "1"
+           InvitePercent     = "100"
+           FollowDistance    = "4"
+           WhisperCommands   = "1"
+           ChatReplies       = "1"
+           LeaveAfterMinutes = "5">

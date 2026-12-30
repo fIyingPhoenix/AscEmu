@@ -4,6 +4,7 @@ This file is released under the MIT license. See README-MIT for more information
 */
 
 #include "Logging/Logger.hpp"
+#include "Management/Bots/BotSocial.hpp"
 #include "Server/Packets/CmsgGroupInvite.h"
 #include "Server/Packets/SmsgGroupInvite.h"
 #include "Server/Packets/SmsgPartyCommandResult.h"
@@ -232,6 +233,10 @@ void WorldSession::handleGroupInviteOpcode(WorldPacket& recvPacket)
     sendManagedPacket(managedPacket);
 
     invitedPlayer->setGroupInviterId(_player->getGuidLow());
+
+    // a test bot has no client that shows the invitation: its own code answers it
+    if (Bots::BotState* botState = invitedPlayer->getSession()->getBotState())
+        sBotSocial.onGroupInvite(*botState, _player->getGuidLow());
 }
 
 
@@ -717,7 +722,13 @@ void WorldSession::handleReadyCheckOpcode(WorldPacket& recvPacket)
                 {
                     const auto memberPlayer = sObjectMgr.getPlayer(memberInfo->guid);
                     if (memberPlayer != nullptr && memberPlayer->getSession() != nullptr)
+                    {
+                        // a test bot has no client that asks whether it is ready: its own code answers
+                        if (Bots::BotState* botState = memberPlayer->getSession()->getBotState())
+                            sBotSocial.onReadyCheck(*botState, _player->getGuidLow(), false);
+
                         continue;
+                    }
 
                     MsgRaidReadyCheckConfirm offlineConfirm(memberInfo->guid, 0);
 
@@ -796,7 +807,13 @@ void WorldSession::handleRaidReadyCheckOpcode(WorldPacket& /*recvPacket*/)
         {
             const auto memberPlayer = sObjectMgr.getPlayer(memberInfo->guid);
             if (memberPlayer != nullptr && memberPlayer->getSession() != nullptr)
+            {
+                // a test bot has no client that asks whether it is ready: its own code answers
+                if (Bots::BotState* botState = memberPlayer->getSession()->getBotState())
+                    sBotSocial.onReadyCheck(*botState, _player->getGuidLow(), true);
+
                 continue;
+            }
 
             group->readyCheckMemberResponded(memberInfo->guid);
 

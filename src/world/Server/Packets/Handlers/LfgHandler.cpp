@@ -5,6 +5,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "Logging/Logger.hpp"
 #include "Management/Bots/BotDungeonFinder.hpp"
+#include "Management/Bots/BotSocial.hpp"
 #include "Management/Group.h"
 #include "Management/ObjectMgr.hpp"
 #include "Storage/WDB/WDBStores.hpp"
@@ -265,6 +266,13 @@ void WorldSession::sendLfgRoleCheckUpdate(const LfgRoleCheck* pRoleCheck)
         return;
 
     ASSERT(pRoleCheck);
+
+    // a test bot has no client that asks for its role: its own code answers
+    if (Bots::BotState* botState = getBotState())
+    {
+        sBotSocial.onRoleCheck(*botState, *_player, *pRoleCheck);
+        return;
+    }
 
     LfgDungeonSet dungeons;
     if (pRoleCheck->rDungeonId)

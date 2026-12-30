@@ -5,6 +5,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "Map/Management/MapPartitioning.hpp"
 #include "Management/Bots/BotMgr.hpp"
+#include "Management/Bots/BotSocial.hpp"
 #include <charconv>
 #include <zlib.h>
 
@@ -2666,6 +2667,10 @@ void Player::sendSummonRequest(uint32_t requesterId, uint32_t zoneId, uint32_t m
 
     SmsgSummonRequest managedPacket(requesterId, zoneId, 120000);
     getSession()->sendManagedPacket(managedPacket);
+
+    // a test bot has no client that shows the summon: its own code answers it
+    if (Bots::BotState* botState = getSession()->getBotState())
+        sBotSocial.onSummon(*botState, requesterId, mapId, instanceId, position);
 }
 
 void Player::setAFKReason(std::string reason) { afkReason = reason; }
@@ -12151,6 +12156,10 @@ void Player::requestDuel(Player* target)
 
         SmsgDuelRequested managedPacket(goFlag->getGuid(), getGuid());
         target->getSession()->sendManagedPacket(managedPacket);
+
+        // a test bot has no client that shows the challenge: its own code answers it
+        if (Bots::BotState* botState = target->getSession()->getBotState())
+            sBotSocial.onDuelRequest(*botState, getGuidLow());
     }
 }
 

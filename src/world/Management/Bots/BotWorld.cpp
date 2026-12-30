@@ -6,6 +6,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/World.h"
 #include "Server/WorldConfig.h"
 #include "BotWorld.hpp"
+#include "BotGear.hpp"
 
 #include "Logging/Logger.hpp"
 #include "Management/ItemInterface.h"
@@ -13,6 +14,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Management/ObjectMgr.hpp"
 #include "Map/Management/MapMgr.hpp"
 #include "Map/Maps/BaseMap.hpp"
+#include "Map/Maps/InstanceDefines.hpp"
 #include "Objects/GameObjectDefines.hpp"
 #include "Objects/GameObjectProperties.hpp"
 #include "Objects/Item.hpp"
@@ -47,6 +49,146 @@ namespace Bots
 
         // a door further away from the place in front of it belongs to another entrance
         constexpr float DoorRange = 400.0f;
+
+        // how much more health than a normal creature the creatures of an instance may have
+        constexpr uint32_t DungeonHealthFactor = 8;
+        constexpr uint32_t RaidHealthFactor = 14;
+
+        // The hardest creature of an instance has at most this many times the health of a normal
+        // creature of the level for every member of the group: what a group can do in a fight
+        // of some minutes.
+        constexpr uint32_t BossHealthPerMember = 22;
+        constexpr uint32_t DungeonMembers = 5;
+        constexpr uint32_t RaidMembers = 10;
+
+        // creatures that stand this near to each other are one place of the way through an instance
+        constexpr float RouteCell = 18.0f;
+        constexpr float RouteFloor = 12.0f;
+
+        // equipment
+        constexpr uint32_t GearLevelSpan = 5;           // an item asks for at most this many levels less than the bot has
+        constexpr uint32_t TopItemLevelMargin = 26;     // an epic item is at most this far above the usual item level of the highest level
+        constexpr uint32_t AmmoStack = 1000;
+
+        constexpr size_t KindHead = 0;
+        constexpr size_t KindNeck = 1;
+        constexpr size_t KindShoulders = 2;
+        constexpr size_t KindBack = 3;
+        constexpr size_t KindChest = 4;
+        constexpr size_t KindWrists = 5;
+        constexpr size_t KindHands = 6;
+        constexpr size_t KindWaist = 7;
+        constexpr size_t KindLegs = 8;
+        constexpr size_t KindFeet = 9;
+        constexpr size_t KindFinger = 10;
+        constexpr size_t KindTrinket = 11;
+        constexpr size_t KindMainHand = 12;
+        constexpr size_t KindOffHand = 13;
+        constexpr size_t KindRanged = 14;
+
+        // the slot an item of a kind is scored for (the first one of two)
+        constexpr int8_t KindSlots[] =
+        {
+            EQUIPMENT_SLOT_HEAD, EQUIPMENT_SLOT_NECK, EQUIPMENT_SLOT_SHOULDERS, EQUIPMENT_SLOT_BACK, EQUIPMENT_SLOT_CHEST,
+            EQUIPMENT_SLOT_WRISTS, EQUIPMENT_SLOT_HANDS, EQUIPMENT_SLOT_WAIST, EQUIPMENT_SLOT_LEGS, EQUIPMENT_SLOT_FEET,
+            EQUIPMENT_SLOT_FINGER1, EQUIPMENT_SLOT_TRINKET1, EQUIPMENT_SLOT_MAINHAND, EQUIPMENT_SLOT_OFFHAND, EQUIPMENT_SLOT_RANGED
+        };
+
+        // the classes a table of equipment is made for
+        constexpr uint8_t TableClasses[] = { WARRIOR, PALADIN, HUNTER, ROGUE, PRIEST, DEATHKNIGHT, SHAMAN, MAGE, WARLOCK, DRUID };
+
+        /// the kinds an item of an inventory type belongs to, returns how many (0 to 2)
+        size_t kindsOf(uint32_t inventoryType, size_t kinds[2])
+        {
+            switch (inventoryType)
+            {
+                case INVTYPE_HEAD:
+                    kinds[0] = KindHead;
+                    return 1;
+                case INVTYPE_NECK:
+                    kinds[0] = KindNeck;
+                    return 1;
+                case INVTYPE_SHOULDERS:
+                    kinds[0] = KindShoulders;
+                    return 1;
+                case INVTYPE_CLOAK:
+                    kinds[0] = KindBack;
+                    return 1;
+                case INVTYPE_CHEST:
+                case INVTYPE_ROBE:
+                    kinds[0] = KindChest;
+                    return 1;
+                case INVTYPE_WRISTS:
+                    kinds[0] = KindWrists;
+                    return 1;
+                case INVTYPE_HANDS:
+                    kinds[0] = KindHands;
+                    return 1;
+                case INVTYPE_WAIST:
+                    kinds[0] = KindWaist;
+                    return 1;
+                case INVTYPE_LEGS:
+                    kinds[0] = KindLegs;
+                    return 1;
+                case INVTYPE_FEET:
+                    kinds[0] = KindFeet;
+                    return 1;
+                case INVTYPE_FINGER:
+                    kinds[0] = KindFinger;
+                    return 1;
+                case INVTYPE_TRINKET:
+                    kinds[0] = KindTrinket;
+                    return 1;
+                case INVTYPE_WEAPON:
+                    kinds[0] = KindMainHand;
+                    kinds[1] = KindOffHand;
+                    return 2;
+                case INVTYPE_2HWEAPON:
+                case INVTYPE_WEAPONMAINHAND:
+                    kinds[0] = KindMainHand;
+                    return 1;
+                case INVTYPE_WEAPONOFFHAND:
+                case INVTYPE_SHIELD:
+                case INVTYPE_HOLDABLE:
+                    kinds[0] = KindOffHand;
+                    return 1;
+                case INVTYPE_RANGED:
+                case INVTYPE_RANGEDRIGHT:
+                case INVTYPE_THROWN:
+                case INVTYPE_RELIC:
+                    kinds[0] = KindRanged;
+                    return 1;
+                default:
+                    return 0;
+            }
+        }
+
+        /// The heaviest kind of armor a class wears at a level (an item sub class). Whether a bot
+        /// may wear an item is asked from the core, this only keeps the tables free of what a
+        /// class never wears.
+        uint32_t heaviestArmorFor(uint8_t classId, uint32_t level)
+        {
+            switch (classId)
+            {
+                case WARRIOR:
+                case PALADIN:
+                case DEATHKNIGHT:
+                    return level >= 40 ? ITEM_SUBCLASS_ARMOR_PLATE_MAIL : ITEM_SUBCLASS_ARMOR_MAIL;
+                case HUNTER:
+                case SHAMAN:
+                    return level >= 40 ? ITEM_SUBCLASS_ARMOR_MAIL : ITEM_SUBCLASS_ARMOR_LEATHER;
+                case ROGUE:
+                case DRUID:
+                    return ITEM_SUBCLASS_ARMOR_LEATHER;
+                default:
+                    return ITEM_SUBCLASS_ARMOR_CLOTH;
+            }
+        }
+
+        bool isBodyArmor(ItemProperties const& item)
+        {
+            return item.Class == ITEM_CLASS_ARMOR && item.SubClass >= ITEM_SUBCLASS_ARMOR_CLOTH && item.SubClass <= ITEM_SUBCLASS_ARMOR_PLATE_MAIL;
+        }
 
         struct CellKey
         {
@@ -254,6 +396,35 @@ namespace Bots
             m_towns.push_back(std::move(town));
         }
 
+        // What a creature that is not elite has for health at each level: the measure for what a
+        // group can fight in an instance.
+        std::vector<uint32_t> normalHealth(static_cast<size_t>(levelCap) + 8, 0);
+        {
+            std::vector<std::vector<uint32_t>> byLevel(normalHealth.size());
+            for (const auto& [entry, properties] : *sMySQLStore.getCreaturePropertiesStore())
+            {
+                if (properties.Rank != 0 || properties.Type == UNIT_TYPE_CRITTER || properties.MaxHealth < 20 || properties.MinLevel == 0 || properties.MinLevel >= byLevel.size())
+                    continue;
+
+                byLevel[properties.MinLevel].push_back(properties.MaxHealth);
+            }
+
+            uint32_t previous = 0;
+            for (size_t level = 1; level < byLevel.size(); ++level)
+            {
+                std::vector<uint32_t>& values = byLevel[level];
+                if (values.size() >= 5)
+                {
+                    std::nth_element(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(values.size() / 2), values.end());
+                    previous = values[values.size() / 2];
+                }
+
+                normalHealth[level] = previous;
+            }
+        }
+
+        uint32_t tooHard = 0;
+
         // dungeons: the level is the one of the creatures inside
         for (const auto& [mapId, info] : *sMySQLStore.getWorldMapInfoStore())
         {
@@ -264,6 +435,55 @@ namespace Bots
             const bool raid = baseMap->isRaid();
             if (!raid && !baseMap->isDungeon())
                 continue;
+
+            // the way through it, also for the groups of the dungeon finder
+            if (mapId < sMySQLStore._creatureSpawnsStore.size())
+            {
+                DungeonRoute route;
+                float cell = RouteCell;
+                do
+                {
+                    route.points.clear();
+                    route.bosses = 0;
+
+                    std::map<std::tuple<int32_t, int32_t, int32_t>, size_t> places;
+                    for (const auto* spawn : sMySQLStore._creatureSpawnsStore[mapId])
+                    {
+                        if (spawn == nullptr)
+                            continue;
+
+                        CreatureProperties const* properties = sMySQLStore.getCreatureProperties(spawn->entry);
+                        if (properties == nullptr || properties->Type == UNIT_TYPE_CRITTER || properties->isTriggerNpc || properties->MinLevel <= 1)
+                            continue;
+
+                        const LocationVector& at = spawn->spawnPoint;
+                        const bool boss = properties->isBoss || properties->Rank == static_cast<uint32_t>(ELITE_WORLDBOSS);
+                        const auto key = std::make_tuple(static_cast<int32_t>(std::floor(at.x / cell)), static_cast<int32_t>(std::floor(at.y / cell)), static_cast<int32_t>(std::floor(at.z / RouteFloor)));
+
+                        const auto [itr, isNew] = places.try_emplace(key, route.points.size());
+                        if (isNew)
+                        {
+                            route.points.push_back({ at.x, at.y, at.z, boss });
+                        }
+                        else if (boss && !route.points[itr->second].boss)
+                        {
+                            // the place of a boss is where the boss stands
+                            route.points[itr->second] = { at.x, at.y, at.z, true };
+                        }
+                    }
+
+                    cell *= 1.4f;
+                } while (route.points.size() > DungeonRoute::Limit);
+
+                for (RoutePoint const& point : route.points)
+                {
+                    if (point.boss)
+                        ++route.bosses;
+                }
+
+                if (!route.points.empty())
+                    m_routes[mapId] = std::move(route);
+            }
 
             // a raid that asks for a quest or a key stays closed for the bots
             if (raid && (info.required_quest_A != 0 || info.required_quest_H != 0 || info.required_item != 0))
@@ -278,20 +498,60 @@ namespace Bots
             if (std::find(std::begin(Continents), std::end(Continents), outside->mapId) == std::end(Continents))
                 continue;
 
+            // a raid for more players than a raid group of bots has
+            // (the size of its smallest mode, which is the one a group of bots goes into)
+            uint32_t raidPlayers = info.playerlimit;
+            if (WDB::Structures::MapDifficulty const* smallest = getMapDifficultyData(mapId, InstanceDifficulty::Difficulties(0)); smallest != nullptr && smallest->maxPlayers != 0)
+                raidPlayers = smallest->maxPlayers;
+
+            if (raid && raidPlayers > std::max<uint32_t>(RaidMembers, worldConfig.bots.raidSize))
+            {
+                ++tooHard;
+                continue;
+            }
+
             std::vector<uint32_t> levels;
+            std::vector<uint32_t> healths;
+            uint32_t hardest = 0;
             for (const auto* spawn : sMySQLStore._creatureSpawnsStore[mapId])
             {
                 if (spawn == nullptr)
                     continue;
 
-                if (CreatureProperties const* properties = sMySQLStore.getCreatureProperties(spawn->entry); properties != nullptr && !properties->isBoss && properties->MinLevel > 1)
+                CreatureProperties const* properties = sMySQLStore.getCreatureProperties(spawn->entry);
+                if (properties == nullptr || properties->MinLevel <= 1 || properties->Type == UNIT_TYPE_CRITTER || properties->isTriggerNpc)
+                    continue;
+
+                hardest = std::max(hardest, properties->MaxHealth);
+
+                if (!properties->isBoss)
+                {
                     levels.push_back(properties->MinLevel);
+                    healths.push_back(properties->MaxHealth);
+                }
             }
 
             if (levels.size() < 10)
                 continue;
 
             std::sort(levels.begin(), levels.end());
+            std::sort(healths.begin(), healths.end());
+
+            // Only an instance the bots can fight in with the equipment they are given: three
+            // quarters of its creatures have at most eight times the health of a normal creature
+            // of their level, in a raid fourteen times. That leaves out the raids for many more
+            // players than a group of bots has, and those for equipment from other raids.
+            {
+                const uint32_t trashHealth = healths[healths.size() * 3 / 4];
+                const uint32_t normal = normalHealth[std::min<size_t>(levels[levels.size() / 2], normalHealth.size() - 1)];
+                // ... and its hardest creature, a boss, is one the group can bring down
+                const uint64_t bossBudget = uint64_t{ normal } * BossHealthPerMember * (raid ? RaidMembers : DungeonMembers);
+                if (normal != 0 && (trashHealth > normal * (raid ? RaidHealthFactor : DungeonHealthFactor) || hardest > bossBudget))
+                {
+                    ++tooHard;
+                    continue;
+                }
+            }
 
             DungeonSpot dungeon;
             dungeon.mapId = mapId;
@@ -371,6 +631,8 @@ namespace Bots
         for (auto& gear : m_gear)
             std::sort(gear.begin(), gear.end(), [](GearItem const& left, GearItem const& right) { return std::tie(left.requiredLevel, left.itemId) < std::tie(right.requiredLevel, right.itemId); });
 
+        buildGearTables(levelCap);
+
         // Bots.OnlyMaps: everything happens on these continents, no dungeons, raids or battlegrounds
         if (const auto& onlyMaps = worldConfig.bots.onlyMaps; !onlyMaps.empty())
         {
@@ -399,7 +661,7 @@ namespace Bots
 
         m_ready = !m_grind.empty();
 
-        sLogger.info("TestBots : world has {} hunting grounds, {} towns ({} cities), {} dungeons, {} raids, {} items to wear", m_grind.size(), m_towns.size(), m_cities.size(), m_dungeons.size(), m_raids.size(), gearCount);
+        sLogger.info("TestBots : world has {} hunting grounds, {} towns ({} cities), {} dungeons, {} raids ({} instances left out as too hard), {} items to wear", m_grind.size(), m_towns.size(), m_cities.size(), m_dungeons.size(), m_raids.size(), tooHard, gearCount);
     }
 
     std::span<SpawnRef const> BotWorld::spawnsOf(std::vector<SpawnRef> const& spawns, uint32_t entry)
@@ -543,13 +805,11 @@ namespace Bots
         // weapon and defense skills as if the character had fought its way up
         player.advanceAllSkills(static_cast<uint16_t>(std::min<uint32_t>(reached * 5, 450)));
 
-        equip(player, reached);
-
         player.calcExpertise();
         player.setFullHealthMana();
     }
 
-    void BotWorld::equip(Player& player, uint32_t level) const
+    void BotWorld::equipPlain(Player& player, uint32_t level) const
     {
         ItemInterface* items = player.getItemInterface();
         if (items == nullptr)
@@ -647,6 +907,324 @@ namespace Bots
                 items->SafeFullRemoveItemFromSlot(INVENTORY_SLOT_NOT_SET, EQUIPMENT_SLOT_OFFHAND);
 
             wear(weapon);
+        }
+    }
+
+    //////////////////////////////////////////////////////////////////////////////////////////
+    // Equipment
+    //
+    // For every class, role, slot and level the items that are worth most to such a character,
+    // by the score of BotGear. Made once, so that a bot is equipped with a few looks into a
+    // table.
+
+    void BotWorld::buildGearTables(uint32_t levelCap)
+    {
+        m_levelCap = levelCap;
+        const size_t levels = static_cast<size_t>(levelCap) + 1;
+
+        // what can be worn, by slot, and the item levels that go with a required level
+        std::vector<ItemProperties const*> byKind[GearKinds];
+        std::vector<std::vector<uint32_t>> itemLevels(levels);
+
+        for (const auto& [itemId, item] : *sMySQLStore.getItemPropertiesStore())
+        {
+            if (item.RequiredLevel > levelCap)
+                continue;
+
+            // arrows and bullets a vendor sells, for who shoots
+            if (item.Class == ITEM_CLASS_PROJECTILE)
+            {
+                if (item.Quality <= 1 && (item.SubClass == ITEM_SUBCLASS_PROJECTILE_ARROW || item.SubClass == ITEM_SUBCLASS_PROJECTILE_BULLET))
+                    m_ammo[item.SubClass == ITEM_SUBCLASS_PROJECTILE_ARROW ? 0 : 1].push_back({ item.RequiredLevel, itemId });
+                continue;
+            }
+
+            if ((item.Class != ITEM_CLASS_WEAPON && item.Class != ITEM_CLASS_ARMOR) || item.Quality < 2 || item.Quality > 4 || item.RequiredLevel == 0)
+                continue;
+
+            // nothing that asks for a profession, a reputation or a rank
+            if (item.RequiredSkill != 0 || item.RequiredFaction != 0 || item.RequiredPlayerRank1 != 0 || item.RequiredPlayerRank2 != 0)
+                continue;
+
+            size_t kinds[2] = {};
+            const size_t kindCount = kindsOf(item.InventoryType, kinds);
+            for (size_t i = 0; i < kindCount; ++i)
+                byKind[kinds[i]].push_back(&item);
+
+            if (kindCount != 0 && item.Quality <= 3)
+                itemLevels[item.RequiredLevel].push_back(item.ItemLevel);
+        }
+
+        for (auto& ammo : m_ammo)
+            std::sort(ammo.begin(), ammo.end(), [](GearItem const& left, GearItem const& right) { return std::tie(left.requiredLevel, left.itemId) < std::tie(right.requiredLevel, right.itemId); });
+
+        // An item far above the usual item level of its required level is left out: a leftover
+        // of a test, or an item for somebody else.
+        std::vector<uint32_t> saneItemLevel(levels, 0);
+        uint32_t usual = 0;
+        for (size_t level = 1; level < levels; ++level)
+        {
+            std::vector<uint32_t>& values = itemLevels[level];
+            if (!values.empty())
+            {
+                std::nth_element(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(values.size() / 2), values.end());
+                usual = values[values.size() / 2];
+            }
+
+            saneItemLevel[level] = usual * 13 / 10 + 10;
+        }
+
+        // (usual is now the one of the highest level)
+        const uint32_t topItemLevel = usual + TopItemLevelMargin;
+
+        m_gearTable.assign(GearClasses * GearRoles * GearKinds * levels, GearList{});
+        m_gearTableTop.assign(GearClasses * GearRoles * GearKinds, GearList{});
+
+        struct Candidate
+        {
+            uint32_t requiredLevel;
+            float score;
+            ItemProperties const* item;
+        };
+        std::vector<Candidate> candidates;
+        std::vector<Candidate> window;
+
+        const auto byWorth = [](Candidate const& left, Candidate const& right)
+        {
+            if (left.score > right.score)
+                return true;
+            if (left.score < right.score)
+                return false;
+
+            return left.item->ItemId < right.item->ItemId;
+        };
+
+        const auto fill = [&window, &byWorth](GearList& list)
+        {
+            const size_t count = std::min(window.size(), list.size());
+            std::partial_sort(window.begin(), window.begin() + static_cast<std::ptrdiff_t>(count), window.end(), byWorth);
+            for (size_t i = 0; i < count; ++i)
+                list[i] = window[i].item->ItemId;
+        };
+
+        for (const uint8_t classId : TableClasses)
+        {
+            const uint32_t classArmor = heaviestArmorFor(classId, levelCap);
+
+            for (size_t role = 0; role < GearRoles; ++role)
+            {
+                const CombatRole combatRole = static_cast<CombatRole>(role);
+
+                for (size_t kind = 0; kind < GearKinds; ++kind)
+                {
+                    candidates.clear();
+                    for (ItemProperties const* item : byKind[kind])
+                    {
+                        if (item->AllowableClass > 0 && (item->AllowableClass & (int64_t{ 1 } << (classId - 1))) == 0)
+                            continue;
+
+                        if (isBodyArmor(*item) && item->SubClass > classArmor)
+                            continue;
+
+                        const float score = Bots::gearScore(classId, combatRole, classArmor, *item, KindSlots[kind]);
+                        if (score > 0.0f)
+                            candidates.push_back({ item->RequiredLevel, score, item });
+                    }
+
+                    std::sort(candidates.begin(), candidates.end(), [](Candidate const& left, Candidate const& right) { return left.requiredLevel < right.requiredLevel; });
+
+                    const size_t base = (static_cast<size_t>(classId) * GearRoles + role) * GearKinds + kind;
+
+                    for (uint32_t level = 1; level <= levelCap; ++level)
+                    {
+                        const uint32_t lowest = level > GearLevelSpan ? level - GearLevelSpan : 1;
+                        const uint32_t armor = heaviestArmorFor(classId, level);
+
+                        const auto first = std::lower_bound(candidates.begin(), candidates.end(), lowest, [](Candidate const& candidate, uint32_t value) { return candidate.requiredLevel < value; });
+                        const auto last = std::upper_bound(candidates.begin(), candidates.end(), level, [](uint32_t value, Candidate const& candidate) { return value < candidate.requiredLevel; });
+
+                        // uncommon and rare items
+                        window.clear();
+                        for (auto itr = first; itr != last; ++itr)
+                        {
+                            if (itr->item->Quality > 3 || itr->item->ItemLevel > saneItemLevel[itr->requiredLevel])
+                                continue;
+
+                            if (isBodyArmor(*itr->item) && itr->item->SubClass > armor)
+                                continue;
+
+                            window.push_back(*itr);
+                        }
+
+                        fill(m_gearTable[base * levels + level]);
+
+                        // the highest level: epic items of a modest item level too
+                        if (level == levelCap)
+                        {
+                            window.clear();
+                            for (auto itr = first; itr != last; ++itr)
+                            {
+                                if (itr->item->ItemLevel <= (itr->item->Quality > 3 ? topItemLevel : saneItemLevel[itr->requiredLevel]))
+                                    window.push_back(*itr);
+                            }
+
+                            fill(m_gearTableTop[base]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    DungeonRoute const* BotWorld::routeOf(uint32_t mapId) const
+    {
+        const auto itr = m_routes.find(mapId);
+        return itr != m_routes.end() ? &itr->second : nullptr;
+    }
+
+    BotWorld::GearList const* BotWorld::gearChoices(uint8_t classId, CombatRole role, size_t kind, uint32_t level, bool top) const
+    {
+        if (m_gearTable.empty() || classId >= GearClasses || kind >= GearKinds || level == 0 || static_cast<size_t>(role) >= GearRoles)
+            return nullptr;
+
+        if (std::find(std::begin(TableClasses), std::end(TableClasses), classId) == std::end(TableClasses))
+            return nullptr;
+
+        const size_t base = (static_cast<size_t>(classId) * GearRoles + static_cast<size_t>(role)) * GearKinds + kind;
+        if (top)
+            return &m_gearTableTop[base];
+
+        return &m_gearTable[base * (static_cast<size_t>(m_levelCap) + 1) + std::min(level, m_levelCap)];
+    }
+
+    void BotWorld::equip(Player& player, CombatRole role, GearTier tier) const
+    {
+        ItemInterface* items = player.getItemInterface();
+        if (items == nullptr)
+            return;
+
+        const uint32_t level = player.getLevel();
+        const uint8_t classId = player.getClass();
+
+        // a class without a table, and the first levels where next to nothing has stats: by armor
+        if (level < 10 || gearChoices(classId, role, KindHead, level, false) == nullptr)
+        {
+            equipPlain(player, level);
+            return;
+        }
+
+        const uint32_t armor = heaviestArmorFor(classId, level);
+        const bool top = tier == GearTier::TopRaid && level >= m_levelCap;
+
+        // a bot of the world takes one of the three best by its guid: not all of a class look alike
+        const uint32_t variety = tier == GearTier::World ? player.getGuidLow() % 3 : 0;
+
+        // Puts the best item of the table into the slot that the core lets the bot wear there.
+        // What it wears stays when it is as good. Returns the item in the slot afterwards.
+        const auto wear = [&](size_t kind, int8_t slot, uint32_t otherItemId) -> uint32_t
+        {
+            Item* worn = items->GetInventoryItem(slot);
+            ItemProperties const* wornProperties = worn != nullptr ? worn->getItemProperties() : nullptr;
+            const uint32_t wornId = wornProperties != nullptr ? wornProperties->ItemId : 0;
+
+            ItemProperties const* chosen = nullptr;
+            if (GearList const* choices = gearChoices(classId, role, kind, level, top))
+            {
+                uint32_t skip = variety;
+                for (const uint32_t itemId : *choices)
+                {
+                    if (itemId == 0)
+                        break;
+
+                    // (the same ring twice)
+                    if (itemId == otherItemId)
+                        continue;
+
+                    ItemProperties const* properties = sMySQLStore.getItemProperties(itemId);
+                    if (properties == nullptr || items->CanEquipItemInSlot(INVENTORY_SLOT_NOT_SET, slot, properties, true, true) != 0)
+                        continue;
+
+                    chosen = properties;
+                    if (skip == 0)
+                        break;
+
+                    --skip;
+                }
+            }
+
+            if (chosen == nullptr || chosen->ItemId == wornId)
+                return wornId;
+
+            if (wornProperties != nullptr && Bots::gearScore(classId, role, armor, *wornProperties, slot) >= Bots::gearScore(classId, role, armor, *chosen, slot))
+                return wornId;
+
+            auto item = sObjectMgr.createItem(chosen->ItemId, &player);
+            if (item == nullptr)
+                return wornId;
+
+            if (worn != nullptr)
+                items->SafeFullRemoveItemFromSlot(INVENTORY_SLOT_NOT_SET, slot);
+
+            item->setStackCount(1);
+            items->SafeAddItem(std::move(item), INVENTORY_SLOT_NOT_SET, slot);
+            return chosen->ItemId;
+        };
+
+        wear(KindHead, EQUIPMENT_SLOT_HEAD, 0);
+        wear(KindNeck, EQUIPMENT_SLOT_NECK, 0);
+        wear(KindShoulders, EQUIPMENT_SLOT_SHOULDERS, 0);
+        wear(KindBack, EQUIPMENT_SLOT_BACK, 0);
+        wear(KindChest, EQUIPMENT_SLOT_CHEST, 0);
+        wear(KindWrists, EQUIPMENT_SLOT_WRISTS, 0);
+        wear(KindHands, EQUIPMENT_SLOT_HANDS, 0);
+        wear(KindWaist, EQUIPMENT_SLOT_WAIST, 0);
+        wear(KindLegs, EQUIPMENT_SLOT_LEGS, 0);
+        wear(KindFeet, EQUIPMENT_SLOT_FEET, 0);
+        wear(KindFinger, EQUIPMENT_SLOT_FINGER2, wear(KindFinger, EQUIPMENT_SLOT_FINGER1, 0));
+        wear(KindTrinket, EQUIPMENT_SLOT_TRINKET2, wear(KindTrinket, EQUIPMENT_SLOT_TRINKET1, 0));
+
+        // A two-handed weapon does not go with what is in the other hand: the weapon first, then
+        // the other hand when it is free.
+        {
+            GearList const* choices = gearChoices(classId, role, KindMainHand, level, top);
+            ItemProperties const* best = choices != nullptr && (*choices)[0] != 0 ? sMySQLStore.getItemProperties((*choices)[0]) : nullptr;
+            if (best != nullptr && best->InventoryType == INVTYPE_2HWEAPON && items->GetInventoryItem(EQUIPMENT_SLOT_OFFHAND) != nullptr
+                && items->CanEquipItemInSlot(INVENTORY_SLOT_NOT_SET, EQUIPMENT_SLOT_MAINHAND, best, true, true) == 0)
+                items->SafeFullRemoveItemFromSlot(INVENTORY_SLOT_NOT_SET, EQUIPMENT_SLOT_OFFHAND);
+        }
+
+        wear(KindMainHand, EQUIPMENT_SLOT_MAINHAND, 0);
+
+        Item* mainHand = items->GetInventoryItem(EQUIPMENT_SLOT_MAINHAND);
+        const bool isTwoHanded = mainHand != nullptr && mainHand->getItemProperties() != nullptr && mainHand->getItemProperties()->InventoryType == INVTYPE_2HWEAPON;
+        if (isTwoHanded)
+        {
+            if (items->GetInventoryItem(EQUIPMENT_SLOT_OFFHAND) != nullptr)
+                items->SafeFullRemoveItemFromSlot(INVENTORY_SLOT_NOT_SET, EQUIPMENT_SLOT_OFFHAND);
+        }
+        else
+        {
+            wear(KindOffHand, EQUIPMENT_SLOT_OFFHAND, 0);
+        }
+
+        wear(KindRanged, EQUIPMENT_SLOT_RANGED, 0);
+
+        // who shoots needs something to shoot with: the best a vendor sells for its level
+        Item* ranged = items->GetInventoryItem(EQUIPMENT_SLOT_RANGED);
+        const uint32_t ammoType = ranged != nullptr && ranged->getItemProperties() != nullptr ? ranged->getItemProperties()->AmmoType : 0;
+        if (ammoType == ITEM_SUBCLASS_PROJECTILE_ARROW || ammoType == ITEM_SUBCLASS_PROJECTILE_BULLET)
+        {
+            const std::vector<GearItem>& ammo = m_ammo[ammoType == ITEM_SUBCLASS_PROJECTILE_ARROW ? 0 : 1];
+            const auto last = std::upper_bound(ammo.begin(), ammo.end(), level, [](uint32_t value, GearItem const& item) { return value < item.requiredLevel; });
+            if (last != ammo.begin())
+            {
+                const uint32_t ammoId = (last - 1)->itemId;
+                if (items->GetItemCount(ammoId) < AmmoStack / 5)
+                    items->AddItemById(ammoId, AmmoStack, 0);
+
+                if (player.getAmmoId() != ammoId)
+                    player.setAmmoId(ammoId);
+            }
         }
     }
 }

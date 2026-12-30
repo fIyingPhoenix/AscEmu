@@ -10,6 +10,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "BotGear.hpp"
 #include "BotProfession.hpp"
 #include "BotQuest.hpp"
+#include "BotSocial.hpp"
 #include "BotTravel.hpp"
 #include "BotWorld.hpp"
 
@@ -102,7 +103,15 @@ namespace
     constexpr uint32_t GroupLookTime = 1000;        // ms between two looks of the one who goes first at its group
     constexpr uint32_t GroupWaitLimit = 60000;      // ms it waits for a group that does not get ready
     constexpr uint32_t GroupFightLimit = 120000;    // ... and for a member that fights somewhere else
+    constexpr uint32_t IncompleteLimit = 300000;    // ms after which a party that never gets complete goes out again
     constexpr float AheadRange = 150.0f;            // yards in which it looks for the next pack
+    constexpr float RouteReach = 40.0f;             // yards around the bot in which a place of the way is done
+    constexpr float RouteReachHeight = 12.0f;
+    constexpr uint32_t RouteStallLimit = 20000;     // ms without coming nearer after which a place is left out
+    constexpr uint32_t RaidMinMembers = 8;          // a raid group does not go on with fewer
+    constexpr uint32_t TankFirstTime = 1500;        // ms the tank has a creature for itself
+    constexpr uint8_t FleeToTankBelow = 35;         // health below which a member brings what hits it to the tank
+    constexpr uint32_t BehindEvery = 3000;          // ms between two walks behind the victim
     constexpr float AheadHeight = 25.0f;            // ... and how far above or below
     constexpr size_t PullChoices = 5;               // nearest creatures whose company is counted
     constexpr float PackRange = 12.0f;              // creatures this close to each other come together
@@ -113,7 +122,9 @@ namespace
     constexpr uint32_t StuckLimit = 180000;         // ms without a pull after which a party gives the dungeon up
     constexpr uint32_t ClearTime = 20000;           // ms with nothing left after which a party leaves
     constexpr uint32_t DungeonLootTime = 15000;     // ms in the dungeon after the last boss
-    constexpr uint32_t GuideAwayLimit = 15000;      // ms after which a member follows the one who went out
+    constexpr uint32_t GuideAwayLimit = 8000;       // ms after which a member follows the one who went out
+    constexpr uint32_t GuideGoneLimit = 120000;     // ms a member waits for one who is not in the world
+    constexpr uint32_t GuideWaitLimit = 300000;     // ms a member waits for the one who goes first to come in
     constexpr uint32_t ApartLimit = 20000;          // ms after which a member that does not get to the others is put there
     constexpr float FollowDistance = 8.0f;          // yards a member stays behind the one it follows
     constexpr float DeadNearRange = 60.0f;          // a dead bot looks this far for the living of its group
@@ -965,8 +976,9 @@ void BotMgr::update(uint32_t diff)
                 {
                     record.sessionLeft -= diff;
                 }
-                // (not out of the queue of the dungeon finder or out of its dungeon: after it)
-                else if (!sBotDungeonFinder.isBusy(record.guidLow))
+                // (not out of the queue of the dungeon finder or out of its dungeon: after it,
+                // and not out of the group of a player)
+                else if (!sBotDungeonFinder.isBusy(record.guidLow) && !sBotSocial.isBusy(record.guidLow))
                 {
                     record.sessionLeft = 0;
                     record.restartIn = 30000 + Util::getRandomUInt(150000);
@@ -1007,6 +1019,9 @@ void BotMgr::update(uint32_t diff)
 
         if (m_realistic && worldConfig.bots.questsEnabled)
             sLogger.info("TestBots : quests: accepted {}, completed {}, abandoned {}", totals.questsAccepted, totals.questsCompleted, totals.questsAbandoned);
+
+        if (m_realistic && worldConfig.bots.socialAcceptInvites)
+            sLogger.info("TestBots : players: invites accepted {}, invites declined {}, whisper commands {}", totals.invitesAccepted, totals.invitesDeclined, totals.whisperCommands);
 
         if (m_realistic)
             sLogger.info("TestBots : dungeons: pulls {}, wipes {}, bosses killed {}, party dungeons finished {}, party dungeons given up {}",
@@ -1123,6 +1138,11 @@ Totals BotMgr::getTotals() const
     totals.questsAccepted = quest.accepted;
     totals.questsCompleted = quest.completed;
     totals.questsAbandoned = quest.abandoned;
+
+    const SocialTotals social = sBotSocial.getTotals();
+    totals.invitesAccepted = social.invitesAccepted;
+    totals.invitesDeclined = social.invitesDeclined;
+    totals.whisperCommands = social.commands;
     totals.packets = m_packets.load();
     totals.packetBytes = m_packetBytes.load();
 
@@ -1266,6 +1286,10 @@ void BotMgr::updateBot(Player& bot, BotState& state, uint32_t diff)
     const uint32_t thinkTime = 400 + Util::getRandomUInt(200);
     state.thinkTimer = thinkTime;
 
+    // what players asked of the bot since its last decision, see BotSocial.hpp
+    if (state.social.hasRequests.load(std::memory_order_relaxed) || !state.social.pending.empty())
+        sBotSocial.handleRequests(bot, state);
+
     // Now and then, and right after it has looted, the bot looks for better equipment in its
     // backpack. In a fight the look is put off to the next think.
     countDown(state.gearTimer, thinkTime);
@@ -1365,10 +1389,37 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
             bot.setPower(POWER_TYPE_MANA, bot.getMaxPower(POWER_TYPE_MANA));
 
         state.prepared = true;
+        state.gearKey = 0;
         state.spellLevel = 0;
         state.travelTimer = 120000 + Util::getRandomUInt(480000);
         state.chatTimer = 30000 + Util::getRandomUInt(600000);
         state.bagTimer = 30000;
+    }
+
+    // Equipment for its level, its class and its role: when it has none yet, and again when its
+    // role or its kind of play changed. What it wears and what is as good stays.
+    {
+        Bots::GearTier tier = Bots::GearTier::World;
+        if (plan.role == Role::Raid)
+            tier = Bots::GearTier::TopRaid;
+        else if (plan.role == Role::Dungeon)
+            tier = Bots::GearTier::Instance;
+
+        const uint8_t gearKey = static_cast<uint8_t>(1 + static_cast<uint8_t>(state.combatRole) * 4 + static_cast<uint8_t>(tier));
+        if (state.gearKey != gearKey && !bot.isInCombat())
+        {
+            const bool isFirst = state.gearKey == 0;
+            state.gearKey = gearKey;
+            s_world.equip(bot, state.combatRole, tier);
+
+            // new equipment, more health: it starts rested
+            if (isFirst)
+            {
+                bot.setHealth(bot.getMaxHealth());
+                if (bot.getPowerType() == POWER_TYPE_MANA)
+                    bot.setPower(POWER_TYPE_MANA, bot.getMaxPower(POWER_TYPE_MANA));
+            }
+        }
     }
 
     // (a bot that is still on its way to its city does not queue: a battleground would take
@@ -1463,6 +1514,25 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
             updateCombatRole(bot, state);
         }
 
+        // A healer heals whenever a member next to it is hurt: in a fight and outside of one,
+        // with or without a victim of its own.
+        if (state.combatRole == CombatRole::Healer && !state.partyGuids.empty() && !state.sitting && !state.mounted && !bot.isCastingSpell())
+        {
+            if (state.book.level != bot.getLevel())
+                Bots::buildSpellBook(bot, state.book);
+
+            const UpkeepResult healed = Bots::castGroupHeal(bot, state);
+            if (healed == UpkeepResult::Cast)
+            {
+                ++m_casts;
+                return;
+            }
+
+            // stands still now, the heal comes with the next decision
+            if (healed == UpkeepResult::Waiting)
+                return;
+        }
+
         // a cast from the last look (a heal, a resurrection) is not walked out of
         if (!bot.isInCombat() && state.targetGuid == 0 && !state.sitting && bot.isCastingSpell())
             return;
@@ -1491,6 +1561,10 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
             }
         }
     }
+
+    // in the group of a player the bot goes where the player goes, see BotSocial.hpp
+    if (sBotSocial.step(bot, state, thinkTime))
+        return;
 
     // The dungeon finder: the queue, the offered group, the way in and out. In the dungeon
     // the plan of the bot is the plan of a dungeon party, see BotDungeonFinder.hpp.
@@ -1619,6 +1693,10 @@ bool BotMgr::handleDeath(Player& bot, BotState& state, uint32_t thinkTime)
         }
         return true;
     }
+
+    // in the group of a player: it takes the resurrection of the player, its body waits for it
+    if (sBotSocial.handleDeath(bot, state))
+        return true;
 
     // Class play: a member of the party that stands next to the body casts its resurrection,
     // the bot takes it where it lies. Without one, or when it takes too long, as before.
@@ -2236,6 +2314,11 @@ void BotMgr::clearDungeonVisit(BotState& state)
     state.hasWipeSpot = false;
     state.bossKills = 0;
     state.hasPulled = false;
+    state.pullCounted = false;
+    state.routeDone.fill(0);
+    state.routeTarget = 0xFFFF;
+    state.routeTimer = 0;
+    state.routeBest = 0.0f;
     state.dungeonQuit = false;
 }
 
@@ -2261,7 +2344,30 @@ Player* BotMgr::dungeonGuide(Player& bot, BotState const& state, bool& leads) co
     if (state.tankGuid == 0)
     {
         // the tank, or the leader of a party that has none
-        if (state.combatRole == CombatRole::Tank || state.plan.leaderGuid == bot.getGuidLow())
+        if (state.combatRole == CombatRole::Tank)
+        {
+            leads = true;
+            return nullptr;
+        }
+
+        // (in a group of the dungeon finder every bot is its own leader: the lowest guid goes first)
+        if (Bots::BotDungeonFinder::isInside(state))
+        {
+            uint64_t lowest = bot.getGuid();
+            for (const uint64_t guid : state.partyGuids)
+                lowest = std::min(lowest, guid);
+
+            if (lowest == bot.getGuid())
+            {
+                leads = true;
+                return nullptr;
+            }
+
+            Player* first = bot.getWorldMapPlayer(lowest);
+            return first != nullptr && first->IsInWorld() ? first : nullptr;
+        }
+
+        if (state.plan.leaderGuid == bot.getGuidLow())
         {
             leads = true;
             return nullptr;
@@ -2273,16 +2379,8 @@ Player* BotMgr::dungeonGuide(Player& bot, BotState const& state, bool& leads) co
         if (tank != nullptr && tank->IsInWorld())
             return tank;
 
-        // the tank was here and has gone out: nobody takes its place, the others go after it
-        if (state.guideSeen)
-            return nullptr;
-
-        // the tank has not come in yet: the leader goes first until it has
-        if (state.plan.leaderGuid == bot.getGuidLow())
-        {
-            leads = true;
-            return nullptr;
-        }
+        // The tank is not here, not yet or not any more: nobody takes its place and nothing is
+        // pulled without it. The others stay with the leader, the leader waits.
     }
 
     return playerOnSameMap(bot, state.plan.leaderGuid);
@@ -2296,6 +2394,7 @@ void BotMgr::playDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         return;
     }
 
+
     bool leads = false;
     Player* guide = dungeonGuide(bot, state, leads);
     if (leads)
@@ -2306,8 +2405,12 @@ void BotMgr::playDungeon(Player& bot, BotState& state, uint32_t thinkTime)
 
     if (guide != nullptr)
     {
-        state.guideSeen = true;
+        // (the leader it stays with until the tank has come in is not the one it follows)
+        if (state.tankGuid == 0 || state.escortGuid != 0 || guide->getGuid() == state.tankGuid)
+            state.guideSeen = true;
+
         state.guideAway = 0;
+        state.finderIdle = 0;
         followInDungeon(bot, state, *guide, thinkTime);
         return;
     }
@@ -2316,13 +2419,59 @@ void BotMgr::playDungeon(Player& bot, BotState& state, uint32_t thinkTime)
     if (grindStep(bot, state, false, true))
         return;
 
-    // The one it followed has gone out of the dungeon: after it. (A group of the dungeon
-    // finder has its own rules for a member that is gone.)
-    if (state.guideSeen && !Bots::BotDungeonFinder::isInside(state))
+    // Where the one it follows is. It was here and is on another map now: it has given the
+    // dungeon up, the bot goes after it at once. It is not in the world (between two maps,
+    // or its session has ended), or it has not come in yet: the bot waits for it for a while.
+    // The one who gave up has counted that, the bot does not count it again.
+    if (state.escortGuid == 0)
     {
+        uint32_t guideLow = state.tankGuid != 0 ? static_cast<uint32_t>(WoWGuid(state.tankGuid).getCounter()) : state.plan.leaderGuid;
+        if (state.tankGuid == 0 && Bots::BotDungeonFinder::isInside(state))
+        {
+            uint64_t lowest = bot.getGuid();
+            for (const uint64_t guid : state.partyGuids)
+                lowest = std::min(lowest, guid);
+
+            guideLow = static_cast<uint32_t>(WoWGuid(lowest).getCounter());
+        }
+
+        // (the one it follows has counted its giving up itself when it went out)
+        bool guideGaveUp = false;
+        uint32_t limit = GuideWaitLimit;
+        if (guideLow != bot.getGuidLow())
+        {
+            Player* away = sObjectMgr.getPlayer(guideLow);
+            if (away == nullptr || !away->IsInWorld())
+            {
+                limit = GuideGoneLimit;
+            }
+            else if (state.guideSeen && away->getWorldMap() != bot.getWorldMap())
+            {
+                guideGaveUp = true;
+                limit = GuideAwayLimit;
+            }
+        }
+
         state.guideAway += thinkTime;
-        if (state.guideAway >= GuideAwayLimit)
+        if (state.guideAway >= limit)
+        {
+            // it never came, or it is gone for good: one member counts that for the party
+            if (!guideGaveUp)
+            {
+                bool isLowestHere = true;
+                for (const uint64_t guid : state.partyGuids)
+                {
+                    Player* member = bot.getWorldMapPlayer(guid);
+                    if (member != nullptr && member->IsInWorld() && guid < bot.getGuid())
+                        isLowestHere = false;
+                }
+
+                if (isLowestHere)
+                    ++m_dungeonsGivenUp;
+            }
+
             state.dungeonQuit = true;
+        }
     }
 
     chatter(bot, state);
@@ -2365,10 +2514,14 @@ BotMgr::GroupNeed BotMgr::checkGroup(Player& bot, BotState const& state) const
 
     for (const uint64_t guid : state.partyGuids)
     {
-        // a member that is not in the dungeon is not waited for
+        // a member that has not come in yet is waited for: nothing is pulled by a part of the party
         Player* member = bot.getWorldMapPlayer(guid);
         if (member == nullptr || !member->IsInWorld())
+        {
+            if (need < GroupNeed::Apart)
+                need = GroupNeed::Apart;
             continue;
+        }
 
         GroupNeed memberNeed = GroupNeed::Ready;
         if (!member->isAlive())
@@ -2396,8 +2549,6 @@ Creature* BotMgr::findPull(Player& bot, BotState const& state, Creature*& walkTo
     walkTo = nullptr;
 
     thread_local std::vector<Creature*> s_ahead;
-    s_ahead.clear();
-    bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Creature>(bot.GetPosition(), AheadRange, s_ahead);
 
     struct Pack
     {
@@ -2408,27 +2559,34 @@ Creature* BotMgr::findPull(Player& bot, BotState const& state, Creature*& walkTo
     thread_local std::vector<Pack> s_packs;
     s_packs.clear();
 
-    for (Creature* creature : s_ahead)
+    // (what is further away is found on the way through the instance, see walkRoute())
     {
-        if (creature == nullptr || !creature->IsInWorld() || !creature->isAlive() || creature->isPet())
-            continue;
+        s_ahead.clear();
+        bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Creature>(bot.GetPosition(), AheadRange, s_ahead);
 
-        CreatureProperties const* properties = creature->GetCreatureProperties();
-        if (properties == nullptr || properties->Type == UNIT_TYPE_CRITTER || properties->isTriggerNpc)
-            continue;
+        for (Creature* creature : s_ahead)
+        {
+            if (creature == nullptr || !creature->IsInWorld() || !creature->isAlive() || creature->isPet())
+                continue;
 
-        if (std::fabs(creature->GetPositionZ() - bot.GetPositionZ()) > AheadHeight)
-            continue;
+            CreatureProperties const* properties = creature->GetCreatureProperties();
+            if (properties == nullptr || properties->Type == UNIT_TYPE_CRITTER || properties->isTriggerNpc)
+                continue;
 
-        // the group found no way to it
-        if (std::find(state.skipGuids.begin(), state.skipGuids.end(), creature->getGuid()) != state.skipGuids.end())
-            continue;
+            if (std::fabs(creature->GetPositionZ() - bot.GetPositionZ()) > AheadHeight)
+                continue;
 
-        if (!bot.isValidAttackableTarget(creature))
-            continue;
+            // the group found no way to it
+            if (std::find(state.skipGuids.begin(), state.skipGuids.end(), creature->getGuid()) != state.skipGuids.end())
+                continue;
 
-        const float distance = bot.CalcDistance(creature);
-        s_packs.push_back({ creature, distance, distance });
+            // (whether the bot sees it does not count here: it is far away. It is pulled when it is seen.)
+            if (!bot.isValidAttackableTarget(creature, nullptr, false))
+                continue;
+
+            const float distance = bot.CalcDistance(creature);
+            s_packs.push_back({ creature, distance, distance });
+        }
     }
 
     if (s_packs.empty())
@@ -2570,30 +2728,83 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
 
     // a fight that runs is fought to its end, nothing new is pulled into it
     if (grindStep(bot, state, false, true))
+    {
+        // a fight the group did not choose (something saw it on its way) is a pull like any other
+        if (bot.isInCombat() && !state.pullCounted)
+        {
+            state.pullCounted = true;
+            state.hasPulled = true;
+            ++m_pulls;
+        }
         return;
+    }
+
+    state.pullCounted = false;
 
     if (state.groupTimer != 0)
         return;
 
     state.groupTimer = GroupLookTime;
 
-    // Nothing is pulled before the group is ready: the dead are brought back, who is far
-    // comes up, who is hurt eats. A group that does not get ready is not waited for for ever.
+    // a group of the dungeon finder is finished and left by the rules of the finder
+    const bool isParty = !Bots::BotDungeonFinder::isInside(state);
+
+    // Nothing is pulled before the group is ready: who has not come in yet comes in, the dead
+    // are brought back, who is far comes up, who is hurt eats. A group that does not get
+    // ready is not waited for for ever, but a party with a healer never goes on without one.
     const GroupNeed need = checkGroup(bot, state);
     if (need == GroupNeed::Ready)
     {
         state.groupWait = 0;
     }
-    else if (state.groupWait < (need == GroupNeed::Fight ? GroupFightLimit : GroupWaitLimit))
+    else
     {
         state.groupWait += GroupLookTime;
-        if (!bot.movespline->Finalized())
-            bot.stopMoving();
-        return;
-    }
 
-    // a group of the dungeon finder is finished and left by the rules of the finder
-    const bool isParty = !Bots::BotDungeonFinder::isInside(state);
+        bool goesAhead = state.groupWait >= (need == GroupNeed::Fight ? GroupFightLimit : GroupWaitLimit);
+
+        // a raid is not fought by what is left of a raid group
+        if (goesAhead && state.plan.role == Role::Raid)
+        {
+            uint32_t here = 1;
+            for (const uint64_t guid : state.partyGuids)
+            {
+                Player* member = bot.getWorldMapPlayer(guid);
+                if (member != nullptr && member->IsInWorld() && member->isAlive())
+                    ++here;
+            }
+
+            goesAhead = here >= RaidMinMembers;
+        }
+
+        if (goesAhead && !state.healerGuids.empty() && state.combatRole != CombatRole::Healer)
+        {
+            goesAhead = false;
+            for (const uint64_t guid : state.healerGuids)
+            {
+                Player* healer = bot.getWorldMapPlayer(guid);
+                if (healer != nullptr && healer->IsInWorld() && healer->isAlive())
+                {
+                    goesAhead = true;
+                    break;
+                }
+            }
+        }
+
+        if (!goesAhead)
+        {
+            if (!bot.movespline->Finalized())
+                bot.stopMoving();
+
+            // a party that never gets complete goes out and starts over
+            if (isParty && state.groupWait >= IncompleteLimit)
+            {
+                ++m_dungeonsGivenUp;
+                state.dungeonQuit = true;
+            }
+            return;
+        }
+    }
 
     // the last boss is dead: a moment for the loot, then out
     if (isParty && isLastBossDead(bot))
@@ -2621,6 +2832,7 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         state.stuckTimer = 0;
         state.walkGuid = pull->getGuid();
         state.walkTimer = 0;
+        state.pullCounted = true;
         state.hasPulled = true;
         ++m_pulls;
         return;
@@ -2654,21 +2866,115 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
             return;
         }
 
-        travelStep(bot, state, walkTo->GetPosition());
+        // On the way a player would walk and not in a straight line: the next pack can stand
+        // behind a wall. The look above stops the walk as soon as the group is not together.
+        if (bot.movespline->Finalized() && !bot.isCastingSpell())
+        {
+            const LocationVector there = walkTo->GetPosition();
+            bot.getMovementManager()->movePoint(MoveIdTravel, there.x, there.y, there.z, true);
+        }
         return;
     }
 
-    // Nothing is left. A dungeon in which a boss died is finished, an empty one is left as it is.
-    state.clearTimer += GroupLookTime;
-    if (isParty && state.clearTimer >= ClearTime)
+    // Nothing alive around: on to the next place where the creatures of this instance stand.
+    // They come into the world as the group gets near.
+    if (Bots::DungeonRoute const* route = s_world.routeOf(bot.GetMapId()); route != nullptr && walkRoute(bot, state, *route))
     {
-        if (state.bossKills != 0)
+        state.clearTimer = 0;
+        state.stuckTimer = 0;
+        state.finderIdle = 0;
+        return;
+    }
+
+    // Nothing is left: the group has been everywhere. A dungeon in which a boss died is
+    // finished, an empty one is left as it is.
+    state.clearTimer += GroupLookTime;
+    if (state.clearTimer >= ClearTime)
+    {
+        // (a group of the dungeon finder that the finder has not rewarded leaves it this way,
+        // and has given it up)
+        if (isParty && state.bossKills != 0)
             ++m_dungeonsFinished;
         else
             ++m_dungeonsGivenUp;
 
         state.dungeonQuit = true;
     }
+}
+
+bool BotMgr::walkRoute(Player& bot, BotState& state, Bots::DungeonRoute const& route)
+{
+    const LocationVector own = bot.GetPosition();
+    const size_t count = std::min(route.points.size(), Bots::DungeonRoute::Limit);
+
+    // the nearest place it has not been to, one on its own floor before one above or below
+    size_t next = count;
+    float nextMeasure = 0.0f;
+    for (size_t i = 0; i < count; ++i)
+    {
+        uint64_t& bits = state.routeDone[i / 64];
+        const uint64_t bit = uint64_t{ 1 } << (i % 64);
+        if ((bits & bit) != 0)
+            continue;
+
+        Bots::RoutePoint const& point = route.points[i];
+        const float dx = point.x - own.x;
+        const float dy = point.y - own.y;
+        const float flat = std::sqrt(dx * dx + dy * dy);
+        const float height = std::fabs(point.z - own.z);
+
+        // the bot is here and nothing is alive around it: done
+        if (flat < RouteReach && height < RouteReachHeight)
+        {
+            bits |= bit;
+            continue;
+        }
+
+        const float measure = flat + 3.0f * height;
+        if (next == count || measure < nextMeasure)
+        {
+            next = i;
+            nextMeasure = measure;
+        }
+    }
+
+    if (next == count)
+    {
+        state.routeTarget = 0xFFFF;
+        return false;
+    }
+
+    if (state.routeTarget != next)
+    {
+        state.routeTarget = static_cast<uint16_t>(next);
+        state.routeTimer = 0;
+        state.routeBest = nextMeasure;
+    }
+    else if (nextMeasure + 5.0f < state.routeBest)
+    {
+        state.routeBest = nextMeasure;
+        state.routeTimer = 0;
+    }
+    else
+    {
+        // it does not come nearer: no way to this place, the next look takes another one
+        state.routeTimer += GroupLookTime;
+        if (state.routeTimer >= RouteStallLimit)
+        {
+            state.routeDone[next / 64] |= uint64_t{ 1 } << (next % 64);
+            state.routeTarget = 0xFFFF;
+            return true;
+        }
+    }
+
+    // on the way a player would walk
+    if (bot.movespline->Finalized() && !bot.isCastingSpell())
+    {
+        Bots::RoutePoint const& point = route.points[next];
+        bot.getMovementManager()->movePoint(MoveIdTravel, point.x, point.y, point.z, true);
+    }
+
+    return true;
 }
 
 void BotMgr::followInDungeon(Player& bot, BotState& state, Player& guide, uint32_t thinkTime)
@@ -2733,12 +3039,22 @@ bool BotMgr::handleDungeonDeath(Player& bot, BotState& state, uint32_t thinkTime
         return true;
     }
 
+    // (the member with the lowest guid of those in the dungeon counts a wipe for all of them)
     bool isAliveNear = false;
     bool isFighting = false;
+    bool isAlone = true;
+    bool isLowestHere = true;
     for (const uint64_t guid : state.partyGuids)
     {
         Player* member = bot.getWorldMapPlayer(guid);
-        if (member == nullptr || !member->IsInWorld() || !member->isAlive() || bot.CalcDistance(member) > DeadNearRange)
+        if (member == nullptr || !member->IsInWorld())
+            continue;
+
+        isAlone = false;
+        if (guid < bot.getGuid())
+            isLowestHere = false;
+
+        if (!member->isAlive() || bot.CalcDistance(member) > DeadNearRange)
             continue;
 
         isAliveNear = true;
@@ -2777,27 +3093,36 @@ bool BotMgr::handleDungeonDeath(Player& bot, BotState& state, uint32_t thinkTime
     if (state.wipeSeen < WipeDelay || state.deadTimer < 6000)
         return true;
 
-    const LocationVector fell = bot.GetPosition();
-    if (state.hasWipeSpot && distance2d(fell, state.wipeSpot) < WipeSpotRange)
+    // (a bot that died in the dungeon before anybody else came in has not wiped a group)
+    if (!isAlone)
     {
-        if (state.wipes < 255)
-            ++state.wipes;
+        const LocationVector fell = bot.GetPosition();
+        if (state.hasWipeSpot && distance2d(fell, state.wipeSpot) < WipeSpotRange)
+        {
+            if (state.wipes < 255)
+                ++state.wipes;
+        }
+        else
+        {
+            state.wipes = 1;
+        }
+
+        state.hasWipeSpot = true;
+        state.wipeSpot = fell;
+
+        // one bot of the group counts for all of them
+        if (isLowestHere)
+            ++m_wipes;
+
+        // too often at the same place: the group gives the dungeon up when it stands again
+        if (state.wipes >= worldConfig.bots.maxWipes)
+        {
+            if (isLowestHere)
+                ++m_dungeonsGivenUp;
+
+            state.dungeonQuit = true;
+        }
     }
-    else
-    {
-        state.wipes = 1;
-    }
-
-    state.hasWipeSpot = true;
-    state.wipeSpot = fell;
-
-    // one bot of the group counts for all of them
-    if (state.countsForGroup)
-        ++m_wipes;
-
-    // too often at the same place: the group gives the dungeon up when it stands again
-    if (state.wipes >= worldConfig.bots.maxWipes)
-        state.dungeonQuit = true;
 
     // What a player does after a wipe: release, run back and walk in again. The bot comes back
     // to life at the entrance, half rested. It is moved, so that runs between two updates of
@@ -3311,6 +3636,10 @@ void BotMgr::sellAndRepair(Player& bot)
         if (item == nullptr || item->getEntry() == HearthstoneEntry)
             continue;
 
+        // what it shoots with
+        if (bot.getAmmoId() != 0 && item->getEntry() == bot.getAmmoId())
+            continue;
+
         // the pick, the knife, the hammer of its profession
         if (bot.getSession() != nullptr && bot.getSession()->getBotState() != nullptr && sBotProfession.isKeptTool(*bot.getSession()->getBotState(), item->getEntry()))
             continue;
@@ -3613,6 +3942,14 @@ void BotMgr::fightClassPlay(Player& bot, BotState& state, Unit& victim)
         }
     }
 
+    // ... and for a moment after the fight has begun: the first hit is the tank's.
+    if (role != CombatRole::Tank && state.tankGuid != 0 && victim.isCreature() && now - state.fightStartedAt < TankFirstTime && victim.getTargetGuid() != bot.getGuid())
+    {
+        Player* tank = bot.getWorldMapPlayer(state.tankGuid);
+        if (tank != nullptr && tank->IsInWorld() && tank->isAlive() && bot.CalcDistance(tank) < worldConfig.bots.leashRange)
+            return;
+    }
+
     // A creature the tank should hold has turned to the bot: the bot lets go of it for a
     // moment, so that the tank gets it back. Not again for a while: a tank that cannot hold it
     // does not stop the bot for ever.
@@ -3686,6 +4023,19 @@ void BotMgr::fightClassPlay(Player& bot, BotState& state, Unit& victim)
         }
     }
 
+    // Hurt badly and hit by its victim: to the tank with it, where the tank takes it over
+    // and the healer stands.
+    if (role == CombatRole::Damage && state.tankGuid != 0 && victim.isCreature() && victim.getTargetGuid() == bot.getGuid() && bot.getHealthPct() < FleeToTankBelow)
+    {
+        Player* tank = bot.getWorldMapPlayer(state.tankGuid);
+        if (tank != nullptr && tank->IsInWorld() && tank->isAlive() && bot.CalcDistance(tank) < worldConfig.bots.leashRange)
+        {
+            if (bot.CalcDistance(tank) > 6.0f)
+                moveNear(bot, state, *tank, 3.0f);
+            return;
+        }
+    }
+
     const float distance = bot.CalcDistance(&victim);
 
     // A healer stays back whatever happens, a tank goes in. Everybody else as before: a caster
@@ -3705,6 +4055,19 @@ void BotMgr::fightClassPlay(Player& bot, BotState& state, Unit& victim)
     {
         moveNear(bot, state, victim, 1.5f);
     }
+    else if (role == CombatRole::Damage && state.tankGuid != 0 && victim.isCreature() && !moving && state.moveTimer == 0
+        && victim.getTargetGuid() != bot.getGuid() && now - state.behindAt >= BehindEvery && victim.movespline->Finalized() && victim.isInFront(&bot))
+    {
+        // Next to the tank in front of the creature it is hit by everything the creature does
+        // to what is in front of it: behind it.
+        state.behindAt = now;
+        state.moveTimer = 1000;
+
+        const LocationVector there = victim.GetPosition();
+        const float reach = std::max(1.0f, victim.getCombatReach() * 0.8f);
+        const float angle = victim.GetOrientation() + 3.1415927f;
+        bot.getMovementManager()->movePoint(MoveIdChase, there.x + std::cos(angle) * reach, there.y + std::sin(angle) * reach, there.z, true);
+    }
 }
 
 void BotMgr::updateCombatRole(Player& bot, BotState& state)
@@ -3715,6 +4078,10 @@ void BotMgr::updateCombatRole(Player& bot, BotState& state)
         sBotDungeonFinder.applyRoles(bot, state);
         return;
     }
+
+    // the group of a player: its roles are kept up to date in BotSocial::step()
+    if (Bots::BotSocial::isWithPlayer(state))
+        return;
 
     state.partyGuids.clear();
     state.healerGuids.clear();

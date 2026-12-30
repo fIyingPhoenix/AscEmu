@@ -83,9 +83,9 @@ namespace
     constexpr uint32_t HeaviestArmor = ITEM_SUBCLASS_ARMOR_PLATE_MAIL;
     constexpr uint32_t FishingPole = ITEM_SUBCLASS_WEAPON_FISHING_POLE;
 
-    Build buildOf(Player const& bot, CombatRole role)
+    Build buildOfClass(uint8_t classId, CombatRole role)
     {
-        switch (bot.getClass())
+        switch (classId)
         {
             case WARRIOR:
             case DEATHKNIGHT:
@@ -118,6 +118,11 @@ namespace
             default:
                 return Build::Caster;
         }
+    }
+
+    Build buildOf(Player const& bot, CombatRole role)
+    {
+        return buildOfClass(bot.getClass(), role);
     }
 
     float weaponDps(ItemProperties const& properties)
@@ -272,9 +277,17 @@ namespace
             build == Build::ShieldTank && classId != DEATHKNIGHT, countItemLevel };
     }
 
+    float scoreFor(Weights const& weights, uint8_t classId, uint32_t bestArmor, bool hasShield, bool countItemLevel, ItemProperties const& properties, int8_t slot);
+
     // What the item is worth to the bot in that slot, 0: it has no use for it. Whether the bot
     // may wear it is not looked at here.
     float scoreItem(Wearer const& wearer, ItemProperties const& properties, int8_t slot)
+    {
+        return scoreFor(wearer.weights, wearer.classId, wearer.bestArmor, wearer.hasShield, wearer.countItemLevel, properties, slot);
+    }
+
+    // the same without a character: all that counts of it is given
+    float scoreFor(Weights const& weights, uint8_t classId, uint32_t bestArmor, bool hasShield, bool countItemLevel, ItemProperties const& properties, int8_t slot)
     {
         const uint32_t subClass = properties.SubClass;
 
@@ -284,19 +297,19 @@ namespace
             if (subClass == FishingPole)
                 return 0.0f;
 
-            if (wearer.hasShield && properties.InventoryType == INVTYPE_2HWEAPON)
+            if (hasShield && properties.InventoryType == INVTYPE_2HWEAPON)
                 return 0.0f;
 
             // who shoots does not throw
-            if (wearer.weights.rangedDps > 0.0f && properties.InventoryType == INVTYPE_THROWN)
+            if (weights.rangedDps > 0.0f && properties.InventoryType == INVTYPE_THROWN)
                 return 0.0f;
         }
 
         float score = 0.0f;
         for (const auto& [statType, value] : properties.generalStatsMap)
-            score += statWeight(wearer.weights, wearer.classId, statType) * static_cast<float>(value);
+            score += statWeight(weights, classId, statType) * static_cast<float>(value);
 
-        score += static_cast<float>(properties.Armor) * wearer.weights.armor;
+        score += static_cast<float>(properties.Armor) * weights.armor;
 
         if (properties.Class == ITEM_CLASS_WEAPON)
         {
@@ -305,25 +318,25 @@ namespace
             {
                 // the hard hits of a slow weapon count for more than its damage per second says
                 const float seconds = std::clamp(static_cast<float>(properties.Delay) / 1000.0f, 1.5f, 3.8f);
-                score += dps * wearer.weights.meleeDps * (0.85f + 0.05f * seconds);
+                score += dps * weights.meleeDps * (0.85f + 0.05f * seconds);
             }
             else if (slot == EQUIPMENT_SLOT_OFFHAND)
             {
-                score += dps * wearer.weights.meleeDps * OffHandDpsFactor;
+                score += dps * weights.meleeDps * OffHandDpsFactor;
             }
             else if (slot == EQUIPMENT_SLOT_RANGED)
             {
-                score += dps * wearer.weights.rangedDps;
+                score += dps * weights.rangedDps;
             }
         }
 
         if (score < 0.0f)
             score = 0.0f;
 
-        if (isBodyArmor(properties) && subClass < wearer.bestArmor)
+        if (isBodyArmor(properties) && subClass < bestArmor)
             score *= LighterArmorFactor;
 
-        if (wearer.countItemLevel)
+        if (countItemLevel)
             score += static_cast<float>(properties.ItemLevel) * ItemLevelWeight;
 
         return score;
@@ -507,6 +520,15 @@ namespace
         items.SwapItemSlots(backpackSlot, placement.slot);
         return items.GetInventoryItem(placement.slot) == &item;
     }
+}
+
+float Bots::gearScore(uint8_t classId, CombatRole role, uint32_t heaviestArmor, ItemProperties const& properties, int8_t slot)
+{
+    if (properties.Class != ITEM_CLASS_WEAPON && properties.Class != ITEM_CLASS_ARMOR)
+        return 0.0f;
+
+    const Build build = buildOfClass(classId, role);
+    return scoreFor(BuildWeights[static_cast<size_t>(build)], classId, heaviestArmor, build == Build::ShieldTank && classId != DEATHKNIGHT, true, properties, slot);
 }
 
 bool Bots::isGearUpgrade(Player& bot, CombatRole role, ItemProperties const& properties)

@@ -9,6 +9,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "BotCombat.hpp"
 #include "BotProfession.hpp"
 #include "BotQuest.hpp"
+#include "BotSocial.hpp"
 #include "BotTravel.hpp"
 #include "Platform/SymbolVisibility.hpp"
 #include "Utilities/LocationVector.hpp"
@@ -58,6 +59,8 @@ class SpellInfo;
 
 namespace Bots
 {
+    struct DungeonRoute;
+
     /// account ids of the bots, far above anything the logon server hands out
     inline constexpr uint32_t BotAccountBase = 0x70000000u;
 
@@ -130,6 +133,7 @@ namespace Bots
         LocationVector huntingGround;       // where the errand started
         uint32_t bagTimer = 0;
         uint32_t gearTimer = 0;             // ms until the bot looks through its backpack for better equipment
+        uint8_t gearKey = 0;                // the role and the kind of play its equipment was chosen for, 0: not chosen yet
         uint32_t chatTimer = 0;
         uint32_t idleTimer = 0;             // city: ms left to stand around
         bool repopAsked = false;
@@ -195,6 +199,12 @@ namespace Bots
         LocationVector wipeSpot;            // where it fell in the last wipe
         uint8_t bossKills = 0;              // bosses it saw die in this visit
         bool hasPulled = false;             // it pulled something in this visit
+        bool pullCounted = false;           // the fight it is in is counted as a pull
+        std::array<uint64_t, 4> routeDone{}; // the places of the instance it has been to, one bit each
+        uint16_t routeTarget = 0xFFFF;      // the place it walks to, 0xFFFF: none
+        uint32_t routeTimer = 0;            // ms it has not come nearer to that place
+        float routeBest = 0.0f;             // how near it has come
+        uint32_t behindAt = 0;              // ms time it last went behind its victim
         bool dungeonQuit = false;           // the dungeon is finished or given up: on the way out
         uint32_t dungeonPause = 0;          // leader: ms outside before the party goes in again
         bool dungeonReset = false;          // leader: the dungeon is reset before the party goes in again
@@ -224,6 +234,9 @@ namespace Bots
 
         // its quests, see BotQuest.hpp
         QuestState quest;
+
+        // the players it plays with and what they ask of it, see BotSocial.hpp
+        SocialState social;
     };
 
     struct Totals
@@ -274,6 +287,9 @@ namespace Bots
         uint64_t questsAccepted = 0;        // quests the bots took from a giver
         uint64_t questsCompleted = 0;       // quests the bots handed in
         uint64_t questsAbandoned = 0;       // quests the bots gave up
+        uint64_t invitesAccepted = 0;       // group invitations of players the bots accepted
+        uint64_t invitesDeclined = 0;       // ... and declined
+        uint64_t whisperCommands = 0;       // whispered orders of players the bots followed
         uint64_t packets = 0;               // what the server would have sent to the clients of the bots
         uint64_t packetBytes = 0;
     };
@@ -281,6 +297,9 @@ namespace Bots
 
 class SERVER_DECL BotMgr
 {
+    // a bot in the group of a player hunts, loots and moves with the code of the manager
+    friend class Bots::BotSocial;
+
 private:
     BotMgr() = default;
     ~BotMgr() = default;
@@ -405,6 +424,7 @@ private:
     [[nodiscard]] Player* dungeonGuide(Player& bot, Bots::BotState const& state, bool& leads) const;
     void playDungeon(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     void leadDungeon(Player& bot, Bots::BotState& state, uint32_t thinkTime);
+    bool walkRoute(Player& bot, Bots::BotState& state, Bots::DungeonRoute const& route);
     void followInDungeon(Player& bot, Bots::BotState& state, Player& guide, uint32_t thinkTime);
     void quitDungeon(Player& bot, Bots::BotState& state);
     [[nodiscard]] GroupNeed checkGroup(Player& bot, Bots::BotState const& state) const;

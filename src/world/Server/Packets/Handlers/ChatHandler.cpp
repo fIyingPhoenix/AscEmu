@@ -3,6 +3,7 @@ Copyright (c) 2014-2026 AscEmu Team <http://www.ascemu.org>
 This file is released under the MIT license. See README-MIT for more information.
 */
 
+#include "Management/Bots/BotSocial.hpp"
 #include "Management/WordFilter.hpp"
 #include "Chat/Channel.hpp"
 #include "Chat/ChannelMgr.hpp"
@@ -323,6 +324,10 @@ void WorldSession::handleMessageChatOpcode(WorldPacket& recvPacket)
                     {
                         SmsgMessageChat messagePacket(CHAT_MSG_WHISPER, messageLanguage, gmFlag, srlPacket.message, _player->getGuid());
                         playerTarget->getSession()->sendManagedPacket(messagePacket);
+
+                        // a test bot has no client that shows the whisper: its own code reads it
+                        if (playerTarget->getSession()->isBot() && messageLanguage != static_cast<uint32_t>(LANG_ADDON))
+                            sBotSocial.onWhisper(*playerTarget, *_player, srlPacket.message);
                     }
 
                     if (messageLanguage != static_cast<uint32_t>(LANG_ADDON))

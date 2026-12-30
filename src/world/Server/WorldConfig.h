@@ -445,6 +445,14 @@ public:
         uint32_t questMaxPerBot;        // quests a bot holds at once
         float questGiverRange;          // yards around its hunting ground in which a bot looks for quest givers
         uint32_t questAbandonMinutes;   // a quest without progress for this long is given up
+
+        // playing with players
+        bool socialAcceptInvites;       // a free bot accepts the group invitation of a player
+        uint32_t socialInvitePercent;   // chance in percent that it does
+        float socialFollowDistance;     // yards a bot stays behind the player it follows
+        bool socialWhisperCommands;     // the player of its group gives it orders by whisper
+        bool socialChatReplies;         // a short answer to a whisper now and then
+        uint32_t socialLeaveAfterMinutes;   // minutes without the player on its map before a bot leaves the group
     } bots;
 
     // world.conf - Map Partitioning

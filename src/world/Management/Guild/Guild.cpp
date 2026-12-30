@@ -11,6 +11,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "GuildEventLog.hpp"
 #include "GuildNewsLog.hpp"
 #include "Logging/Logger.hpp"
+#include "Management/Bots/BotSocial.hpp"
 #include "Management/ObjectMgr.hpp"
 #include "Objects/Units/Players/Player.hpp"
 #include "Management/ItemInterface.h"
@@ -144,6 +145,10 @@ void Guild::sendGuildInvitePacket(WorldSession* session, std::string invitedName
     SmsgGuildInvite invitePacket(session->GetPlayer()->getName(), guild->getName(), guild->getLevel(),
         guild->getEmblemInfo(), guild->getId(), guild->getGUID());
     invitedPlayer->getSession()->sendManagedPacket(invitePacket);
+
+    // a test bot has no client that shows the invitation: its own code answers it
+    if (Bots::BotState* botState = invitedPlayer->getSession()->getBotState())
+        sBotSocial.onGuildInvite(*botState, session->GetPlayer()->getGuidLow());
 }
 
 Guild::~Guild() = default;

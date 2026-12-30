@@ -71,6 +71,7 @@ namespace
         bool moving = false;
         bool mayStop = true;        // stops walking for a spell with a cast time
         bool halted = false;        // stopped walking, the cast comes with the next decision
+        bool urgent = false;        // a heal: a spell the core refused is tried again soon
     };
 
     Turn makeTurn(Player& bot)
@@ -781,11 +782,30 @@ namespace
             return true;
         }
 
+
         switch (result)
         {
             case SPELL_FAILED_MOVING:
                 bot.stopMoving();
                 turn.halted = true;
+                break;
+            case SPELL_FAILED_STUNNED:
+            case SPELL_FAILED_SILENCED:
+            case SPELL_FAILED_PACIFIED:
+            case SPELL_FAILED_FLEEING:
+            case SPELL_FAILED_CONFUSED:
+            case SPELL_FAILED_CHARMED:
+            case SPELL_FAILED_POSSESSED:
+            case SPELL_FAILED_PREVENTED_BY_MECHANIC:
+            case SPELL_FAILED_INTERRUPTED:
+            case SPELL_FAILED_CASTER_DEAD:
+                // The bot cannot cast at all right now. That says nothing about the spell: no
+                // other one is tried in this decision, and none is held back for it.
+                turn.attempts = 0;
+                break;
+            case SPELL_FAILED_NOT_STANDING:
+                bot.setStandState(STANDSTATE_STAND);
+                turn.attempts = 0;
                 break;
             case SPELL_FAILED_SPELL_IN_PROGRESS:
                 turn.halted = true;
@@ -805,7 +825,8 @@ namespace
             default:
                 // Something the record does not tell (a state of the target, a weapon, a form).
                 // Every refusal doubles the wait, so a spell that never works costs next to nothing.
-                entry.retryAt = turn.now + (2000u << std::min<uint8_t>(entry.fails, 6));
+                // (a heal is never held back for long: somebody dies while it waits)
+                entry.retryAt = turn.now + (turn.urgent ? 1000u : 2000u << std::min<uint8_t>(entry.fails, 6));
                 if (entry.fails < 255)
                     ++entry.fails;
                 break;
@@ -1035,6 +1056,7 @@ namespace
     HealResult healParty(Player& bot, BotState& state, Turn& turn, uint8_t healBelow)
     {
         const uint64_t ownGuid = bot.getGuid();
+        turn.urgent = true;
 
         // every healer comes to the same order on its own
         uint32_t healers = 1;
@@ -1135,6 +1157,7 @@ namespace
             bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Creature>(victim.GetPosition(), AreaRange, s_around);
 
         const uint64_t ownGuid = bot.getGuid();
+        uint32_t looseHealth = 0;
 
         for (Creature* creature : s_around)
         {
@@ -1160,10 +1183,13 @@ namespace
                 continue;
 
             const bool onHealer = std::find(state.healerGuids.begin(), state.healerGuids.end(), targetGuid) != state.healerGuids.end();
-            if (state.looseGuid == 0 || (onHealer && !state.looseOnHealer))
+            // one on a healer first, then the one that hits hardest: the one with the most health
+            const uint32_t health = creature->getMaxHealth();
+            if (state.looseGuid == 0 || (onHealer && !state.looseOnHealer) || (onHealer == state.looseOnHealer && health > looseHealth))
             {
                 state.looseGuid = creature->getGuid();
                 state.looseOnHealer = onHealer;
+                looseHealth = health;
             }
         }
     }
@@ -1392,7 +1418,12 @@ bool Bots::castInFight(Player& bot, BotState& state, Unit& victim)
     // b. heals: the healer for the party, everybody else for itself
     if (role == CombatRole::Healer)
     {
+        // out of a form of another role first: a heal cannot be cast in it
+        if (bot.getShapeShiftForm() != FORM_NORMAL && keepStance(bot, state, turn))
+            return true;
+
         const HealResult healed = healParty(bot, state, turn, worldConfig.bots.healAtPercent);
+        turn.urgent = false;
         if (healed == HealResult::Cast)
             return true;
 
@@ -1571,7 +1602,9 @@ UpkeepResult Bots::castUpkeep(Player& bot, BotState& state)
 
     if (state.combatRole == CombatRole::Healer)
     {
-        if (healParty(bot, state, turn, UpkeepHealBelow) == HealResult::Cast)
+        const HealResult healed = healParty(bot, state, turn, UpkeepHealBelow);
+        turn.urgent = false;
+        if (healed == HealResult::Cast)
             return UpkeepResult::Cast;
     }
     else if (const uint8_t healthPct = bot.getHealthPct(); healthPct < worldConfig.bots.healAtPercent)
@@ -1635,6 +1668,25 @@ UpkeepResult Bots::castUpkeep(Player& bot, BotState& state)
     }
 
     return UpkeepResult::Nothing;
+}
+
+UpkeepResult Bots::castGroupHeal(Player& bot, BotState& state)
+{
+    if (state.book.level == 0 || bot.isCastingSpell())
+        return UpkeepResult::Nothing;
+
+    Turn turn = makeTurn(bot);
+
+    // out of a form of another role first: a heal cannot be cast in it
+    if (bot.getShapeShiftForm() != FORM_NORMAL && keepStance(bot, state, turn))
+        return UpkeepResult::Cast;
+
+    // in a fight at the health the settings give, between two fights everybody is filled up
+    const HealResult healed = healParty(bot, state, turn, bot.isInCombat() ? worldConfig.bots.healAtPercent : std::max(UpkeepHealBelow, worldConfig.bots.healAtPercent));
+    if (healed == HealResult::Cast)
+        return UpkeepResult::Cast;
+
+    return turn.halted ? UpkeepResult::Waiting : UpkeepResult::Nothing;
 }
 
 bool Bots::hasResurrectorNear(Player& bot, BotState const& state)

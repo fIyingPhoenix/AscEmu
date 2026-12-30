@@ -110,6 +110,11 @@ namespace Bots
     /// one decision outside of a fight: stance, buffs, pet, heals, resurrection
     UpkeepResult castUpkeep(Player& bot, BotState& state);
 
+    /// A healer looks at its party and heals who needs it: in a fight and outside of one, with
+    /// or without a victim of its own. Cast: a heal was cast. Waiting: the bot stopped walking
+    /// for a heal that comes with the next decision.
+    UpkeepResult castGroupHeal(Player& bot, BotState& state);
+
     /// the bot has spells that make it stay away from its victim
     [[nodiscard]] bool hasRangedAttack(SpellBook const& book);
 

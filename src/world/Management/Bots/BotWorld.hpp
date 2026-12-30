@@ -5,11 +5,14 @@ This file is released under the MIT license. See README-MIT for more information
 
 #pragma once
 
+#include "BotCombat.hpp"
 #include "Utilities/LocationVector.hpp"
 
+#include <array>
 #include <cstdint>
 #include <random>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 class Player;
@@ -57,6 +60,26 @@ namespace Bots
         uint32_t level = 1;
     };
 
+    /// a place in an instance where creatures stand
+    struct RoutePoint
+    {
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
+        bool boss = false;      // a boss stands here
+    };
+
+    /// The places of an instance where creatures stand, from its spawns. A group walks from
+    /// one to the next: the creatures of an instance are only in the world around players,
+    /// so what is far away cannot be looked for among the creatures that are there.
+    struct DungeonRoute
+    {
+        static constexpr size_t Limit = 256;    // a group keeps one bit for every place
+
+        std::vector<RoutePoint> points;
+        uint32_t bosses = 0;
+    };
+
     struct FlightMasterSpot
     {
         uint32_t mapId = 0;
@@ -85,6 +108,14 @@ namespace Bots
         uint32_t mapId = 0;
         LocationVector pos;
         uint32_t friendly = 0;  // the teams it is a friend of
+    };
+
+    /// how good the equipment is that a bot is given
+    enum class GearTier : uint8_t
+    {
+        World,      // one of the best few uncommon or rare items of its level for every slot
+        Instance,   // the best of them
+        TopRaid     // at the highest level: epic items of a modest item level too
     };
 
     class BotWorld
@@ -126,6 +157,14 @@ namespace Bots
         /// level, class spells, weapon skills and equipment for that level (map thread, in world)
         void prepareCharacter(Player& player, uint32_t level) const;
 
+        /// the places of the creatures of an instance, nullptr: not known (any thread)
+        [[nodiscard]] DungeonRoute const* routeOf(uint32_t mapId) const;
+
+        /// Equipment for the level, the class and the role of the bot, in every slot its
+        /// class uses. What it wears and what is as good or better stays. (map thread, in
+        /// world, not in a fight)
+        void equip(Player& player, CombatRole role, GearTier tier) const;
+
     private:
         struct ClassSpell
         {
@@ -139,7 +178,18 @@ namespace Bots
             uint32_t itemId;
         };
 
-        void equip(Player& player, uint32_t level) const;
+        // the slots a table of equipment is kept for
+        static constexpr size_t GearKinds = 15;
+        static constexpr size_t GearChoices = 12;
+        static constexpr size_t GearClasses = 12;
+        static constexpr size_t GearRoles = 3;
+
+        /// the best items of one slot for a class, a role and a level, the best first, 0: no more
+        using GearList = std::array<uint32_t, GearChoices>;
+
+        void equipPlain(Player& player, uint32_t level) const;
+        void buildGearTables(uint32_t levelCap);
+        [[nodiscard]] GearList const* gearChoices(uint8_t classId, CombatRole role, size_t kind, uint32_t level, bool top) const;
 
         bool m_ready = false;
         std::vector<GrindSpot> m_grind;
@@ -154,5 +204,10 @@ namespace Bots
         std::vector<SpawnRef> m_questObjectSpawns;
         std::vector<ClassSpell> m_classSpells[16];
         std::vector<GearItem> m_gear[32];       // by inventory type
+        uint32_t m_levelCap = 0;
+        std::unordered_map<uint32_t, DungeonRoute> m_routes;    // by map
+        std::vector<GearList> m_gearTable;      // by class, role, slot and level
+        std::vector<GearList> m_gearTableTop;   // by class, role and slot: the highest level, with epic items
+        std::vector<GearItem> m_ammo[2];        // arrows, bullets: by required level
     };
 }

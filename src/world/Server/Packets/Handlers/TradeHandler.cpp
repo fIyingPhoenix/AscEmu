@@ -3,6 +3,7 @@ Copyright (c) 2014-2026 AscEmu Team <http://www.ascemu.org>
 This file is released under the MIT license. See README-MIT for more information.
 */
 
+#include "Management/Bots/BotSocial.hpp"
 #include "Server/Packets/CmsgClearTradeItem.h"
 #include "Server/Packets/CmsgInitiateTrade.h"
 #include "Server/Packets/SmsgTradeStatus.h"
@@ -103,6 +104,10 @@ void WorldSession::handleInitiateTradeOpcode(WorldPacket& recvPacket)
     playerTarget->m_TradeData = std::make_unique<TradeData>(playerTarget, _player);
 
     playerTarget->m_session->sendTradeResult(TRADE_STATUS_PROPOSED, _player->getGuid());
+
+    // a test bot has no client that shows the trade request: its own code answers it
+    if (Bots::BotState* botState = playerTarget->m_session->getBotState())
+        sBotSocial.onTradeRequest(*botState, _player->getGuidLow());
 }
 
 void WorldSession::handleBeginTradeOpcode(WorldPacket& /*recvPacket*/)

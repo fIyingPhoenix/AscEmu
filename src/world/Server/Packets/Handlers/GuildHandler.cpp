@@ -3,6 +3,7 @@ Copyright (c) 2014-2026 AscEmu Team <http://www.ascemu.org>
 This file is released under the MIT license. See README-MIT for more information.
 */
 
+#include "Management/Bots/BotSocial.hpp"
 #include "Logging/Logger.hpp"
 #include "Management/ArenaTeam.hpp"
 #include "Management/Charter.hpp"
@@ -593,6 +594,10 @@ void WorldSession::handleCharterOffer(WorldPacket& recvPacket)
         pCharter->getSignatureCount(), pCharter->getAvailableSlots(), pCharter->getSignatures());
 
     pTarget->getSession()->sendManagedPacket(managedPacket);
+
+    // a test bot has no client that shows the charter: its own code answers it
+    if (Bots::BotState* botState = pTarget->getSession()->getBotState())
+        sBotSocial.onCharterOffer(*botState, pCharter->getLeaderGuid().getLowGuid());
 }
 
 namespace PetitionSignResult

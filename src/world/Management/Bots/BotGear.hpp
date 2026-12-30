@@ -29,6 +29,11 @@ struct ItemProperties;
 
 namespace Bots
 {
+    /// What an item is worth in an equipment slot to a character of that class in that role,
+    /// 0: nothing. `heaviestArmor`: the heaviest kind of armor the character wears (an item
+    /// sub class). Whether the character may wear the item is not looked at. Any thread.
+    [[nodiscard]] float gearScore(uint8_t classId, CombatRole role, uint32_t heaviestArmor, ItemProperties const& properties, int8_t slot);
+
     /// The item is better than what the bot wears in one of its places, and the bot may wear it.
     [[nodiscard]] bool isGearUpgrade(Player& bot, CombatRole role, ItemProperties const& properties);
 

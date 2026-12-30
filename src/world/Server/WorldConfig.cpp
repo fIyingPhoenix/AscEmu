@@ -669,6 +669,13 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.questMaxPerBot = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotQuests", "MaxQuests", 5), 1, 20));
         bots.questGiverRange = std::clamp(file.getFloatDefault("BotQuests", "GiverRange", 400.0f), 50.0f, 2000.0f);
         bots.questAbandonMinutes = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotQuests", "AbandonMinutes", 20), 5, 240));
+
+        bots.socialAcceptInvites = file.getBoolDefault("BotSocial", "AcceptInvites", true);
+        bots.socialInvitePercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotSocial", "InvitePercent", 100), 0, 100));
+        bots.socialFollowDistance = std::clamp(file.getFloatDefault("BotSocial", "FollowDistance", 4.0f), 2.0f, 15.0f);
+        bots.socialWhisperCommands = file.getBoolDefault("BotSocial", "WhisperCommands", true);
+        bots.socialChatReplies = file.getBoolDefault("BotSocial", "ChatReplies", true);
+        bots.socialLeaveAfterMinutes = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotSocial", "LeaveAfterMinutes", 5), 1, 60));
     }
     if (layering.maxPlayersPerLayer == 0)
     {
