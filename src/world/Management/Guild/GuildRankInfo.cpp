@@ -56,6 +56,11 @@ uint8_t GuildRankInfo::getId() const
     return mRankId;
 }
 
+void GuildRankInfo::setId(uint8_t rankId)
+{
+    mRankId = rankId;
+}
+
 std::string const& GuildRankInfo::getName() const
 {
     return mName;

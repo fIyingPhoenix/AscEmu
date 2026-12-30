@@ -1930,6 +1930,19 @@ bool loadDBCs()
         }
     );
 
+    WDB::loadUnifiedWDBStore<WDB::Structures::CharSectionsEntry>(
+        bad_dbc_files, sCharSectionsStore, dbc_path,
+        [](const auto& raw, WDB::Structures::CharSectionsEntry& entry) {
+            entry.id = raw.id;
+            entry.race = raw.race;
+            entry.gender = raw.gender;
+            entry.baseSection = raw.baseSection;
+            entry.flags = raw.flags;
+            entry.variationIndex = raw.variationIndex;
+            entry.colorIndex = raw.colorIndex;
+        }
+    );
+
     /////////////////////////////////////////////////////////////////////////////////////////
     // Load multi version specific dbcs available since WotLK
 

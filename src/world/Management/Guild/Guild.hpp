@@ -196,6 +196,10 @@ public:
     void handleAddNewRank(WorldSession* session, std::string const& name);
     void handleRemoveLowestRank(WorldSession* session);
     void handleRemoveRank(WorldSession* session, uint8_t rankId);
+
+    /// Moves a rank one place up or down: it changes places with its neighbour, with its rights, its bank rights
+    /// and its members. Only the guild master may do it; the rank of the master and the lowest rank stay in place.
+    void handleShiftRank(WorldSession* session, uint8_t rankId, bool shiftUp);
     void handleMemberDepositMoney(WorldSession* session, uint64_t amount, bool cashFlow = false);
     bool handleMemberWithdrawMoney(WorldSession* session, uint64_t amount, bool repair = false);
     void handleMemberLogout(WorldSession* session);

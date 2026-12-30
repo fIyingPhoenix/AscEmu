@@ -17,16 +17,22 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/WorldSession.h"
 #include "Server/WorldSessionLog.hpp"
 #include "Server/PacketBroadcast.hpp"
+#include "Server/Packets/CmsgCancelModSpeedNoControlAuras.h"
 #include "Server/Packets/CmsgCastSpell.h"
 #include "Server/Packets/CmsgPetCastSpell.h"
 #include "Server/Packets/CmsgSpellClick.h"
 #include "Server/Packets/CmsgRequestCategoryCooldowns.h"
+#include "Server/Packets/CmsgUpdateMissileTrajectory.h"
 #include "Server/Packets/SmsgSpellPrepare.h"
 #include "Server/Packets/SmsgSetProjectilePosition.h"
 #include "Spell/Spell.hpp"
 #include "Spell/SpellInfo.hpp"
 #include "Storage/WDB/WDBStores.hpp"
 #include "Storage/WDB/WDBStructures.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
 
 using namespace AscEmu::Packets;
 
@@ -329,6 +335,34 @@ void WorldSession::handleCancelAuraOpcode(WorldPacket& recvPacket)
     spellAura->removeAura();
 }
 
+void WorldSession::handleCancelModSpeedNoControlAuras(WorldPacket& recvPacket)
+{
+    CmsgCancelModSpeedNoControlAuras srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    // the client asks for the unit it moves, and for no other
+    Unit* const mover = _player->m_controledUnit;
+    if (mover == nullptr || mover->getGuid() != srlPacket.targetGuid.getRawGuid())
+        return;
+
+    // the same auras a player may cancel by hand: helpful, not passive and not marked as kept
+    std::vector<Aura*> cancelledAuras;
+    for (const auto* const auraEffect : mover->getAuraEffectList(SPELL_AURA_MOD_SPEED_NO_CONTROL))
+    {
+        Aura* const aura = auraEffect->getAura();
+        const SpellInfo* const spellInfo = aura->getSpellInfo();
+        if (aura->isNegative() || spellInfo->isPassive() || (spellInfo->getAttributes() & ATTRIBUTES_CANT_CANCEL) != 0)
+            continue;
+
+        if (std::find(cancelledAuras.cbegin(), cancelledAuras.cend(), aura) == cancelledAuras.cend())
+            cancelledAuras.push_back(aura);
+    }
+
+    for (Aura* const aura : cancelledAuras)
+        aura->removeAura();
+}
+
 void WorldSession::handleCancelChannellingOpcode(WorldPacket& recvPacket)
 {
     recvPacket.readSkip<uint32_t>(); // Spell Id, unused
@@ -501,6 +535,89 @@ void WorldSession::handleUpdateProjectilePosition(WorldPacket& recvPacket)
 
     SmsgSetProjectilePosition managedPacket(casterGuid, castCount, x, y, z);
     PacketBroadcast::sendToSet(*caster, managedPacket, true);
+}
+
+void WorldSession::handleUpdateMissileTrajectory(WorldPacket& recvPacket)
+{
+    CmsgUpdateMissileTrajectory srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    // only the player or the unit he controls
+    const uint64_t casterGuid = srlPacket.casterGuid.getRawGuid();
+    Unit* caster = nullptr;
+    if (casterGuid == _player->getGuid())
+        caster = _player;
+    else if (casterGuid != 0 && casterGuid == _player->getCharmGuid())
+        caster = _player->getWorldMapUnit(casterGuid);
+
+    if (caster == nullptr || !caster->IsInWorld())
+        return;
+
+    // only a cast of that spell that is still running and already has a flight from one place to another
+    Spell* const spell = caster->findCurrentCastedSpellBySpellId(srlPacket.spellId);
+    if (spell == nullptr || !spell->m_targets.hasSource() || !spell->m_targets.hasDestination())
+        return;
+
+    if (!isValidMapCoord(srlPacket.sourceX, srlPacket.sourceY, srlPacket.sourceZ)
+        || !isValidMapCoord(srlPacket.destinationX, srlPacket.destinationY, srlPacket.destinationZ))
+        return;
+
+    if (!std::isfinite(srlPacket.pitch) || std::fabs(srlPacket.pitch) > AscEmu::Math::HalfPiF)
+        return;
+
+    if (!std::isfinite(srlPacket.speed) || srlPacket.speed <= 0.0f)
+        return;
+
+    const auto distanceBetween = [](const LocationVector& from, float x, float y, float z)
+    {
+        const float deltaX = x - from.x;
+        const float deltaY = y - from.y;
+        const float deltaZ = z - from.z;
+        return std::sqrt(deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ);
+    };
+
+    // the caster may have moved a little since the client sent the message
+    constexpr float positionSlack = 5.0f;
+    // the missile leaves at the caster or at a point of its model
+    constexpr float maxSourceOffset = 15.0f;
+
+    const LocationVector casterPosition = caster->GetPosition();
+    const LocationVector oldDestination = spell->m_targets.getDestination();
+
+    if (distanceBetween(casterPosition, srlPacket.sourceX, srlPacket.sourceY, srlPacket.sourceZ) > maxSourceOffset + positionSlack)
+        return;
+
+    // the destination stays in the range of the spell, or as far as the cast already reached
+    const float spellRange = spell->getSpellInfo()->getMaxRange(false, caster, spell);
+    const float oldDistance = distanceBetween(casterPosition, oldDestination.x, oldDestination.y, oldDestination.z);
+    const float allowedDistance = std::max(spellRange, oldDistance) + positionSlack;
+    if (distanceBetween(casterPosition, srlPacket.destinationX, srlPacket.destinationY, srlPacket.destinationZ) > allowedDistance)
+        return;
+
+    spell->m_targets.setSource(LocationVector(srlPacket.sourceX, srlPacket.sourceY, srlPacket.sourceZ));
+    spell->m_targets.setDestination(LocationVector(srlPacket.destinationX, srlPacket.destinationY, srlPacket.destinationZ));
+
+    // the time of the flight over the ground at that pitch and speed
+    const float deltaX = srlPacket.destinationX - srlPacket.sourceX;
+    const float deltaY = srlPacket.destinationY - srlPacket.sourceY;
+    const float groundSpeed = std::cos(srlPacket.pitch) * srlPacket.speed;
+
+    // a flight of more than a minute is no missile
+    constexpr float maxTravelSeconds = 60.0f;
+
+    uint32_t travelTime = 0;
+    if (groundSpeed > 0.001f)
+    {
+        const float travelSeconds = std::sqrt(deltaX * deltaX + deltaY * deltaY) / groundSpeed;
+        if (travelSeconds > maxTravelSeconds)
+            return;
+
+        travelTime = static_cast<uint32_t>(travelSeconds * 1000.0f);
+    }
+
+    spell->m_missilePitch = srlPacket.pitch;
+    spell->m_missileTravelTime = travelTime;
 }
 
 void WorldSession::handleRequestCategoryCooldownsOpcode(WorldPacket& recvPacket)

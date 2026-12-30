@@ -951,16 +951,48 @@ void WorldSession::handleDismountOpcode(WorldPacket& /*recvPacket*/)
     _player->dismount();
 }
 
-void WorldSession::handleToggleHelmOpcode(WorldPacket& /*recvPacket*/)
+void WorldSession::handleToggleHelmOpcode(WorldPacket& recvPacket)
 {
+    // 6.x names the wanted state, the older clients only ask for the other one
+    if (getClientProtocol().isWoD())
+    {
+        const bool isShown = recvPacket.readBit();
+        if (recvPacket.hadReadFailure())
+            return;
+
+        if (isShown)
+            _player->removePlayerFlags(PLAYER_FLAG_NOHELM);
+        else
+            _player->addPlayerFlags(PLAYER_FLAG_NOHELM);
+        return;
+    }
+
+    recvPacket.rfinish();
+
     if (_player->hasPlayerFlags(PLAYER_FLAG_NOHELM))
         _player->removePlayerFlags(PLAYER_FLAG_NOHELM);
     else
         _player->addPlayerFlags(PLAYER_FLAG_NOHELM);
 }
 
-void WorldSession::handleToggleCloakOpcode(WorldPacket& /*recvPacket*/)
+void WorldSession::handleToggleCloakOpcode(WorldPacket& recvPacket)
 {
+    // 6.x names the wanted state, the older clients only ask for the other one
+    if (getClientProtocol().isWoD())
+    {
+        const bool isShown = recvPacket.readBit();
+        if (recvPacket.hadReadFailure())
+            return;
+
+        if (isShown)
+            _player->removePlayerFlags(PLAYER_FLAG_NOCLOAK);
+        else
+            _player->addPlayerFlags(PLAYER_FLAG_NOCLOAK);
+        return;
+    }
+
+    recvPacket.rfinish();
+
     if (_player->hasPlayerFlags(PLAYER_FLAG_NOCLOAK))
         _player->removePlayerFlags(PLAYER_FLAG_NOCLOAK);
     else
@@ -1252,9 +1284,9 @@ void WorldSession::handleSuggestionOpcode(WorldPacket& recvPacket)
 
     uint32_t length = 0;
     std::string suggestionMessage;
-    if (getClientProtocol().isWoD() || getClientProtocol().isLegion())
+    if (getClientProtocol().isMop() || getClientProtocol().isWoD() || getClientProtocol().isLegion() || getClientProtocol().isBfA())
     {
-        // map, position and facing of the player come first
+        // 5.x to 8.x: map, position and facing of the player come first, 20 bytes in all
         constexpr uint32_t locationSize = 4 + 3 * 4 + 4;
         if (recvPacket.size() < locationSize + 2)
             return;
@@ -1979,6 +2011,13 @@ void WorldSession::handleGameObjectUse(WorldPacket& recvPacket)
 
 void WorldSession::handleInspectOpcode(WorldPacket& recvPacket)
 {
+    // the layout of the answer is not known for this client
+    if (getClientProtocol().isForever())
+    {
+        recvPacket.rfinish();
+        return;
+    }
+
     CmsgInspect srlPacket;
     if (!parsePacket(recvPacket, srlPacket))
         return;
@@ -2428,7 +2467,8 @@ void WorldSession::HandleMirrorImageOpcode(WorldPacket& recv_data)
     if (Caster == nullptr)
         return; // Apparently this mirror image mirrors nothing, poor lonely soul :(Maybe it's the Caster's ghost called Casper
 
-    if (_socket->getClientProtocol().isMop())
+    // 5.x to 10.x: the looks of a player and the display of a creature have a message each
+    if (_socket->getClientProtocol().isMop() || (getClientProtocol().isMainlineAtLeast(WoW::Expansion::_WoD) && getClientProtocol().isMainlineAtMost(WoW::Expansion::_Dragonflight)))
     {
         if (Caster->isPlayer())
         {
@@ -2495,9 +2535,9 @@ void WorldSession::sendMOTD()
 void WorldSession::handleInstanceLockResponse(WorldPacket& recvPacket)
 {
     bool accept;
-    if (getClientProtocol().isMop())
+    if (getClientProtocol().isMop() || getClientProtocol().isMainlineAtLeast(WoW::Expansion::_WoD))
     {
-        // 5.x: one byte holding the answer in its first bit
+        // 5.x and later: one byte holding the answer in its first bit
         if (recvPacket.remaining() < 1)
             return;
 

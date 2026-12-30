@@ -16,6 +16,9 @@ namespace AscEmu::Packets
     {
         uint64_t guid = 0;
         uint8_t bgTeam = 0;
+        uint8_t gender = 0;
+        uint8_t race = 0;
+        uint8_t playerClass = 0;
         uint32_t killingBlows = 0;
         uint32_t honorableKills = 0;
         uint32_t deaths = 0;

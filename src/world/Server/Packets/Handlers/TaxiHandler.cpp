@@ -306,3 +306,13 @@ void WorldSession::handleMoveSplineDoneOpcode(WorldPacket& recvData)
 
     GetPlayer()->cleanupAfterTaxiFlight();
 }
+
+void WorldSession::handleTaxiRequestEarlyLanding(WorldPacket& /*recvPacket*/)
+{
+    // only a player in flight can ask to land
+    if (!_player->isOnTaxi() || _player->getMovementManager()->getCurrentMovementGeneratorType() != FLIGHT_MOTION_TYPE)
+        return;
+
+    if (auto* const flight = dynamic_cast<FlightPathMovementGenerator*>(_player->getMovementManager()->getCurrentMovementGenerator()))
+        flight->landAtNextNode(_player);
+}

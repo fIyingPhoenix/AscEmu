@@ -33,11 +33,15 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_WoD))
             {
                 // version and count; per reward the item, the logic of its achievements, their count, races,
-                // guild level, standing and price, then the achievements. 7.x has a 64 bit race mask.
-                packet << uint32_t(time(nullptr));
+                // guild level, standing and price, then the achievements. 7.x and later have a 64 bit race mask,
+                // 9.x and later a 64 bit version.
+                if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Shadowlands))
+                    packet << int64_t(time(nullptr));
+                else
+                    packet << uint32_t(time(nullptr));
                 packet << static_cast<uint32_t>(rewards.size());
                 for (const auto& reward : rewards)
                 {
@@ -46,7 +50,7 @@ namespace AscEmu::Packets
                     packet << uint32_t(reward.entry);
                     packet << uint32_t(0);
                     packet << uint32_t(hasAchievement ? 1 : 0);
-                    if (m_protocol.isLegion())
+                    if (!m_protocol.isWoD())
                         packet << uint64_t(static_cast<uint32_t>(reward.racemask));
                     else
                         packet << uint32_t(reward.racemask);

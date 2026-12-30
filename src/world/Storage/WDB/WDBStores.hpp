@@ -232,6 +232,7 @@ inline SERVER_DECL WDB::WDBStore<WDB::Structures::TotemCategoryEntry> sTotemCate
 inline SERVER_DECL WDB::WDBStore<WDB::Structures::WorldMapAreaEntry> sWorldMapAreaStore;
 inline SERVER_DECL WDB::WDBStore<WDB::Structures::AreaGroupEntry> sAreaGroupStore;
 inline SERVER_DECL WDB::WDBStore<WDB::Structures::BarberShopStyleEntry> sBarberShopStyleStore;
+inline SERVER_DECL WDB::WDBStore<WDB::Structures::CharSectionsEntry> sCharSectionsStore;
 inline SERVER_DECL WDB::WDBStore<WDB::Structures::MapDifficultyEntry> sMapDifficultyStore;
 
 extern SERVER_DECL WDB::WDBContainer<WDB::Structures::ChrSpecializationEntry> sChrSpecializationStore;

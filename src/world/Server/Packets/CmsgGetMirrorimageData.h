@@ -44,6 +44,31 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isDragonflight())
+            {
+                // 10.x: the image alone
+                WoWGuid128 image;
+                packet >> image;
+                if (packet.hadReadFailure())
+                    return false;
+
+                guid.init(WoWGuid::fromGuid128(image).getRawGuid());
+                return true;
+            }
+
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_WoD) && m_protocol.isMainlineAtMost(WoW::Expansion::_Shadowlands))
+            {
+                // 6.x to 9.x: the image, then its display id, which is not needed
+                WoWGuid128 image;
+                packet >> image;
+                packet.readSkip<uint32_t>();
+                if (packet.hadReadFailure())
+                    return false;
+
+                guid.init(WoWGuid::fromGuid128(image).getRawGuid());
+                return true;
+            }
+
             if (m_protocol.isMop())
             {
                 packet.readSkip<uint32_t>();    // display id, unused

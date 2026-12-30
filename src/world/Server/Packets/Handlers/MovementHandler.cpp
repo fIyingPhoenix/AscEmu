@@ -687,6 +687,16 @@ void WorldSession::handleMoveStateAckOpcode(WorldPacket& recvPacket)
 
 void WorldSession::handleForceSpeedChangeAck(WorldPacket& recvPacket)
 {
+    // 4.x: the layout of the answer to a forced turn rate is not known. The change counts as confirmed, the content is not read
+    if (getClientProtocol().isCata() && Version::opcodeIdForHex(recvPacket.getOpcode(), getClientProtocol()) == CMSG_FORCE_TURN_RATE_CHANGE_ACK)
+    {
+        if (_player->m_forced_speed_changes[TYPE_TURN_RATE] > 0)
+            --_player->m_forced_speed_changes[TYPE_TURN_RATE];
+
+        recvPacket.rfinish();
+        return;
+    }
+
     Unit* mover = _player->m_controledUnit;
 
     MovementInfo movementInfo;
@@ -756,9 +766,35 @@ void WorldSession::handleWorldTeleportOpcode(WorldPacket& recvPacket)
     _player->safeTeleport(srlPacket.mapId, 0, srlPacket.location);
 }
 
-void WorldSession::handleMountSpecialAnimOpcode(WorldPacket& /*recvPacket*/)
+void WorldSession::handleMountSpecialAnimOpcode(WorldPacket& recvPacket)
 {
     SmsgMountspecialAnim managedPacket(_player->getGuid());
+
+    // 9.x and later: the client names the visual kits and the variation of the animation, the others see the same
+    if (getClientProtocol().isMainlineAtLeast(WoW::Expansion::_Shadowlands))
+    {
+        constexpr uint32_t maxVisualKits = 16;
+
+        uint32_t kitCount = 0;
+        recvPacket >> kitCount >> managedPacket.sequenceVariation;
+        if (recvPacket.hadReadFailure() || kitCount > maxVisualKits)
+            return;
+
+        for (uint32_t i = 0; i < kitCount; ++i)
+        {
+            int32_t kitId = 0;
+            recvPacket >> kitId;
+            managedPacket.spellVisualKitIds.push_back(kitId);
+        }
+
+        if (recvPacket.hadReadFailure())
+            return;
+    }
+    else
+    {
+        recvPacket.rfinish();
+    }
+
     PacketBroadcast::sendToSet(*_player, managedPacket, true);
 }
 

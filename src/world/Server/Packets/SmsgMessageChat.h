@@ -333,7 +333,7 @@ namespace AscEmu::Packets
                 bool hasChannelName = false;
                 bool hasLanguage = language > 0;
                 bool hasAchievement = (type == CHAT_MSG_ACHIEVEMENT || type == CHAT_MSG_GUILD_ACHIEVEMENT) && achievementId;
-                bool isAddon = false;
+                const bool isAddon = language == static_cast<uint32_t>(LANG_ADDON) && !addonPrefix.empty();
                 bool hasGroupGuid = false;
                 bool hasGuildGuid = false;
 
@@ -442,7 +442,8 @@ namespace AscEmu::Packets
 
                 packet.writeBit(!hasReceiverName);
 
-                //writeBits addon name
+                if (isAddon)
+                    packet.writeBits(static_cast<uint32_t>(addonPrefix.length()), 5);
 
                 packet.writeBit(1);
 
@@ -474,7 +475,8 @@ namespace AscEmu::Packets
                 if (hasChannelName)
                     packet.writeString(receiverName);
 
-                //write addon string
+                if (isAddon)
+                    packet.writeString(addonPrefix);
 
                 packet.writeByteSeq(senderGuid[4]);
                 packet.writeByteSeq(senderGuid[7]);

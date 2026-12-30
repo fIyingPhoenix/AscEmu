@@ -41,6 +41,22 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_WoD))
+            {
+                // the movement of the vehicle, then the vehicle to change to and the seat
+                WoWGuid128 destination;
+                uint8_t seatIndex = 0;
+                movementInfo.readMovementInfo(packet, packet.getOpcode(), m_protocol.expansion);
+                packet >> destination >> seatIndex;
+                if (packet.hadReadFailure())
+                    return false;
+
+                sourceGuid = movementInfo.guid;
+                destinationGuid = WoWGuid::fromGuid128(destination);
+                seat = static_cast<int8_t>(seatIndex);
+                return true;
+            }
+
             if (m_protocol.isMop())
             {
                 // the seat, the guid of the accessory and the movement of the vehicle share one layout

@@ -34,11 +34,12 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (!m_protocol.isCata() && !m_protocol.isWoD() && !m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
+            if (!m_protocol.isCata() && !m_protocol.isMop() && !m_protocol.isWoD() && !m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
                 return false;
 
             // the name length takes 7 bits in 4.x and 6 bits from 6.x; 12.x adds the length of a surname
-            packet.writeBit(isSuccess);
+            // 5.x leaves the first bit clear with a name
+            packet.writeBit(m_protocol.isMop() ? false : isSuccess);
             packet.writeBits(static_cast<uint32_t>(name.length()), m_protocol.isCata() ? 7 : 6);
             if (m_protocol.isMidnight())
                 packet.writeBits(0, 9);

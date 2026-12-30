@@ -402,7 +402,7 @@ pSpellAura SpellAuraHandler[TOTAL_SPELL_AURAS] =
     &Aura::spellAuraEffectNotImplemented,                                   // 370 SPELL_AURA_370
     &Aura::spellAuraEffectNotImplemented,                                   // 371 SPELL_AURA_371
     &Aura::spellAuraEffectNotImplemented,                                   // 372 SPELL_AURA_372
-    &Aura::spellAuraEffectNotImplemented,                                   // 373 SPELL_AURA_373
+    &Aura::spellAuraEffectNotImplemented,                                   // 373 SPELL_AURA_MOD_SPEED_NO_CONTROL
     &Aura::spellAuraEffectNotImplemented,                                   // 374 SPELL_AURA_374
     &Aura::spellAuraEffectNotImplemented,                                   // 375 SPELL_AURA_375
     &Aura::spellAuraEffectNotImplemented,                                   // 376 SPELL_AURA_376
@@ -844,7 +844,7 @@ const char* SpellAuraNames[TOTAL_SPELL_AURAS] =
     "SPELL_AURA_370",                                                       // 370
     "SPELL_AURA_371",                                                       // 371
     "SPELL_AURA_372",                                                       // 372
-    "SPELL_AURA_373",                                                       // 373
+    "SPELL_AURA_MOD_SPEED_NO_CONTROL",                                                     // 373
     "SPELL_AURA_374",                                                       // 374 SPELL_AURA_MODIFY_FALL_DAMAGE_PCT
     "SPELL_AURA_375",                                                       // 375
     "SPELL_AURA_376",                                                       // 376 SPELL_AURA_MOD_CURRENCY_GAIN2

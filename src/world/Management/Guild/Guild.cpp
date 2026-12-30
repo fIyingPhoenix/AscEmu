@@ -6,6 +6,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Guild.hpp"
 
 #include <algorithm>
+#include <utility>
 #include "GuildMgr.hpp"
 #include "GuildBankEventLog.hpp"
 #include "GuildEventLog.hpp"
@@ -800,6 +801,55 @@ void Guild::handleRemoveRank(WorldSession* session, uint8_t rankId)
     broadcastEvent(GE_RANK_DELETED, rankId, {});
 }
 
+void Guild::handleShiftRank(WorldSession* session, uint8_t rankId, bool shiftUp)
+{
+    if (!isLeader(session->GetPlayer()))
+    {
+        SmsgGuildCommandResult managedPacket(GC_TYPE_CHANGE_RANK, "", GC_ERROR_PERMISSIONS);
+        session->sendManagedPacket(managedPacket);
+        return;
+    }
+
+    // the rank of the guild master is the first and the rank of new members the last, both keep their place
+    const uint8_t lowestRankId = _getLowestRankId();
+    if (rankId == GR_GUILDMASTER || rankId >= lowestRankId)
+        return;
+
+    const auto otherRankId = static_cast<uint8_t>(shiftUp ? rankId - 1 : rankId + 1);
+    if (otherRankId == GR_GUILDMASTER || otherRankId >= lowestRankId)
+        return;
+
+    // the two ranks change places in the database by way of an id no rank has, all in one batch: the
+    // steps must not overtake each other
+    auto rankQueries = std::make_unique<QueryBuffer>();
+    constexpr uint32_t freeRankId = 255;
+    const char* const rankTables[] = { "guild_ranks", "guild_bank_rights" };
+    for (const char* const table : rankTables)
+    {
+        rankQueries->addQuery("UPDATE %s SET rankId = %u WHERE guildId = %u AND rankId = %u", table, freeRankId, m_id, static_cast<uint32_t>(rankId));
+        rankQueries->addQuery("UPDATE %s SET rankId = %u WHERE guildId = %u AND rankId = %u", table, static_cast<uint32_t>(rankId), m_id, static_cast<uint32_t>(otherRankId));
+        rankQueries->addQuery("UPDATE %s SET rankId = %u WHERE guildId = %u AND rankId = %u", table, static_cast<uint32_t>(otherRankId), m_id, freeRankId);
+    }
+    CharacterDatabase.addQueryBuffer(std::move(rankQueries));
+
+    std::swap(_guildRankInfoStore[rankId], _guildRankInfoStore[otherRankId]);
+    _guildRankInfoStore[rankId].setId(rankId);
+    _guildRankInfoStore[otherRankId].setId(otherRankId);
+
+    // the members go with their rank
+    for (const auto& memberPair : _guildMembersStore)
+    {
+        GuildMember* const member = memberPair.second.get();
+        if (member->isRank(rankId))
+            member->changeRank(otherRankId);
+        else if (member->isRank(otherRankId))
+            member->changeRank(rankId);
+    }
+
+    broadcastEvent(GE_RANK_UPDATED, 0, { std::to_string(rankId), _guildRankInfoStore[rankId].getName() });
+    broadcastEvent(GE_RANK_UPDATED, 0, { std::to_string(otherRankId), _guildRankInfoStore[otherRankId].getName() });
+}
+
 void Guild::handleMemberDepositMoney(WorldSession* session, uint64_t amount, bool cashFlow)
 {
     Player* player = session->GetPlayer();
@@ -1265,14 +1315,18 @@ void Guild::broadcastToGuild(WorldSession* session, bool officerOnly, std::strin
 {
     if (session && session->GetPlayer() && _hasRankRight(session->GetPlayer()->getGuid(), officerOnly ? GR_RIGHT_OFFCHATSPEAK : GR_RIGHT_GCHATSPEAK))
     {
+        // every member that is online and may listen gets the message with the speaker as its sender
+        const Player* const speaker = session->GetPlayer();
+        const uint8_t speakerTag = speaker->isGMFlagSet() ? 4 : 0;
+
         for (auto itr = _guildMembersStore.begin(); itr != _guildMembersStore.end(); ++itr)
         {
             if (Player* player = itr->second->getPlayerByGuid(itr->second->getGUID()))
             {
                 if (player->getSession() && _hasRankRight(player->getGuid(), officerOnly ? GR_RIGHT_OFFCHATLISTEN : GR_RIGHT_GCHATLISTEN) &&
-                    !player->isIgnored(session->GetPlayer()->getGuidLow()))
+                    !player->isIgnored(speaker->getGuidLow()))
                 {
-                    SmsgMessageChat messagePacket(officerOnly ? CHAT_MSG_OFFICER : CHAT_MSG_GUILD, language, 0, msg, session->GetPlayer()->getGuid(), "", 0, "", 0, 0, getGUID());
+                    SmsgMessageChat messagePacket(officerOnly ? CHAT_MSG_OFFICER : CHAT_MSG_GUILD, language, speakerTag, msg, speaker->getGuid(), "", 0, "", 0, 0, getGUID());
                     player->getSession()->sendManagedPacket(messagePacket);
                 }
             }

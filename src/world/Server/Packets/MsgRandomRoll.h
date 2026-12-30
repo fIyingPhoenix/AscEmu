@@ -90,6 +90,16 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight))
+            {
+                // a flag for the party index, the bounds, the index when flagged
+                const bool hasPartyIndex = packet.readBit();
+                packet >> min >> max;
+                if (hasPartyIndex)
+                    packet.readSkip<uint8_t>();
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 // bounds, then the party index

@@ -39,6 +39,82 @@ namespace AscEmu::Packets
             // needs a header dependency for.
             constexpr uint8_t hordeTeamId = 1;
 
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_BfA))
+            {
+                // 8.x and later: the score board has a message of its own, without the winner. A flag for the
+                // ratings, the count of players, the players of each team, then every player: guid, kills
+                // (11.x and later: the team here), damage, healing, the count of map values, specialisation,
+                // gender, race, class, creature, honor level (9.x and later: role), the flags and the honor block.
+                // The server keeps the map values without the ids this layout asks for, none are sent.
+                if (m_protocol.isForever())
+                    return false;
+
+                const bool hasTeamValue = m_protocol.isMainlineAtLeast(WoW::Expansion::_TheWarWithin);
+                const bool hasRole = m_protocol.isMainlineAtLeast(WoW::Expansion::_Shadowlands);
+                const bool hasShortGender = m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight);
+
+                packet.setOpcode(SMSG_PVP_MATCH_STATISTICS);
+
+                int8_t teamCount[2] = { 0, 0 };
+                for (const auto& p : input.players)
+                {
+                    if (p.bgTeam < 2 && teamCount[p.bgTeam] < 127)
+                        ++teamCount[p.bgTeam];
+                }
+
+                packet.writeBit(false);                                 // ratings
+                packet.flushBits();
+                packet << static_cast<uint32_t>(input.players.size());
+                packet << teamCount[0] << teamCount[1];
+
+                for (const auto& p : input.players)
+                {
+                    packet << WoWGuid(p.guid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                    packet << p.killingBlows;
+                    if (hasTeamValue)
+                        packet << int32_t(p.bgTeam == hordeTeamId ? 1 : 0);
+                    packet << p.damageDone;
+                    packet << p.healingDone;
+                    packet << uint32_t(0);                              // map values
+                    packet << int32_t(0);                               // specialisation
+
+                    if (hasShortGender)
+                        packet << static_cast<int8_t>(p.gender);
+                    else
+                        packet << int32_t(p.gender);
+
+                    if (hasTeamValue)
+                        packet << static_cast<int8_t>(p.race) << static_cast<int8_t>(p.playerClass);
+                    else
+                        packet << int32_t(p.race) << int32_t(p.playerClass);
+
+                    packet << int32_t(0);                               // creature
+                    packet << int32_t(0);                               // honor level
+                    if (hasRole)
+                        packet << int32_t(0);
+
+                    if (!hasTeamValue)
+                        packet.writeBit(p.bgTeam == hordeTeamId);
+                    packet.writeBit(true);                              // in the battleground
+                    packet.writeBit(!input.isArena);                    // honor block
+                    packet.writeBit(false);                             // rating before the match
+                    packet.writeBit(false);                             // rating change
+                    packet.writeBit(false);                             // matchmaking value before the match
+                    packet.writeBit(false);                             // matchmaking value change
+                    if (hasShortGender)
+                        packet.writeBit(false);                         // matchmaking value after the match
+                    packet.flushBits();
+
+                    if (!input.isArena)
+                    {
+                        packet << p.honorableKills;
+                        packet << p.deaths;
+                        packet << p.bonusHonor;
+                    }
+                }
+                return true;
+            }
+
             if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 // flags for ratings and winner, the count of players, the players of each team, the winner, then

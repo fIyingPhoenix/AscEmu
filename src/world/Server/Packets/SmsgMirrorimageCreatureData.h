@@ -35,6 +35,16 @@ namespace AscEmu::Packets
             if (caster == nullptr)
                 return false;
 
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_WoD) && m_protocol.isMainlineAtMost(WoW::Expansion::_Dragonflight))
+            {
+                // 6.x to 10.x: the image and the display id of its owner, from 9.x on a visual kit as well
+                packet << guid.toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet << uint32_t(caster->getDisplayId());
+                if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Shadowlands))
+                    packet << int32_t(0);
+                return true;
+            }
+
             packet.writeBit(guid[0]);
             packet.writeBit(guid[1]);
             packet.writeBit(guid[3]);

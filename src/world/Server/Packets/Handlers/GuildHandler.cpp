@@ -60,6 +60,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/Packets/CmsgGuildSetPublicNote.h"
 #include "Server/Packets/CmsgGuildSetOfficerNote.h"
 #include "Server/Packets/CmsgGuildDelRank.h"
+#include "Server/Packets/CmsgGuildShiftRank.h"
 #include "Server/Packets/CmsgGuildSetNote.h"
 #include "Management/Guild/GuildFinderMgr.hpp"
 #include "Server/Packets/SmsgGuildMaxDailyXp.h"
@@ -376,6 +377,20 @@ void WorldSession::handleGuildSetNoteOpcode(WorldPacket& recvPacket)
 
     if (Guild* guild = _player->getGuild())
         guild->handleSetMemberNote(this, srlPacket.note, srlPacket.guid, srlPacket.isPublic);
+}
+
+void WorldSession::handleGuildShiftRank(WorldPacket& recvPacket)
+{
+    CmsgGuildShiftRank srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    // a guild has far fewer ranks than a byte can name
+    if (srlPacket.rankOrder < 0 || srlPacket.rankOrder > 0xFF)
+        return;
+
+    if (Guild* guild = _player->getGuild())
+        guild->handleShiftRank(this, static_cast<uint8_t>(srlPacket.rankOrder), srlPacket.shiftUp);
 }
 
 void WorldSession::handleGuildDelRank(WorldPacket& recvPacket)

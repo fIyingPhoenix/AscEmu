@@ -24,6 +24,13 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isMop())
+            {
+                // 5.x names the gender first
+                packet >> gender >> race;
+                return !packet.hadReadFailure();
+            }
+
             if (!m_protocol.isCata() && !m_protocol.isWoD() && !m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
                 return false;
 

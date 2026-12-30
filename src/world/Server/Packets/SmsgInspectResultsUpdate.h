@@ -11,7 +11,9 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Management/ItemInterface.h"
 #include "Objects/Units/Players/Player.hpp"
 
+#include <algorithm>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace AscEmu::Packets
@@ -151,6 +153,216 @@ namespace AscEmu::Packets
             return true;
         }
 
+        // 8.x and later: the player with name, looks and equipped items, the counts of glyphs, talents and honor
+        // talents, item level and honor, the rated brackets and the guild. The server keeps no azerite, no honor
+        // talents, no rated brackets and no traits: these parts are sent empty.
+        bool internalSerialiseModelInfo(WorldPacket& packet)
+        {
+            if (inspectedPlayer == nullptr)
+                return false;
+
+            packet.setOpcode(SMSG_INSPECT_RESULT);
+
+            const bool isBfA = m_protocol.isBfA();
+            const bool hasTraits = m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight);
+            const bool hasTalentGroups = m_protocol.isMainlineAtLeast(WoW::Expansion::_TheWarWithin);
+            const bool isMidnight = m_protocol.isMidnight();
+
+            const auto itemInterface = inspectedPlayer->getItemInterface();
+            uint32_t itemCount = 0;
+            for (uint32_t itemSlot = EQUIPMENT_SLOT_START; itemSlot < EQUIPMENT_SLOT_END; ++itemSlot)
+            {
+                if (itemInterface->GetInventoryItem(static_cast<uint16_t>(itemSlot)) != nullptr)
+                    ++itemCount;
+            }
+
+            const Guild* const guild = sGuildMgr.getGuildById(inspectedPlayer->getGuildId());
+
+            // the name length takes 6 bits
+            std::string name = inspectedPlayer->getName();
+            if (name.length() > 63)
+                name.resize(63);
+
+            // 10.x and later keep the talents as traits, 7.x and later have no glyph slots
+            const uint32_t talentCount = hasTraits ? 0 : static_cast<uint32_t>(talentIds.size());
+
+            packet << WoWGuid(inspectedPlayer->getGuid()).toGuid128(m_protocol.realmId, m_receiverMapId);
+            packet << int32_t(specializationId);
+            if (!isMidnight)
+                packet << itemCount;
+
+            packet.writeBits(static_cast<uint32_t>(name.length()), 6);
+            packet.flushBits();
+            packet << uint8_t(inspectedPlayer->getGender());
+            if (isBfA)
+            {
+                packet << uint8_t(inspectedPlayer->getSkinColor());
+                packet << uint8_t(inspectedPlayer->getHairColor());
+                packet << uint8_t(inspectedPlayer->getHairStyle());
+                packet << uint8_t(inspectedPlayer->getFacialFeatures());
+                packet << uint8_t(inspectedPlayer->getFace());
+            }
+            packet << uint8_t(inspectedPlayer->getRace());
+            packet << uint8_t(inspectedPlayer->getClass());
+            if (isBfA)
+                packet << uint8_t(0) << uint8_t(0) << uint8_t(0);       // further looks
+            else
+                packet << uint32_t(0);                                  // chosen looks
+            packet.writeString(name);
+
+            if (isMidnight)
+                packet << itemCount;
+
+            for (uint32_t itemSlot = EQUIPMENT_SLOT_START; itemSlot < EQUIPMENT_SLOT_END; ++itemSlot)
+            {
+                const auto item = itemInterface->GetInventoryItem(static_cast<uint16_t>(itemSlot));
+                if (item == nullptr)
+                    continue;
+
+                constexpr uint32_t maxEnchantments = 15;
+                uint32_t enchantmentCount = 0;
+                for (uint8_t enchantSlot = 0; enchantSlot < MAX_ENCHANTMENT_SLOT; ++enchantSlot)
+                {
+                    if (item->getEnchantmentId(enchantSlot) != 0 && enchantmentCount < maxEnchantments)
+                        ++enchantmentCount;
+                }
+
+                const uint32_t itemId = item->getItemProperties()->ItemId;
+                const auto randomProperties = static_cast<int32_t>(item->getRandomPropertiesId());
+                const auto propertySeed = static_cast<int32_t>(item->getPropertySeed());
+
+                // 12.x has the item before its slot
+                packet << WoWGuid(item->getCreatorGuid()).toGuid128(m_protocol.realmId, m_receiverMapId);
+                if (isMidnight)
+                    writeItemInstance(packet, m_protocol, itemId, randomProperties, propertySeed);
+                packet << static_cast<uint8_t>(itemSlot);
+                packet << uint32_t(0);                                  // azerite powers
+                packet << uint32_t(0);                                  // azerite essences
+                if (!isMidnight)
+                    writeItemInstance(packet, m_protocol, itemId, randomProperties, propertySeed);
+                packet.writeBit(true);                                  // usable
+                packet.writeBits(enchantmentCount, 4);
+                packet.writeBits(0, 2);                                 // gems
+                packet.flushBits();
+
+                uint32_t written = 0;
+                for (uint8_t enchantSlot = 0; enchantSlot < MAX_ENCHANTMENT_SLOT && written < enchantmentCount; ++enchantSlot)
+                {
+                    const uint32_t enchantmentId = item->getEnchantmentId(enchantSlot);
+                    if (enchantmentId == 0)
+                        continue;
+
+                    packet << enchantmentId << enchantSlot;
+                    ++written;
+                }
+            }
+
+            // a talent group list without groups: unspent points, active group, count, pet flag
+            const auto writeNoTalentGroups = [&]()
+            {
+                packet << int32_t(0);
+                packet << uint8_t(0);
+                packet << uint32_t(0);
+                packet.writeBit(false);
+                packet.flushBits();
+            };
+
+            // the rated brackets, all without games: 6 up to 9.x, 9 from 10.x; the number of values differs
+            const auto writeBrackets = [&]()
+            {
+                const auto bracketCount = static_cast<uint8_t>(hasTraits ? 9 : 6);
+                for (uint8_t bracket = 0; bracket < bracketCount; ++bracket)
+                {
+                    packet << bracket;
+                    if (hasTalentGroups)
+                    {
+                        for (uint8_t i = 0; i < 12; ++i)
+                            packet << int32_t(0);
+                        packet << uint8_t(0);                           // best tier of the season
+                        for (uint8_t i = 0; i < 4; ++i)
+                            packet << int32_t(0);
+                    }
+                    else
+                    {
+                        const auto valueCount = static_cast<uint8_t>(hasTraits ? 17 : (isBfA ? 9 : 12));
+                        for (uint8_t i = 0; i < valueCount; ++i)
+                            packet << int32_t(0);
+                    }
+                    packet.writeBit(false);                             // disqualified
+                    packet.flushBits();
+                }
+            };
+
+            // level and specialisation, then a trait set without entries; 12.x adds a second empty list
+            const auto writeNoTraits = [&]()
+            {
+                packet << int32_t(inspectedPlayer->getLevel());
+                packet << int32_t(specializationId);
+                packet << int32_t(0);                                   // id
+                packet << int32_t(0);                                   // type
+                packet << uint32_t(0);                                  // entries
+                if (hasTalentGroups)
+                    packet << uint32_t(0);                              // sub trees
+                packet.writeBits(0, 9);                                 // name
+                packet.flushBits();
+                if (isMidnight)
+                    packet << uint32_t(0);
+            };
+
+            packet << uint32_t(0);                                      // glyphs
+            packet << talentCount;
+            packet << uint32_t(0);                                      // honor talents
+            if (isMidnight)
+            {
+                writeNoTalentGroups();
+                packet << int32_t(0);                                   // item level
+                writeBrackets();
+            }
+            else
+            {
+                packet << int32_t(0);                                   // item level
+            }
+            packet << uint8_t(0);                                       // highest rank
+            packet << static_cast<uint16_t>(std::min<uint32_t>(inspectedPlayer->getKillsToday(), 0xFFFF));
+            packet << static_cast<uint16_t>(std::min<uint32_t>(inspectedPlayer->getKillsYesterday(), 0xFFFF));
+            packet << uint32_t(inspectedPlayer->getKillsLifetime());
+            packet << uint32_t(0);                                      // honor level
+            if (isMidnight)
+            {
+                packet << uint32_t(0);                                  // honor of this level
+                packet << uint32_t(0);                                  // honor to the next level
+                writeNoTraits();
+            }
+
+            if (!hasTraits)
+            {
+                for (const auto talentId : talentIds)
+                    packet << static_cast<uint16_t>(talentId);
+            }
+
+            if (hasTalentGroups && !isMidnight)
+                writeNoTalentGroups();
+
+            packet.writeBit(guild != nullptr);
+            packet.writeBit(false);                                     // azerite level
+            packet.flushBits();
+
+            if (!isMidnight)
+                writeBrackets();
+
+            if (guild != nullptr)
+            {
+                packet << WoWGuid(guild->getGUID()).toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet << int32_t(guild->getMembersCount());
+                packet << int32_t(0);                                   // achievement points of the guild
+            }
+
+            if (hasTraits && !isMidnight)
+                writeNoTraits();
+
+            return true;
+        }
+
     protected:
         size_t expectedSize() const override
         {
@@ -167,6 +379,9 @@ namespace AscEmu::Packets
         {
             if (m_protocol.isWoD() || m_protocol.isLegion())
                 return internalSerialiseGuid128(packet);
+
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_BfA))
+                return internalSerialiseModelInfo(packet);
 
             if (inspectedPlayer == nullptr)
                 return false;

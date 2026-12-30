@@ -102,13 +102,40 @@ namespace
         return !hasList;
     }
 
-    /// Checks the look a client sends for an existing character of the race.
+    constexpr uint32_t lookSectionSkin = 0;
+    constexpr uint32_t lookSectionFace = 1;
+    constexpr uint32_t lookSectionHair = 3;
+
+    /// True when the client data lists the part of a look for the race and gender. A race without any part
+    /// of the kind, or a client version without the data, is not restricted.
+    bool isListedLookSection(uint32_t section, uint8_t race, uint8_t gender, uint8_t variation, uint8_t color)
+    {
+        bool hasList = false;
+        for (uint32_t i = 0; i < sCharSectionsStore.getNumRows(); ++i)
+        {
+            const auto entry = sCharSectionsStore.lookupEntry(i);
+            if (entry == nullptr || entry->baseSection != section || entry->race != race || entry->gender != gender)
+                continue;
+
+            if (entry->variationIndex == variation && entry->colorIndex == color)
+                return true;
+
+            hasList = true;
+        }
+        return !hasList;
+    }
+
+    /// Checks the look a client sends for an existing character of the race: the skin colour, the face in
+    /// that colour, the hair style in the hair colour, and the styles a barber offers.
     bool isValidLook(uint8_t race, CharCreate const& look)
     {
         if (look.gender > 1)
             return false;
 
-        return isListedStyle(barberStyleHair, race, look.gender, look.hairStyle)
+        return isListedLookSection(lookSectionSkin, race, look.gender, 0, look.skin)
+            && isListedLookSection(lookSectionFace, race, look.gender, look.face, look.skin)
+            && isListedLookSection(lookSectionHair, race, look.gender, look.hairStyle, look.hairColor)
+            && isListedStyle(barberStyleHair, race, look.gender, look.hairStyle)
             && isListedStyle(barberStyleFacialHair, race, look.gender, look.facialHair);
     }
 

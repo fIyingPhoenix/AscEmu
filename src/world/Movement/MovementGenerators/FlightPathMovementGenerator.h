@@ -46,6 +46,10 @@ public:
     bool hasArrived() const { return (_currentNode >= _path.size()); }
     void setCurrentNodeAfterTeleport();
     void skipCurrentNode() { ++_currentNode; }
+
+    /// Makes the node the player flies to now the end of the flight, the later parts of the route are dropped.
+    /// False when the flight cannot end earlier than it does anyway.
+    bool landAtNextNode(Player* player);
     void setToLastNode() { _currentNode = static_cast<uint32_t>(_path.size()) - 1; }
     void doEventIfAny(Player* player, WDB::Structures::TaxiPathNodeEntry const* node, bool departure);
 

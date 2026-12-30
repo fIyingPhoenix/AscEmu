@@ -63,6 +63,25 @@ namespace AscEmu::Packets
                 accountDataId = static_cast<uint32_t>(packet.readBits(3));
                 return !packet.hadReadFailure();
             }
+            else if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Shadowlands))
+            {
+                // the character the data belongs to, then the id: 4 bits on 9.x, a 32 bit value from 10.x
+                WoWGuid128 playerGuid;
+                packet >> playerGuid;
+                if (m_protocol.isShadowlands())
+                {
+                    accountDataId = static_cast<uint32_t>(packet.readBits(4));
+                }
+                else
+                {
+                    int32_t dataType = 0;
+                    packet >> dataType;
+                    if (dataType < 0)
+                        return false;
+                    accountDataId = static_cast<uint32_t>(dataType);
+                }
+                return !packet.hadReadFailure();
+            }
 
             return false;
         }

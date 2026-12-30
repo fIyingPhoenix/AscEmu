@@ -158,6 +158,16 @@ inline const std::unordered_map<std::string_view, MultiversionFormatTable> dbcFi
             }
         },
         {
+            "CharSections.dbc",
+            {
+                ""/*Classic*/,
+                ""/*BC*/,
+                "niiixxxiii"/*WotLK*/,
+                "niiixxxiii"/*Cata*/,
+                "" /*Mop*/
+            }
+        },
+        {
             "BannedAddOns.dbc",
             {
                 ""/*Classic*/,

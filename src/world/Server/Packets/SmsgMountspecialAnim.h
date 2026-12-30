@@ -7,6 +7,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "ManagedPacket.h"
 #include <cstdint>
+#include <vector>
 
 namespace AscEmu::Packets
 {
@@ -14,6 +15,10 @@ namespace AscEmu::Packets
     {
     public:
         uint64_t playerGuid;
+
+        /// 9.x and later: the visual kits the client chose for the animation and the variation of the sequence
+        std::vector<int32_t> spellVisualKitIds;
+        int32_t sequenceVariation = 0;
 
         SmsgMountspecialAnim() : SmsgMountspecialAnim(0)
         {
@@ -31,7 +36,18 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_BfA)))
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Shadowlands))
+            {
+                // the unit, the number of visual kits, the variation, the kits
+                packet << WoWGuid(playerGuid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet << static_cast<uint32_t>(spellVisualKitIds.size());
+                packet << sequenceVariation;
+                for (const auto kitId : spellVisualKitIds)
+                    packet << kitId;
+                return true;
+            }
+
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_WoD))
                 packet << WoWGuid(playerGuid).toGuid128(m_protocol.realmId, m_receiverMapId);
             else
                 packet << playerGuid;

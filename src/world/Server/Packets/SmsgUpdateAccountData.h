@@ -41,9 +41,11 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_BfA)))
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_WoD))
             {
-                // owner, time of the last change, size of the text, 3 bit id, then the text, always compressed
+                // 6.x to 8.x: owner, time of the last change, size of the text, 3 bit id, then the text, always compressed.
+                // 9.x: the time takes 64 bits and the id 4 bits. 10.x and later: time and size first, then the owner
+                // and the id as a 32 bit value
                 const uint32_t textSize = rawData != nullptr ? rawSize : 0;
                 static const uint8_t emptyText = 0;
 
@@ -55,11 +57,29 @@ namespace AscEmu::Packets
                     return false;
                 }
 
-                packet << WoWGuid(playerGuid).toGuid128(m_protocol.realmId, m_receiverMapId);
-                packet << uint32_t(0);
-                packet << textSize;
-                packet.writeBits(accountDataId, 3);
-                packet.flushBits();
+                if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight))
+                {
+                    packet << int64_t(0);
+                    packet << textSize;
+                    packet << WoWGuid(playerGuid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                    packet << static_cast<int32_t>(accountDataId);
+                }
+                else if (m_protocol.isShadowlands())
+                {
+                    packet << WoWGuid(playerGuid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                    packet << int64_t(0);
+                    packet << textSize;
+                    packet.writeBits(accountDataId, 4);
+                    packet.flushBits();
+                }
+                else
+                {
+                    packet << WoWGuid(playerGuid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                    packet << uint32_t(0);
+                    packet << textSize;
+                    packet.writeBits(accountDataId, 3);
+                    packet.flushBits();
+                }
                 packet << static_cast<uint32_t>(compressedSize);
                 packet.append(compressed.data(), static_cast<size_t>(compressedSize));
                 return true;
