@@ -32,6 +32,9 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Movement/Spline/MoveSpline.h"
 #include "Network/WorldPacket.hpp"
 #include "Objects/DynamicObject.hpp"
+#include "Objects/GameObject.h"
+#include "Objects/GameObjectDefines.hpp"
+#include "Objects/GameObjectProperties.hpp"
 #include "Objects/Item.hpp"
 #include "Objects/ItemDefines.hpp"
 #include "Objects/Units/Creatures/Creature.h"
@@ -141,6 +144,33 @@ namespace
     constexpr float AvoidRange = 60.0f;             // yards around a place the group leaves out
     constexpr float BossPlaceRange = 60.0f;         // yards from where a boss stands to where it may die
     constexpr uint32_t BossRestLimit = 45000;       // ms the group is waited for to be rested before a boss
+    constexpr uint32_t ProgressLimit = 180000;      // ms without a pull and a step forward after which a group is stuck
+    constexpr float DoorUseRange = 20.0f;           // yards in which a door or a lever in the way is used
+    constexpr uint32_t DungeonPartyKeyBase = 2000000;   // keys of the dungeon parties that are put together by role
+
+    // With this class the party can still get a tank and a healer into its five places: two
+    // members, a class that can do both fills the one that is missing.
+    bool fitsDungeonParty(std::vector<uint8_t> const& classes, uint8_t added)
+    {
+        uint32_t tanks = Bots::canTank(added) ? 1u : 0u;
+        uint32_t healers = Bots::canHeal(added) ? 1u : 0u;
+        uint32_t both = tanks != 0 && healers != 0 ? 1u : 0u;
+        for (const uint8_t playerClass : classes)
+        {
+            const bool tank = Bots::canTank(playerClass);
+            const bool healer = Bots::canHeal(playerClass);
+            tanks += tank ? 1u : 0u;
+            healers += healer ? 1u : 0u;
+            both += tank && healer ? 1u : 0u;
+        }
+
+        uint32_t missing = 0;
+        if (tanks == 0 || healers == 0 || tanks + healers - both < 2)
+            missing = tanks + healers != 0 ? 1u : 2u;
+
+        const size_t members = classes.size() + 1;
+        return members <= 5 && 5 - members >= missing;
+    }
 
     // everybody queues for the same battleground, a new one every twenty minutes
     constexpr uint32_t BattlegroundTypes[] = { 2, 3, 7 };  // Warsong Gulch, Arathi Basin, Eye of the Storm
@@ -564,6 +594,73 @@ void BotMgr::makePlan(Record& record, uint32_t index)
 
         std::mt19937 teamRng(block * 40503u + team * 7919u + 3u);
         GrindSpot const* ground = dungeon == nullptr ? s_world.pickGrind(plan.teamBit, teamRng, onlyMaps.empty() ? -1 : static_cast<int32_t>(onlyMaps[block % onlyMaps.size()])) : nullptr;
+
+        // Class play: a dungeon party is put together by role, from the bots of all blocks
+        // that go to a dungeon. A bot joins a party of its side that has a place for its
+        // class and goes where that party goes. A block alone has about five bots of a side,
+        // of any class: too few for a tank, a healer and three more.
+        if (dungeon != nullptr && worldConfig.bots.classPlay)
+        {
+            std::lock_guard<std::mutex> partyGuard(m_partyMutex);
+
+            Party* own = nullptr;
+            uint32_t ownKey = 0;
+            bool isMember = false;
+            for (auto& [key, party] : m_parties)
+            {
+                if (party.dungeon != nullptr && std::find(party.members.begin(), party.members.end(), record.guidLow) != party.members.end())
+                {
+                    own = &party;
+                    ownKey = key;
+                    isMember = true;
+                    break;
+                }
+            }
+
+            if (own == nullptr)
+            {
+                for (auto& [key, party] : m_parties)
+                {
+                    if (party.dungeon != nullptr && party.teamBit == plan.teamBit && party.members.size() < 5 && fitsDungeonParty(party.classes, info->cl))
+                    {
+                        own = &party;
+                        ownKey = key;
+                        break;
+                    }
+                }
+            }
+
+            if (own == nullptr && m_dungeonParties < worldConfig.bots.maxDungeonParties)
+            {
+                ownKey = DungeonPartyKeyBase + m_nextDungeonParty++;
+                own = &m_parties[ownKey];
+                own->dungeon = dungeon;
+                own->teamBit = plan.teamBit;
+                own->leaderGuid = record.guidLow;
+                ++m_dungeonParties;
+            }
+
+            if (own != nullptr)
+            {
+                if (!isMember)
+                {
+                    own->members.push_back(record.guidLow);
+                    own->classes.push_back(info->cl);
+                }
+
+                plan.partyKey = ownKey;
+                plan.leaderGuid = own->leaderGuid;
+                plan.role = Role::Dungeon;
+                plan.level = own->dungeon->level;
+                plan.homeMap = own->dungeon->outsideMapId;
+                plan.home = own->dungeon->outside;
+                plan.dungeonMap = own->dungeon->mapId;
+                plan.dungeonEntrance = own->dungeon->entrance;
+                plan.hasDungeonDoor = own->dungeon->hasDoor;
+                plan.dungeonDoor = own->dungeon->door;
+                return;
+            }
+        }
 
         const uint32_t partyKey = block * 2 + team + 1;
 
@@ -1029,6 +1126,14 @@ void BotMgr::update(uint32_t diff)
             sLogger.info("TestBots : players: invites accepted {}, invites declined {}, whisper commands {}", totals.invitesAccepted, totals.invitesDeclined, totals.whisperCommands);
 
         if (m_realistic)
+        {
+            const auto gaveUp = [&totals](GiveUp cause) { return totals.giveUps[static_cast<size_t>(cause)]; };
+            sLogger.info("TestBots : dungeon give-ups: max wipes {}, nothing left {}, no way {}, incomplete party {}, guide gone {}, stuck {}, other {}",
+                gaveUp(GiveUp::MaxWipes), gaveUp(GiveUp::NothingLeft), gaveUp(GiveUp::NoWay), gaveUp(GiveUp::Incomplete), gaveUp(GiveUp::GuideGone), gaveUp(GiveUp::Stuck), gaveUp(GiveUp::Other));
+            sLogger.info("TestBots : dungeon wipes: at a boss {}, at trash {}, while walking {}", totals.wipesAtBoss, totals.wipesAtTrash, totals.wipesWalking);
+        }
+
+        if (m_realistic)
             sLogger.info("TestBots : dungeons: pulls {}, wipes {}, bosses pulled {}, bosses killed {}, bosses not available {}, party dungeons finished {}, party dungeons left with bosses alive {}, party dungeons given up {}, places skipped {}",
                 totals.pulls, totals.wipes, totals.bossPulls, totals.bossKills, totals.bossesNotAvailable, totals.dungeonsFinished, totals.dungeonsBossesLeft, totals.dungeonsGivenUp, totals.placesSkipped);
 
@@ -1097,6 +1202,12 @@ void BotMgr::update(uint32_t diff)
 Totals BotMgr::getTotals() const
 {
     Totals totals;
+    for (size_t i = 0; i < totals.giveUps.size(); ++i)
+        totals.giveUps[i] = m_giveUps[i].load();
+
+    totals.wipesAtBoss = m_wipesAtBoss.load();
+    totals.wipesAtTrash = m_wipesAtTrash.load();
+    totals.wipesWalking = m_wipesWalking.load();
     totals.kills = m_kills.load();
     totals.casts = m_casts.load();
     totals.lootedItems = m_lootedItems.load();
@@ -2222,6 +2333,24 @@ void BotMgr::updateDungeonLeader(Player& bot, BotState& state, uint32_t thinkTim
         // goes in with a party of three or more, or after a while with whoever came
         Group* group = bot.getGroup();
         const bool enough = group != nullptr && group->MemberCount() >= (plan.role == Role::Raid ? 6u : 3u);
+
+        // Class play: a dungeon is for a party with a tank, a healer and at least two more, a
+        // raid for a raid group. What is less hunts in front of the door until it is complete.
+        if (isClassPlay())
+        {
+            const bool hasTank = state.combatRole == CombatRole::Tank || state.tankGuid != 0;
+            const bool hasHealer = state.combatRole == CombatRole::Healer || !state.healerGuids.empty();
+            const bool isFit = group != nullptr && group->MemberCount() >= (plan.role == Role::Raid ? RaidMinMembers : 4u) && hasTank && hasHealer;
+            if (!isFit)
+            {
+                if (state.dungeonTimer >= 90000 && !grindStep(bot, state, true, false))
+                    wander(bot, state);
+                else if (state.dungeonTimer < 90000)
+                    chatter(bot, state);
+                return;
+            }
+        }
+
         if ((enough && state.dungeonTimer >= 15000) || state.dungeonTimer >= 90000)
         {
             if (state.dungeonTries >= 3)
@@ -2337,6 +2466,11 @@ void BotMgr::clearDungeonVisit(BotState& state)
     state.bossGuids.fill(0);
     state.routeKilled.fill(0);
     state.routeSeen.fill(0);
+    state.bossPulled.fill(0);
+    state.bossPulledNext = 0;
+    state.pullAt = 0;
+    state.pullBoss = false;
+    state.progressTimer = 0;
     state.routeMissing.fill(0);
     state.bossWait = 0;
     state.hasPulled = false;
@@ -2493,7 +2627,7 @@ void BotMgr::playDungeon(Player& bot, BotState& state, uint32_t thinkTime)
                 }
 
                 if (isLowestHere)
-                    ++m_dungeonsGivenUp;
+                    countGiveUp(GiveUp::GuideGone);
             }
 
             state.dungeonQuit = true;
@@ -2572,11 +2706,74 @@ BotMgr::GroupNeed BotMgr::checkGroup(Player& bot, BotState const& state, bool re
 
 // The next pack. Returns the creature the bot pulls now. When there is none it sees,
 // `walkTo` is the creature the group walks to; both nullptr: nothing is left.
+void BotMgr::countGiveUp(GiveUp cause)
+{
+    ++m_dungeonsGivenUp;
+    ++m_giveUps[static_cast<size_t>(cause)];
+}
+
+void BotMgr::noteBossPull(BotState& state, uint64_t bossGuid)
+{
+    if (std::find(state.bossPulled.begin(), state.bossPulled.end(), bossGuid) != state.bossPulled.end())
+        return;
+
+    state.bossPulled[state.bossPulledNext % state.bossPulled.size()] = bossGuid;
+    ++state.bossPulledNext;
+    ++m_bossPulls;
+}
+
+bool BotMgr::openWay(Player& bot)
+{
+    // What a player does at a closed door: it uses the door, or the lever next to it. Only
+    // what opens without a key: a door that is locked until a boss is dead stays closed.
+    thread_local std::vector<GameObject*> s_objects;
+    s_objects.clear();
+    bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<GameObject>(bot.GetPosition(), DoorUseRange, s_objects);
+
+    GameObject* found = nullptr;
+    float nearest = 0.0f;
+    for (GameObject* object : s_objects)
+    {
+        if (object == nullptr || !object->IsInWorld())
+            continue;
+
+        const uint8_t type = object->getGoType();
+        if (type != GAMEOBJECT_TYPE_DOOR && type != GAMEOBJECT_TYPE_BUTTON)
+            continue;
+
+        if (object->getState() != GO_STATE_CLOSED || object->hasFlags(GO_FLAG_NONSELECTABLE | GO_FLAG_LOCKED | GO_FLAG_UNTARGETABLE | GO_FLAG_NOT_SELECTABLE))
+            continue;
+
+        GameObjectProperties const* properties = object->GetGameObjectProperties();
+        if (properties == nullptr || properties->getLockId() != 0)
+            continue;
+
+        const float distance = distance2d(object->GetPosition(), bot.GetPosition());
+        if (found == nullptr || distance < nearest)
+        {
+            found = object;
+            nearest = distance;
+        }
+    }
+
+    if (found == nullptr)
+        return false;
+
+    // the way the client asks for it, so that everything that hangs on the use happens
+    WorldPacket packet;
+    packet << uint64_t(found->getGuid());
+    bot.getSession()->handleGameObjectUse(packet);
+    return true;
+}
+
 void BotMgr::noteBossKill(Player& bot, BotState& state, Creature& boss)
 {
     const uint64_t guid = boss.getGuid();
     if (std::find(state.bossGuids.begin(), state.bossGuids.end(), guid) != state.bossGuids.end())
         return;
+
+    // (one that came into a fight the group began with something else)
+    noteBossPull(state, guid);
 
     state.bossGuids[state.bossKills % state.bossGuids.size()] = guid;
     if (state.bossKills < 255)
@@ -2896,7 +3093,7 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
             // a party that never gets complete goes out and starts over
             if (isParty && state.groupWait >= IncompleteLimit)
             {
-                ++m_dungeonsGivenUp;
+                countGiveUp(GiveUp::Incomplete);
                 state.dungeonQuit = true;
             }
             return;
@@ -2914,7 +3111,7 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
             if (state.bossKills != 0)
                 ++m_dungeonsFinished;
             else
-                ++m_dungeonsGivenUp;
+                countGiveUp(GiveUp::Other);
 
             state.dungeonQuit = true;
         }
@@ -2938,7 +3135,11 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
 
         state.bossWait = 0;
         if (isBossPull)
-            ++m_bossPulls;
+            noteBossPull(state, pull->getGuid());
+
+        state.pullAt = Util::getMSTime();
+        state.pullBoss = isBossPull;
+        state.progressTimer = 0;
 
         state.targetGuid = pull->getGuid();
         state.groupWait = 0;
@@ -2975,7 +3176,7 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
 
         if (isParty && state.stuckTimer >= StuckLimit)
         {
-            ++m_dungeonsGivenUp;
+            countGiveUp(GiveUp::NoWay);
             state.dungeonQuit = true;
             return;
         }
@@ -2997,6 +3198,15 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         state.clearTimer = 0;
         state.stuckTimer = 0;
         state.finderIdle = 0;
+
+        // Place after place without a way to it, for minutes: the group is stuck. (A run that
+        // goes on has no time limit.)
+        state.progressTimer += GroupLookTime;
+        if (state.progressTimer >= ProgressLimit)
+        {
+            countGiveUp(GiveUp::Stuck);
+            state.dungeonQuit = true;
+        }
         return;
     }
 
@@ -3022,10 +3232,11 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
             }
         }
 
-        if (state.bossKills == 0)
-            ++m_dungeonsGivenUp;
-        else if (isBossLeft)
+        // (bosses it left out after its wipes, or found no way to)
+        if (isBossLeft)
             ++m_dungeonsBossesLeft;
+        else if (state.bossKills == 0)
+            countGiveUp(GiveUp::NothingLeft);
         else if (isParty)
             ++m_dungeonsFinished;
         else
@@ -3067,6 +3278,7 @@ bool BotMgr::walkRoute(Player& bot, BotState& state, Bots::DungeonRoute const& r
         if (isReached && !waitsForBoss)
         {
             bits |= bit;
+            state.progressTimer = 0;
             continue;
         }
 
@@ -3111,10 +3323,16 @@ bool BotMgr::walkRoute(Player& bot, BotState& state, Bots::DungeonRoute const& r
     {
         state.routeBest = nextMeasure;
         state.routeTimer = 0;
+        state.progressTimer = 0;
     }
     else
     {
-        // it does not come nearer: no way to this place, the next look takes another one
+        // It does not come nearer. A closed door in the way, or the lever for it: used once,
+        // half way through the wait.
+        if (state.routeTimer < RouteStallLimit / 2 && state.routeTimer + GroupLookTime >= RouteStallLimit / 2)
+            openWay(bot);
+
+        // no way to this place, the next look takes another one
         state.routeTimer += GroupLookTime;
         if (state.routeTimer >= RouteStallLimit)
         {
@@ -3277,7 +3495,38 @@ bool BotMgr::handleDungeonDeath(Player& bot, BotState& state, uint32_t thinkTime
         // (What stands behind a boss that is left out is found unreachable and left out too.)
         // Only when that has happened a few times the dungeon is given up.
         bool leads = false;
-        if (state.wipes >= worldConfig.bots.maxWipes && dungeonGuide(bot, state, leads) == nullptr && leads)
+        const bool isGuide = dungeonGuide(bot, state, leads) == nullptr && leads;
+
+        // What kind of fight it was: the one who goes first knows what it pulled.
+        if (isGuide)
+        {
+            const bool isChosen = state.pullAt != 0 && state.fightStartedAt - state.pullAt < 30000;
+            bool isAtBoss = isChosen && state.pullBoss;
+            if (!isAtBoss)
+            {
+                // (a boss that came into the fight)
+                thread_local std::vector<Creature*> s_near;
+                s_near.clear();
+                bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Creature>(fell, GroupFightRange, s_near);
+                for (Creature* creature : s_near)
+                {
+                    if (creature != nullptr && creature->IsInWorld() && creature->isAlive() && Bots::isBoss(*creature) && bot.isValidAttackableTarget(creature, nullptr, false))
+                    {
+                        isAtBoss = true;
+                        noteBossPull(state, creature->getGuid());
+                    }
+                }
+            }
+
+            if (isAtBoss)
+                ++m_wipesAtBoss;
+            else if (isChosen)
+                ++m_wipesAtTrash;
+            else
+                ++m_wipesWalking;
+        }
+
+        if (state.wipes >= worldConfig.bots.maxWipes && isGuide)
         {
             if (state.avoidCount < state.avoidSpots.size())
             {
@@ -3300,7 +3549,7 @@ bool BotMgr::handleDungeonDeath(Player& bot, BotState& state, uint32_t thinkTime
             }
             else
             {
-                ++m_dungeonsGivenUp;
+                countGiveUp(GiveUp::MaxWipes);
                 state.dungeonQuit = true;
             }
         }

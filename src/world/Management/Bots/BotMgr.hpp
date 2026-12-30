@@ -60,6 +60,20 @@ class SpellInfo;
 namespace Bots
 {
     struct DungeonRoute;
+    struct DungeonSpot;
+
+    /// why a group gave a dungeon up
+    enum class GiveUp : uint8_t
+    {
+        MaxWipes,       // it wiped too often, at more places than it may leave out
+        NothingLeft,    // it has been everywhere and found no boss it could kill
+        NoWay,          // it saw creatures and found no way to them
+        Incomplete,     // its members did not all come in, or not rested, for too long
+        GuideGone,      // the one who goes first never came in or went offline
+        Stuck,          // no pull and no step forward for minutes
+        Other,          // the last boss was dead before the group killed one
+        Count
+    };
 
     /// account ids of the bots, far above anything the logon server hands out
     inline constexpr uint32_t BotAccountBase = 0x70000000u;
@@ -201,6 +215,11 @@ namespace Bots
         std::array<uint64_t, 6> bossGuids{}; // ... and which
         std::array<uint64_t, 4> routeKilled{}; // the places of the instance whose boss the group killed, one bit each
         uint32_t bossWait = 0;              // ms it has waited for the group to be rested before a boss
+        std::array<uint64_t, 6> bossPulled{}; // the bosses it has counted as pulled
+        uint8_t bossPulledNext = 0;
+        uint32_t pullAt = 0;                // ms time of the last pull the group chose, 0: none
+        bool pullBoss = false;              // ... and it was a boss
+        uint32_t progressTimer = 0;         // ms without a pull and without a step forward on its way
         std::array<uint64_t, 4> routeSeen{}; // the places of a boss it has been to and found no boss to fight
         std::array<uint64_t, 4> routeMissing{}; // ... twice: this boss is not there for the group
         bool hasPulled = false;             // it pulled something in this visit
@@ -287,6 +306,10 @@ namespace Bots
         uint64_t bossKills = 0;             // bosses that groups killed
         uint64_t bossPulls = 0;             // bosses that groups pulled
         uint64_t bossesNotAvailable = 0;    // bosses a group came to twice and could not fight
+        std::array<uint64_t, static_cast<size_t>(Bots::GiveUp::Count)> giveUps{}; // dungeons given up, by cause
+        uint64_t wipesAtBoss = 0;           // wipes in a fight with a boss
+        uint64_t wipesAtTrash = 0;          // ... in a fight the group began with other creatures
+        uint64_t wipesWalking = 0;          // ... in a fight the group did not begin
         uint64_t dungeonsBossesLeft = 0;    // dungeons a party left with a boss dead and others alive
         uint32_t finderQueued = 0;          // bots that wait in the queue of the dungeon finder right now
         uint64_t dungeonsFinished = 0;      // dungeons that a party of the bots finished
@@ -403,6 +426,9 @@ private:
     {
         uint32_t leaderGuid = 0;
         std::vector<uint32_t> members;      // low guids, the leader first
+        Bots::DungeonSpot const* dungeon = nullptr; // a dungeon party put together by role: where it goes
+        uint32_t teamBit = 0;               // ... its side
+        std::vector<uint8_t> classes;       // ... and the classes of its members
     };
 
     uint32_t addBots(uint32_t count);
@@ -446,6 +472,9 @@ private:
     [[nodiscard]] GroupNeed checkGroup(Player& bot, Bots::BotState const& state, bool rested) const;
     [[nodiscard]] Creature* findPull(Player& bot, Bots::BotState& state, Creature*& walkTo);
     void noteBossKill(Player& bot, Bots::BotState& state, Creature& boss);
+    void noteBossPull(Bots::BotState& state, uint64_t bossGuid);
+    void countGiveUp(Bots::GiveUp cause);
+    bool openWay(Player& bot);
     [[nodiscard]] Unit* findGroupTarget(Player& bot, Bots::BotState const& state) const;
     [[nodiscard]] bool isLastBossDead(Player& bot) const;
     bool handleDungeonDeath(Player& bot, Bots::BotState& state, uint32_t thinkTime);
@@ -477,6 +506,7 @@ private:
     std::vector<Record> m_records;              // every bot character, by index
     std::map<uint32_t, Party> m_parties;
     uint32_t m_dungeonParties = 0;
+    uint32_t m_nextDungeonParty = 0;            // (m_partyMutex)
     uint32_t m_raidParties = 0;
     uint64_t m_lastPackets = 0;
     uint64_t m_lastPacketBytes = 0;
@@ -511,6 +541,10 @@ private:
     std::atomic<uint64_t> m_bossKills = 0;
     std::atomic<uint64_t> m_bossPulls = 0;
     std::atomic<uint64_t> m_bossesNotAvailable = 0;
+    std::array<std::atomic<uint64_t>, static_cast<size_t>(Bots::GiveUp::Count)> m_giveUps{};
+    std::atomic<uint64_t> m_wipesAtBoss = 0;
+    std::atomic<uint64_t> m_wipesAtTrash = 0;
+    std::atomic<uint64_t> m_wipesWalking = 0;
     std::atomic<uint64_t> m_dungeonsBossesLeft = 0;
     std::atomic<uint64_t> m_placesSkipped = 0;
     std::atomic<uint64_t> m_dungeonsFinished = 0;
