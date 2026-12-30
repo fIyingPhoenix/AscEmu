@@ -313,7 +313,6 @@ public:
         // AuctionHandler.cpp
         void handleAuctionHelloOpcode(WorldPacket& recvPacket);
         void handleBlackMarketOpenOpcode(WorldPacket& recvPacket);              //>= WoD
-        void handleLfgListSearchOpcode(WorldPacket& recvPacket);                //>= Legion
         void handleAuctionHelloRequestOpcode(WorldPacket& recvPacket); // Mop
         void handleAuctionListItems(WorldPacket& recvPacket);
         void handleAuctionListBidderItems(WorldPacket& recvPacket);
@@ -691,6 +690,23 @@ protected:
         void handleLfgTeleportOpcode(WorldPacket& recvPacket); //> TBC
         void handleLfgPartyLockInfoRequestOpcode(WorldPacket& recvPacket); //> TBC
         void handleLfgGetStatusOpcode(WorldPacket& recvPacket); //>= WotLK
+
+        //////////////////////////////////////////////////////////////////////////////////////////
+        // PremadeGroupHandler.cpp
+        void handleLfgListJoin(WorldPacket& recvPacket);                //>= WoD
+        void handleLfgListUpdateRequest(WorldPacket& recvPacket);       //>= WoD
+        void handleLfgListLeave(WorldPacket& recvPacket);               //>= WoD
+        void handleLfgListSearch(WorldPacket& recvPacket);              //>= WoD
+        void handleLfgListApplyToGroup(WorldPacket& recvPacket);        //>= WoD
+        void handleLfgListCancelApplication(WorldPacket& recvPacket);   //>= WoD
+        void handleLfgListDeclineApplicant(WorldPacket& recvPacket);    //>= WoD
+        void handleLfgListInviteApplicant(WorldPacket& recvPacket);     //>= WoD
+        void handleLfgListInviteResponse(WorldPacket& recvPacket);      //>= WoD
+        void handleLfgListGetStatus(WorldPacket& recvPacket);           //>= WoD
+        void handleRequestLfgListBlacklist(WorldPacket& recvPacket);    //>= WoD
+
+        /// Lets the player of this session join the group of a leader who invited him from the list of premade groups
+        bool joinListedPremadeGroup(uint32_t leaderGuidLow, uint32_t maxPlayers, uint8_t role);
 
         //////////////////////////////////////////////////////////////////////////////////////////
         // MeetingStoneHandler.cpp

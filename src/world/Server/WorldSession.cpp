@@ -40,6 +40,7 @@
 #include "Version/VersionRegistry.hpp"
 #include "World.h"
 #include "Management/Group.h"
+#include "Management/LFG/PremadeGroupMgr.hpp"
 #include "Management/ObjectMgr.hpp"
 #include "Management/Battleground/BattlegroundMgr.hpp"
 #include "Map/Maps/WorldMap.hpp"
@@ -302,6 +303,9 @@ void WorldSession::LogoutPlayer(bool Save)
         _player->m_isReadyToBeRemoved = true;
 
         sHookInterface.OnLogout(pPlayer);
+
+        // his listed group, his applications and his search leave the list of premade groups
+        sPremadeGroupMgr.onPlayerLogout(_player->getGuidLow());
         if (_player->m_duelPlayer)
             _player->m_duelPlayer->endDuel(DUEL_WINNER_RETREAT);
 
@@ -817,8 +821,16 @@ void WorldSession::registerOpcodeHandler()
     registry.registerOpcode(CMSG_QUERY_COUNTDOWN_TIMER, &WorldSession::handleQueryCountdownTimerOpcode, false, false, false, false, false, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_REQUEST_SCHEDULED_PVP_INFO, &WorldSession::handleNoResponseOpcode, false, false, false, false, false, false, false, false, true, true, true, true);
     registry.registerOpcode(CMSG_MOVE_INIT_ACTIVE_MOVER_COMPLETE, &WorldSession::handleMoveInitActiveMoverCompleteOpcode, false, false, false, false, false, false, false, false, true, true, true, true);
-    registry.registerOpcode(CMSG_REQUEST_LFG_LIST_BLACKLIST, &WorldSession::handleNoResponseOpcode, false, false, false, false, false, true, true, true, true, true, true, true);
-    registry.registerOpcode(CMSG_LFG_LIST_GET_STATUS, &WorldSession::handleNoResponseOpcode, false, false, false, false, false, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_REQUEST_LFG_LIST_BLACKLIST, &WorldSession::handleRequestLfgListBlacklist, false, false, false, false, false, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_LFG_LIST_GET_STATUS, &WorldSession::handleLfgListGetStatus, false, false, false, false, false, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_LFG_LIST_JOIN, &WorldSession::handleLfgListJoin, false, false, false, false, false, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_LFG_LIST_UPDATE_REQUEST, &WorldSession::handleLfgListUpdateRequest, false, false, false, false, false, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_LFG_LIST_LEAVE, &WorldSession::handleLfgListLeave, false, false, false, false, false, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_LFG_LIST_APPLY_TO_GROUP, &WorldSession::handleLfgListApplyToGroup, false, false, false, false, false, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_LFG_LIST_CANCEL_APPLICATION, &WorldSession::handleLfgListCancelApplication, false, false, false, false, false, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_LFG_LIST_DECLINE_APPLICANT, &WorldSession::handleLfgListDeclineApplicant, false, false, false, false, false, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_LFG_LIST_INVITE_APPLICANT, &WorldSession::handleLfgListInviteApplicant, false, false, false, false, false, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_LFG_LIST_INVITE_RESPONSE, &WorldSession::handleLfgListInviteResponse, false, false, false, false, false, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_GET_CHARACTER_CURRENCY_TRANSFER_LOG, &WorldSession::handleNoResponseOpcode, false, false, false, false, false, false, false, false, false, false, false, true);
     registry.registerOpcode(CMSG_GET_LANDING_PAGE_SHIPMENTS, &WorldSession::handleNoResponseOpcode, false, false, false, false, false, false, false, false, true, true, true, true);
     registry.registerOpcode(CMSG_BATTLEMASTER_JOIN_SKIRMISH, &WorldSession::handleNoResponseOpcode, false, false, false, false, false, true, true, true, true, true, true, true);
@@ -1116,7 +1128,7 @@ void WorldSession::registerOpcodeHandler()
     registry.registerOpcode(MSG_AUCTION_HELLO, &WorldSession::handleAuctionHelloOpcode, true, true, true, true, false);
     registry.registerOpcode(CMSG_AUCTION_HELLO, &WorldSession::handleAuctionHelloRequestOpcode, false, false, false, false, true, true, true, false, false, false, false, false);
     registry.registerOpcode(CMSG_BLACK_MARKET_OPEN, &WorldSession::handleBlackMarketOpenOpcode, false, false, false, false, false, true, true, true, true, true, true, true);
-    registry.registerOpcode(CMSG_LFG_LIST_SEARCH, &WorldSession::handleLfgListSearchOpcode, false, false, false, false, false, false, true, false, false, false, false, false);
+    registry.registerOpcode(CMSG_LFG_LIST_SEARCH, &WorldSession::handleLfgListSearch, false, false, false, false, false, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_GOSSIP_HELLO, &WorldSession::handleGossipHelloOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_GOSSIP_SELECT_OPTION, &WorldSession::handleGossipSelectOptionOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_SPIRIT_HEALER_ACTIVATE, &WorldSession::handleSpiritHealerActivateOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
