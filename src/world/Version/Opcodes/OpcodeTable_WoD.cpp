@@ -9,7 +9,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 namespace Version::Tables
 {
-    // WoD: 1566 opcodes with a hex value in this client version
+    // WoD: 1571 opcodes with a hex value in this client version
     static const OpcodeEntry wodOpcodeEntries[] =
     {
         { CMSG_WORLD_TELEPORT, 0x3562 },
@@ -1578,6 +1578,11 @@ namespace Version::Tables
         { SMSG_AUCTION_OWNER_NOTIFICATION, 0x26AB },
         { SMSG_SPELLLOGEXECUTE, 0x2BBD },
         { MSG_TALENT_WIPE_CONFIRM, 0x316C },
+        { CMSG_MESSAGECHAT_ADDON_WHISPER, 0x3750 },
+        { CMSG_MESSAGECHAT_ADDON_GUILD, 0x3752 },
+        { CMSG_MESSAGECHAT_ADDON_OFFICER, 0x3754 },
+        { CMSG_MESSAGECHAT_ADDON_PARTY, 0x3771 },
+        { CMSG_MESSAGECHAT_ADDON_RAID, 0x3773 },
     };
 
     const OpcodeSource wodOpcodes{ wodOpcodeEntries, std::size(wodOpcodeEntries) };

@@ -45,6 +45,14 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                uint64_t rawSetGuid = 0;
+                packet >> rawSetGuid;
+                guid.init(rawSetGuid);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMop())
             {
                 guid[4] = packet.readBit();

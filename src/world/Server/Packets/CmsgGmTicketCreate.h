@@ -47,6 +47,17 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // where the player stands, the way he faces, then the text
+                packet >> map >> location.x >> location.y >> location.z;
+                packet.readSkip<float>();
+
+                const uint32_t messageLen = packet.readBits(10);
+                message = packet.readString(messageLen);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMop())
             {
                 packet >> map;

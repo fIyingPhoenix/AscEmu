@@ -9,6 +9,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Management/Group.h"
 #include "Management/ObjectMgr.hpp"
 #include "Storage/WDB/WDBStores.hpp"
+#include "Server/Packets/SmsgLfgListSearchResults.h"
 #include "Management/LFG/LFGMgr.hpp" 
 #include "Map/Maps/WorldMap.hpp"
 #include "Objects/Units/Players/Player.hpp"
@@ -669,5 +670,12 @@ void WorldSession::handleLfgPartyLockInfoRequestOpcode(WorldPacket& /*recvPacket
     sLogger.debug("Sent SMSG_LFG_PARTY_INFO {}", guid);
 
     SmsgLfgPartyInfo managedPacket(lockMap);
+    sendManagedPacket(managedPacket);
+}
+
+void WorldSession::handleLfgListSearchOpcode(WorldPacket& /*recvPacket*/)
+{
+    // the server keeps no list of groups that look for members: every search ends without a result
+    SmsgLfgListSearchResults managedPacket;
     sendManagedPacket(managedPacket);
 }

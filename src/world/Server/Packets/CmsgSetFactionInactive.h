@@ -30,6 +30,14 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // index of the faction, then the state as one bit
+                packet >> id;
+                state = packet.readBit() ? 1 : 0;
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.expansion >= WoW::Expansion::_Vanilla)
             {
                 packet >> id >> state;

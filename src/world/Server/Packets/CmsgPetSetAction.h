@@ -38,6 +38,15 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // pet, slot of the action bar and the action for it
+                WoWGuid128 petGuid;
+                packet >> petGuid >> srcSlot >> srcButton.raw;
+                guid = WoWGuid::fromGuid128(petGuid);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.expansion < WoW::Expansion::_Mop)
             {
                 uint64_t unpacked_guid;

@@ -37,7 +37,7 @@ namespace AscEmu::Packets
                 packet << name;
                 return true;
             }
-            else if (m_protocol.isMop())
+            else if (m_protocol.isMop() || m_protocol.isWoD() || m_protocol.isLegion())
             {
                 packet << uint8_t(0);
                 packet.writeBits(uint8_t(name.size()), 6);

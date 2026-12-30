@@ -32,6 +32,37 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isLegion())
+            {
+                // 7.x: count, receiver, then the looted object and the loot list id (slot plus one) of every item.
+                // The loot window of this server holds one object, the first entry names the item.
+                uint32_t count = 0;
+                WoWGuid128 target;
+                packet >> count >> target;
+                if (count == 0 || count > 100)
+                    return false;
+
+                playerGuid = WoWGuid::fromGuid128(target);
+                for (uint32_t i = 0; i < count && !packet.hadReadFailure(); ++i)
+                {
+                    WoWGuid128 lootObject;
+                    uint8_t lootListId = 0;
+                    packet >> lootObject >> lootListId;
+                    if (i != 0)
+                        continue;
+
+                    if (lootListId == 0)
+                        return false;
+
+                    creatureGuid = WoWGuid::fromGuid128(lootObject);
+                    slot = static_cast<uint8_t>(lootListId - 1);
+                }
+                return !packet.hadReadFailure();
+            }
+
+            if (m_protocol.expansion >= WoW::Expansion::_WoD)
+                return false;
+
             if (m_protocol.expansion >= WoW::Expansion::_Vanilla)
             {
                 uint64_t unpackedCreatureGuid;

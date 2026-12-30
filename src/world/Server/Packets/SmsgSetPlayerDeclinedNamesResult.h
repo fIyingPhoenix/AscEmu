@@ -32,6 +32,12 @@ namespace AscEmu::Packets
     protected:
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                packet << error << WoWGuid(guid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                return true;
+            }
+
             if (m_protocol.expansion == WoW::Expansion::_Mop)
             {
                 // MoP: 1 bit (false=OK), 8 bits GUID, flush, 8 bytes GUID, uint32(error). On error: 1 bit true, 8 bits 0, flush, uint32(1).

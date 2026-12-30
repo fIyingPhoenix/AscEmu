@@ -42,6 +42,15 @@ namespace AscEmu::Packets
             if (m_protocol.expansion <= WoW::Expansion::_TBC)
                 return false;
 
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // the difficulty and whether it is one of the raids of older expansions (10 and 25 players)
+                packet.initialize(SMSG_SET_RAID_DIFFICULTY, 5);
+                packet << int32_t(difficulty);
+                packet << uint8_t(difficulty >= 3 && difficulty <= 6 ? 1 : 0);
+                return true;
+            }
+
             if (m_protocol.isMop())
             {
                 packet.initialize(SMSG_SET_RAID_DIFFICULTY, 4);
@@ -63,6 +72,11 @@ namespace AscEmu::Packets
                 return false;
 
             packet >> difficulty;
+
+            // 6.x and 7.x: a flag for the raids of older expansions follows, the difficulty already tells it
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+                packet.readSkip<uint8_t>();
+
             return true;
         }
     };

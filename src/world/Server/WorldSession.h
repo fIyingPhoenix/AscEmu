@@ -326,6 +326,8 @@ public:
         //////////////////////////////////////////////////////////////////////////////////////////
         // AuctionHandler.cpp
         void handleAuctionHelloOpcode(WorldPacket& recvPacket);
+        void handleBlackMarketOpenOpcode(WorldPacket& recvPacket);              //>= WoD
+        void handleLfgListSearchOpcode(WorldPacket& recvPacket);                //>= Legion
         void handleAuctionHelloRequestOpcode(WorldPacket& recvPacket); // Mop
         void handleAuctionListItems(WorldPacket& recvPacket);
         void handleAuctionListBidderItems(WorldPacket& recvPacket);
@@ -469,6 +471,7 @@ protected:
         void handleDuelCancelled(WorldPacket& /*recvPacket*/);
         void handleDuelProposed(WorldPacket& recvPacket); //>= Mop
         void handleDuelResponse(WorldPacket& recvPacket); //>= Mop
+        void handleCanDuelOpcode(WorldPacket& recvPacket);
 
     private:
         void performDuelAccept();

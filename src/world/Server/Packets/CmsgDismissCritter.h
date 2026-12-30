@@ -45,6 +45,14 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                WoWGuid128 critterGuid;
+                packet >> critterGuid;
+                guid = WoWGuid::fromGuid128(critterGuid);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMop())
             {
                 guid[4] = packet.readBit();

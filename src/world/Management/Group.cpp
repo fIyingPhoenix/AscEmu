@@ -279,6 +279,13 @@ void Group::Update()
                 managedPacket.requesterSubGroup = uint8_t(characterInfo->subGroup);
                 managedPacket.groupPosition = subGroupPosition++;
 
+                // 6.x and 7.x: the receiver stands in its own list
+                managedPacket.requester.name = characterInfo->name;
+                managedPacket.requester.guid = uint64_t(characterInfo->guid);
+                managedPacket.requester.isOnline = true;
+                managedPacket.requester.subGroup = uint8_t(characterInfo->subGroup);
+                managedPacket.requester.playerClass = characterInfo->cl;
+
                 uint8_t flags = 0;
                 if (characterInfo == m_assistantLeader)
                     flags |= 1;
@@ -287,6 +294,9 @@ void Group::Update()
                 if (characterInfo == m_mainAssist)
                     flags |= 4;
                 managedPacket.requesterFlags = flags;
+                managedPacket.requester.flags = flags;
+                if (const Player* const receiver = sObjectMgr.getPlayer(characterInfo->guid))
+                    managedPacket.requester.roles = receiver->retRoles();
 
                 //if the leader is in a BG, then the group is a BG group
                 managedPacket.isBattlegroundGroup = (m_Leader && sObjectMgr.getPlayer(m_Leader->guid) && sObjectMgr.getPlayer(m_Leader->guid)->IsInBg());
@@ -332,6 +342,7 @@ void Group::Update()
                                 memberFlags |= 4;
 
                             member.flags = memberFlags;
+                            member.playerClass = characterInfo2->cl;
                             member.roles = uint8_t(plr ? plr->retRoles() : 0);   // Player roles
 
                             managedPacket.members.push_back(std::move(member));

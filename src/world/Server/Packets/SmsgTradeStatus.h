@@ -33,7 +33,56 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (!m_protocol.isMainlineAtLeast(WoW::Expansion::_Cata))
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // 6.x and 7.x: flag of a shared account, the status in 5 bits, then what the status needs
+                packet.writeBit(false);
+                packet.writeBits(status, 5);
+                switch (status)
+                {
+                    case TRADE_STATUS_PROPOSED:
+                    {
+                        // the player who asks and the account of that player
+                        packet.flushBits();
+                        packet << WoWGuid(guid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                        packet << WoWGuid128();
+                        break;
+                    }
+                    case TRADE_STATUS_INITIATED:
+                    {
+                        packet.flushBits();
+                        packet << uint32_t(0);                          // trade id
+                        break;
+                    }
+                    case TRADE_STATUS_FAILED:
+                    {
+                        packet.writeBit(false);                         // failure is for the other player
+                        packet.flushBits();
+                        packet << int32_t(0);                           // inventory result
+                        packet << int32_t(0);                           // item
+                        break;
+                    }
+                    case TRADE_STATUS_ONLY_CONJURED:
+                    case TRADE_STATUS_LOOT_ITEM:
+                    {
+                        packet.flushBits();
+                        packet << uint8_t(0);                           // trade slot
+                        break;
+                    }
+                    case TRADE_STATUS_CURRENCY_NOT_TRADEABLE:
+                    case TRADE_STATUS_CURRENCY:
+                    {
+                        packet.flushBits();
+                        packet << int32_t(0);                           // currency
+                        packet << int32_t(0);                           // amount
+                        break;
+                    }
+                    default:
+                        packet.flushBits();
+                        break;
+                }
+            }
+            else if (!m_protocol.isMainlineAtLeast(WoW::Expansion::_Cata))
             {
                 packet << status;
                 if (guid != 0)

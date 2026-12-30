@@ -37,6 +37,20 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // lengths and codes in bits, then the value of the result, a guid and the name
+                const auto nameLength = static_cast<uint32_t>(memberName.size() > 511 ? 511 : memberName.size());
+                packet.writeBits(nameLength, 9);
+                packet.writeBits(unknown, 4);
+                packet.writeBits(error, 6);
+                packet.flushBits();
+                packet << val;
+                packet << WoWGuid128();
+                packet.append(reinterpret_cast<const uint8_t*>(memberName.data()), nameLength);
+                return true;
+            }
+
             packet << unknown;
             if (memberName.empty())
                 packet << uint8_t(0);

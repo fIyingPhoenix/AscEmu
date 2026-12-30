@@ -22,9 +22,10 @@ namespace AscEmu::Packets
         {
         }
 
-        SmsgCharCustomize(uint8_t result) :
-            ManagedPacket(SMSG_CHAR_CUSTOMIZE, 1),
-            result(result)
+        SmsgCharCustomize(uint8_t result, uint64_t guid = 0) :
+            ManagedPacket(SMSG_CHAR_CUSTOMIZE, 1 + 18),
+            result(result),
+            guid(guid)
         {
         }
 
@@ -41,6 +42,31 @@ namespace AscEmu::Packets
         {
             if (m_protocol.expansion <= WoW::Expansion::_TBC)
                 return false;
+
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                const auto characterGuid = WoWGuid(guid).toGuid128(m_protocol.realmId, m_receiverMapId);
+
+                // a failure has an own message with the result and the character
+                if (result != 0)
+                {
+                    packet.setOpcode(SMSG_CHAR_CUSTOMIZE_FAILED);
+                    packet << toClientCharacterErrorCode(result, m_protocol) << characterGuid;
+                    return true;
+                }
+
+                packet << characterGuid << charStruct.gender << charStruct.skin << charStruct.hairColor
+                    << charStruct.hairStyle << charStruct.facialHair << charStruct.face;
+
+                // 7.x lists three more display choices, the server keeps none of them
+                if (m_protocol.isLegion())
+                    packet << uint8_t(0) << uint8_t(0) << uint8_t(0);
+
+                packet.writeBits(charStruct.name.size(), 6);
+                packet.flushBits();
+                packet.writeString(charStruct.name);
+                return true;
+            }
 
             if (result != 0)
             {

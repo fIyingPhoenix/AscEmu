@@ -28,7 +28,7 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (m_protocol.expansion > WoW::Expansion::_WotLK)
+            if (m_protocol.expansion > WoW::Expansion::_WotLK && !m_protocol.isWoD() && !m_protocol.isLegion())
                 return false;
 
             packet >> questId;

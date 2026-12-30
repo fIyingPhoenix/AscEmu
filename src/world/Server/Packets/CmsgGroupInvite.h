@@ -27,6 +27,23 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // party index, roles, target; 6.x: the realm of the target; lengths of name and realm in 9 bits each
+                WoWGuid128 targetGuid;
+                packet.readSkip<uint8_t>();
+                packet.readSkip<int32_t>();
+                packet >> targetGuid;
+                if (m_protocol.isWoD())
+                    packet.readSkip<int32_t>();
+
+                const uint32_t nameLength = packet.readBits(9);
+                const uint32_t realmLength = packet.readBits(9);
+                name = packet.readString(nameLength);
+                packet.readString(realmLength);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMop())
             {
                 WoWGuid unk_guid;

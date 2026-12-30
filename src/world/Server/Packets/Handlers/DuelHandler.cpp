@@ -9,6 +9,8 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/Packets/CmsgDuelCancelled.h"
 #include "Server/Packets/CmsgDuelProposed.h"
 #include "Server/Packets/CmsgDuelResponse.h"
+#include "Server/Packets/CmsgCanDuel.h"
+#include "Server/Packets/SmsgCanDuelResult.h"
 #include "Server/WorldSession.h"
 #include "Management/ObjectMgr.hpp"
 #include "Objects/Units/Players/Player.hpp"
@@ -93,6 +95,27 @@ void WorldSession::handleDuelProposed(WorldPacket& recvPacket)
     // Spell::SpellEffectDuel -> Player::requestDuel validation and request flow unchanged.
     const auto target = sObjectMgr.getPlayer(srlPacket.targetGuid.getLowGuid());
     if (target == nullptr)
+        return;
+
+    const uint32_t duelSpellId = _player->isMounted() ? 62875 : 7266;
+    _player->castSpell(target, duelSpellId, false);
+}
+
+void WorldSession::handleCanDuelOpcode(WorldPacket& recvPacket)
+{
+    CmsgCanDuel srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    // 6.x and 7.x: the client asks first; the answer goes back, and the challenge is cast here when it is allowed
+    auto* const target = _player->getWorldMapPlayer(srlPacket.targetGuid.getRawGuid());
+    const bool isAllowed = target != nullptr && target != _player && target->isAlive() && _player->isAlive()
+        && target->getDuelPlayer() == nullptr && _player->getDuelPlayer() == nullptr;
+
+    SmsgCanDuelResult managedPacket(srlPacket.targetGuid.getRawGuid(), isAllowed);
+    sendManagedPacket(managedPacket);
+
+    if (!isAllowed)
         return;
 
     const uint32_t duelSpellId = _player->isMounted() ? 62875 : 7266;

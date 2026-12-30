@@ -6,6 +6,7 @@ This file is released under the MIT license. See README-MIT for more information
 #pragma once
 
 #include "ManagedPacket.h"
+#include "ItemInstanceHelpers.h"
 
 #include <cstdint>
 
@@ -21,6 +22,8 @@ namespace AscEmu::Packets
         uint32_t itemEntry;
         uint32_t unknown = 0;
         float unknownFloat = 0;
+        uint32_t itemRandomPropertyId = 0;
+        uint32_t itemPropertySeed = 0;
 
         SmsgAuctionOwnerNotification() : SmsgAuctionOwnerNotification(0, 0, 0)
         {
@@ -45,6 +48,22 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // the owner learns of the sale with the message of a closed auction
+                packet.setOpcode(SMSG_AUCTION_CLOSED_NOTIFICATION);
+
+                packet << auctionId << newHighestBid;
+                writeItemInstance(packet, m_protocol, itemEntry, static_cast<int32_t>(itemRandomPropertyId),
+                    static_cast<int32_t>(itemPropertySeed));
+
+                // the money is mailed at once
+                packet << float(0.0f);
+                packet.writeBit(true);
+                packet.flushBits();
+                return true;
+            }
+
             packet << auctionId;
 
             if (m_protocol.expansion < WoW::Expansion::_Cata)

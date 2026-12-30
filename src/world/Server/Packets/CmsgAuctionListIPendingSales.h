@@ -28,6 +28,10 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            // 6.x and 7.x send the request without content
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+                return true;
+
             uint64_t unpacked_guid;
             packet >> unpacked_guid;
             guid.init(unpacked_guid);

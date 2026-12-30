@@ -32,6 +32,13 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // trade slot, bag and slot in the bag
+                packet >> tradeSlot >> sourceBag >> sourceSlot;
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.expansion < WoW::Expansion::_Cata)
             {
                 packet >> tradeSlot >> sourceBag >> sourceSlot;

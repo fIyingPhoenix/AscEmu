@@ -35,6 +35,22 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // lengths of the names of loser and winner, whether the loser fled, their realms, their names
+                const auto beatenLength = static_cast<uint32_t>(enemyName.size() > 63 ? 63 : enemyName.size());
+                const auto winnerLength = static_cast<uint32_t>(ourName.size() > 63 ? 63 : ourName.size());
+                packet.writeBits(beatenLength, 6);
+                packet.writeBits(winnerLength, 6);
+                packet.writeBit(winnerCondition != 0);
+                packet.flushBits();
+                packet << m_protocol.getVirtualRealmAddress();
+                packet << m_protocol.getVirtualRealmAddress();
+                packet.append(reinterpret_cast<const uint8_t*>(enemyName.data()), beatenLength);
+                packet.append(reinterpret_cast<const uint8_t*>(ourName.data()), winnerLength);
+                return true;
+            }
+
             if (m_protocol.expansion < WoW::Expansion::_Mop)
             {
                 packet << winnerCondition << ourName.c_str() << enemyName.c_str();

@@ -6,6 +6,7 @@ This file is released under the MIT license. See README-MIT for more information
 #pragma once
 
 #include "ManagedPacket.h"
+#include "ItemInstanceHelpers.h"
 #include "WoWGuid.hpp"
 #include <cstdint>
 
@@ -50,6 +51,29 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                constexpr uint8_t groupLootMethod = 3;
+                const auto randomProperties = static_cast<int32_t>(randomPropertyOrSuffixId);
+                const auto propertySeed = static_cast<int32_t>(randomSuffixFactor);
+                const auto lootListId = static_cast<uint8_t>(itemSlot + 1);
+
+                packet << guid.toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet << mapId;
+                if (m_protocol.isWoD())
+                {
+                    // 6.x: the item stands before the roll time
+                    writeLootRollItem(packet, m_protocol, itemId, itemCount, lootListId, randomProperties, propertySeed);
+                    packet << countDown << rollVoteMask << groupLootMethod;
+                }
+                else
+                {
+                    packet << countDown << rollVoteMask << groupLootMethod;
+                    writeLootRollItem(packet, m_protocol, itemId, itemCount, lootListId, randomProperties, propertySeed);
+                }
+                return true;
+            }
+
             if (m_protocol.isMop())
             {
                 packet.writeBits(7, 3); // unknown, always 7 in reference

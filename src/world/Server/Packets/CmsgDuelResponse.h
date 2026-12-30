@@ -39,6 +39,16 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // the duel flag, then the answer as one bit
+                WoWGuid128 arbiterGuid;
+                packet >> arbiterGuid;
+                accepted = packet.readBit();
+                guid = WoWGuid::fromGuid128(arbiterGuid);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMop())
             {
                 guid[7] = packet.readBit();

@@ -46,6 +46,16 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // the clicked unit, then the flag to dismount first
+                WoWGuid128 unitGuid;
+                packet >> unitGuid;
+                packet.readBit();
+                guid = WoWGuid::fromGuid128(unitGuid);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMop())
             {
                 guid[7] = packet.readBit();

@@ -47,7 +47,8 @@ namespace AscEmu::Packets
                 return false;
 
             const uint8_t clientResult = toClientCharacterErrorCode(result, m_protocol);
-            if (result)
+            // only a success lists the changed character
+            if (result == 0)
             {
                 packet << clientResult << guid << charCreate.name << charCreate.gender << charCreate.skin
                     << charCreate.face << charCreate.hairStyle << charCreate.hairColor << charCreate.facialHair

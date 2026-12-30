@@ -5,6 +5,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #pragma once
 
+#include "InvUpdate.h"
 #include "ManagedPacket.h"
 #include "Objects/ItemDefines.hpp"
 #include <array>
@@ -18,6 +19,7 @@ namespace AscEmu::Packets
         std::array<int8_t, EQUIPMENT_SLOT_END> srcBag{};
         std::array<uint8_t, EQUIPMENT_SLOT_END> srcSlot{};
         std::array<WoWGuid, EQUIPMENT_SLOT_END> itemGuid{};
+        uint64_t setGuid = 0;       // 7.x names the set that is put on
 
         CmsgEquipmentSetUse() :
             ManagedPacket(CMSG_EQUIPMENT_SET_USE, 0)
@@ -27,6 +29,27 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // slots the client expects to change, then item, bag and slot of every equipment slot; 7.x: the set
+                skipInvUpdate(packet);
+                for (uint32_t i = 0; i < EQUIPMENT_SLOT_END; ++i)
+                {
+                    WoWGuid128 piece;
+                    uint8_t bag = 0;
+                    uint8_t slot = 0;
+                    packet >> piece >> bag >> slot;
+                    itemGuid[i] = piece.isEmpty() ? WoWGuid() : WoWGuid::fromGuid128(piece);
+                    srcBag[i] = static_cast<int8_t>(bag);
+                    srcSlot[i] = slot;
+                }
+
+                if (m_protocol.isLegion())
+                    packet >> setGuid;
+
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMop())
             {
                 for (uint32_t i = 0; i < EQUIPMENT_SLOT_END; ++i)

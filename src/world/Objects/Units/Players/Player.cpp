@@ -10213,9 +10213,9 @@ void Player::sendDestroyObjectPacket(uint64_t destroyedGuid)
     }
 }
 
-void Player::sendEquipmentSetUseResultPacket(uint8_t result)
+void Player::sendEquipmentSetUseResultPacket(uint8_t result, uint64_t setGuid/* = 0*/)
 {
-    SmsgEquipmentSetUseResult managedPacket(result);
+    SmsgEquipmentSetUseResult managedPacket(result, setGuid);
     m_session->sendManagedPacket(managedPacket);
 }
 

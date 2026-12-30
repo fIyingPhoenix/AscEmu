@@ -30,6 +30,16 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // party index, member, role
+                WoWGuid128 memberGuid;
+                packet.readSkip<uint8_t>();
+                packet >> memberGuid >> newRole;
+                targetGuid = WoWGuid::fromGuid128(memberGuid);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isCata())
             {
                 packet >> newRole;

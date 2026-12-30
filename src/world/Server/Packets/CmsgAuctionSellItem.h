@@ -42,6 +42,29 @@ namespace AscEmu::Packets
             if (!m_protocol.isValid())
                 return false;
 
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // auctioneer, first bid, buyout, run time in minutes, then guid and count of every item
+                WoWGuid128 auctioneer;
+                packet >> auctioneer >> bidMoney >> buyoutPrice >> expireTime;
+                auctioneerGuid = WoWGuid::fromGuid128(auctioneer);
+
+                itemsCount = packet.readBits(5);
+                packet.resetBitPos();
+                if (!itemsCount || itemsCount > MAX_AUCTION_ITEMS)
+                    return false;
+
+                for (uint32_t i = 0; i < itemsCount; ++i)
+                {
+                    WoWGuid128 item;
+                    packet >> item >> count[i];
+                    itemGuids[i] = WoWGuid::fromGuid128(item).getRawGuid();
+                    if (!itemGuids[i] || !count[i] || count[i] > 1000)
+                        return false;
+                }
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMop())
             {
                 packet >> buyoutPrice >> bidMoney;

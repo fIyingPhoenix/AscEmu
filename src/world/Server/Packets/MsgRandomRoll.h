@@ -36,6 +36,16 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // the result of a roll has its own server message: who rolled, the account, bounds and result
+                packet.setOpcode(SMSG_RANDOM_ROLL);
+                packet << WoWGuid(guid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet << WoWGuid128();
+                packet << min << max << roll;
+                return true;
+            }
+
             if (m_protocol.isMop())
             {
                 // 5.x: the result of a roll has its own server message
@@ -80,6 +90,14 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // bounds, then the party index
+                packet >> min >> max;
+                packet.readSkip<uint8_t>();
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMop())
             {
                 packet >> max >> min;

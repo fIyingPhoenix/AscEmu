@@ -24,6 +24,16 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // party index, assignment, member, and whether it is given or taken
+                WoWGuid128 targetGuid;
+                packet >> partyIndex >> assignment >> targetGuid;
+                apply = packet.readBit();
+                guid = WoWGuid::fromGuid128(targetGuid);
+                return !packet.hadReadFailure();
+            }
+
             if (!m_protocol.isMop())
                 return false;
 

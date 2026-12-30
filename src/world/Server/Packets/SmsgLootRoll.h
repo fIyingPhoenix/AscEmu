@@ -6,6 +6,7 @@ This file is released under the MIT license. See README-MIT for more information
 #pragma once
 
 #include "ManagedPacket.h"
+#include "ItemInstanceHelpers.h"
 #include <cstdint>
 
 namespace AscEmu::Packets
@@ -51,6 +52,30 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                const auto randomProperties = static_cast<int32_t>(randomPropertyId);
+                const auto propertySeed = static_cast<int32_t>(randomSuffix);
+                const auto lootListId = static_cast<uint8_t>(slotId + 1);
+
+                packet << WoWGuid(itemGuid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet << WoWGuid(playerGuid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                if (m_protocol.isWoD())
+                {
+                    // 6.x: the item stands before the roll
+                    writeLootRollItem(packet, m_protocol, itemId, 1, lootListId, randomProperties, propertySeed);
+                    packet << static_cast<int32_t>(rollNumber) << rollType;
+                }
+                else
+                {
+                    packet << static_cast<int32_t>(rollNumber) << rollType;
+                    writeLootRollItem(packet, m_protocol, itemId, 1, lootListId, randomProperties, propertySeed);
+                }
+                packet.writeBit(autoPass != 0);
+                packet.flushBits();
+                return true;
+            }
+
             packet << itemGuid << slotId << playerGuid << itemId << randomSuffix << randomPropertyId;
 
             if (m_protocol.expansion < WoW::Expansion::_Cata)

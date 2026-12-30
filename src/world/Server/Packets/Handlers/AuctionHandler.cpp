@@ -10,6 +10,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/Packets/SmsgAuctionCommandResult.h"
 #include "Server/Packets/CmsgAuctionListIBidderItemse.h"
 #include "Server/Packets/CmsgAuctionListIPendingSales.h"
+#include "Server/Packets/SmsgAuctionListPendingSales.h"
 #include "Server/Packets/CmsgAuctionPlaceBid.h"
 #include "Server/Packets/CmsgAuctionSellItem.h"
 #include "Server/WorldSession.h"
@@ -104,7 +105,14 @@ void WorldSession::handleAuctionListPendingSales([[maybe_unused]] WorldPacket& r
 
     sLogger.debugOpcode("Received CMSG_AUCTION_LIST_PRENDING_SALES {} (lowguid).", srlPacket.guid.getCounter());
 
-    //\todo SMSG_AUCTION_LIST_PENDING_SALES needs to be researched!
+    // the money of a sale is mailed at once: no sale is ever pending
+    if (getClientProtocol().isWoD() || getClientProtocol().isLegion())
+    {
+        SmsgAuctionListPendingSales managedPacket;
+        sendManagedPacket(managedPacket);
+    }
+
+    //\todo the layout of the list for older clients is not established
 }
 
 void WorldSession::handleAuctionSellItem(WorldPacket& recvPacket)

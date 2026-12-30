@@ -401,7 +401,7 @@ void WorldSession::handleLootOpcode(WorldPacket& recvPacket)
                 }
                 group->Unlock();
 
-                SmsgLootMasterList managedPacket(onlineGroupMembers);
+                SmsgLootMasterList managedPacket(onlineGroupMembers, srlPacket.guid);
                 PacketBroadcast::sendFromGroup(*group, managedPacket);
             }
         }

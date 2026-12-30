@@ -34,11 +34,12 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (!m_protocol.isCata())
+            if (!m_protocol.isCata() && !m_protocol.isWoD() && !m_protocol.isLegion())
                 return false;
 
+            // the name length takes 7 bits in 4.x and 6 bits in 6.x and 7.x
             packet.writeBit(isSuccess);
-            packet.writeBits(static_cast<uint32_t>(name.length()), 7);
+            packet.writeBits(static_cast<uint32_t>(name.length()), m_protocol.isCata() ? 7 : 6);
             packet.flushBits();
             packet.writeString(name);
             return true;

@@ -31,6 +31,18 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // two 7 bit lengths, then the channel and the password
+                const uint32_t nameLen = packet.readBits(7);
+                const uint32_t passLen = packet.readBits(7);
+
+                name = packet.readString(nameLen);
+                password = packet.readString(passLen);
+
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMop())
             {
                 const uint32_t nameLen = packet.readBits(8);

@@ -14,14 +14,16 @@ namespace AscEmu::Packets
     {
     public:
         uint8_t result;
+        uint64_t setGuid = 0;
 
         SmsgEquipmentSetUseResult() : SmsgEquipmentSetUseResult(0)
         {
         }
 
-        SmsgEquipmentSetUseResult(uint8_t result) :
+        SmsgEquipmentSetUseResult(uint8_t result, uint64_t setGuid = 0) :
             ManagedPacket(SMSG_EQUIPMENT_SET_USE_RESULT, 0),
-            result(result)
+            result(result),
+            setGuid(setGuid)
         {
         }
 
@@ -35,6 +37,10 @@ namespace AscEmu::Packets
         {
             if (m_protocol.expansion <= WoW::Expansion::_TBC)
                 return false;
+
+            // 7.x names the set
+            if (m_protocol.isLegion())
+                packet << setGuid;
 
             packet << result;
             return true;

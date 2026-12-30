@@ -30,6 +30,14 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                WoWGuid128 vehicleGuid;
+                packet >> vehicleGuid >> seat;
+                guid = WoWGuid::fromGuid128(vehicleGuid);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMop())
             {
                 packet >> seat;

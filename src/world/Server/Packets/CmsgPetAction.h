@@ -56,6 +56,17 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // pet, action, target and the position of a ground targeted action
+                WoWGuid128 petGuid;
+                WoWGuid128 targetGuid;
+                packet >> petGuid >> buttonData.raw >> targetGuid >> x >> y >> z;
+                guid = WoWGuid::fromGuid128(petGuid);
+                targetguid = WoWGuid::fromGuid128(targetGuid).getRawGuid();
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMop())
             {
                 WoWGuid petGuid;

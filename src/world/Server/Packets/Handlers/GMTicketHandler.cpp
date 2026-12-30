@@ -202,8 +202,9 @@ void WorldSession::handleGMTicketCreateOpcode(WorldPacket& recvPacket)
         SmsgGmTicketStatusUpdate managedPacket(GMTNoErrors);
         sendManagedPacket(managedPacket);
     }
-    else
+    else if (getClientProtocol().expansion < WoW::Expansion::_WoD)
     {
+        // 6.x and later expect no answer
         SmsgGmTicketCreate managedPacket(GMTNoErrors);
         sendManagedPacket(managedPacket);
     }

@@ -32,6 +32,15 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // the duel flag, the challenger and the account of the challenger
+                packet << WoWGuid(gameobjectGuid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet << WoWGuid(playerGuid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet << WoWGuid128();
+                return true;
+            }
+
             packet << gameobjectGuid << playerGuid;
 
             return true;

@@ -28,6 +28,17 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // index of the party, then the member
+                packet.readSkip<uint8_t>();
+
+                WoWGuid128 memberGuid;
+                packet >> memberGuid;
+                guid = WoWGuid::fromGuid128(memberGuid);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMop())
             {
                 packet.readSkip<uint8_t>();

@@ -27,9 +27,28 @@ namespace AscEmu::Packets
         {
         }
 
+        bool deserialise(WorldPacket& packet) override
+        {
+            // 6.x and 7.x pack the guid, the message is shorter than the one of older versions
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+                return internalDeserialise(packet);
+
+            return ManagedPacket::deserialise(packet);
+        }
+
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // the summoner, then the answer as one bit
+                WoWGuid128 summonerGuid;
+                packet >> summonerGuid;
+                isClickOn = packet.readBit() ? 1 : 0;
+                summonGuid = WoWGuid::fromGuid128(summonerGuid);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.expansion < WoW::Expansion::_Mop)
             {
                 uint64_t unpackedGuid;

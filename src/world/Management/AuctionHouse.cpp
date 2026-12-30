@@ -396,6 +396,8 @@ void AuctionHouse::sendAuctionBuyOutNotificationPacket(Auction* auction)
 
         SmsgAuctionBidderNotification managedPacket(getId(), auction->Id, auction->highestBidderGuid,
                                                     0, outbid, auction->auctionItem->getEntry());
+        managedPacket.itemRandomPropertyId = auction->auctionItem->getRandomPropertiesId();
+        managedPacket.itemPropertySeed = auction->auctionItem->getPropertySeed();
         bidder->getSession()->sendManagedPacket(managedPacket);
     }
 
@@ -404,6 +406,8 @@ void AuctionHouse::sendAuctionBuyOutNotificationPacket(Auction* auction)
     {
         SmsgAuctionOwnerNotification managedPacket(auction->Id, static_cast<uint32_t>(auction->highestBid),
                                                    auction->auctionItem->getEntry());
+        managedPacket.itemRandomPropertyId = auction->auctionItem->getRandomPropertiesId();
+        managedPacket.itemPropertySeed = auction->auctionItem->getPropertySeed();
         owner->getSession()->sendManagedPacket(managedPacket);
     }
 }
@@ -415,6 +419,8 @@ void AuctionHouse::sendAuctionOutBidNotificationPacket(Auction* auction, uint64_
     {
         SmsgAuctionBidderNotification managedPacket(getId(), auction->Id, newBidder, newHighestBid, auction->getAuctionOutBid(),
                                                     auction->auctionItem->getEntry());
+        managedPacket.itemRandomPropertyId = auction->auctionItem->getRandomPropertiesId();
+        managedPacket.itemPropertySeed = auction->auctionItem->getPropertySeed();
         bidder->getSession()->sendManagedPacket(managedPacket);
     }
 }
@@ -428,6 +434,7 @@ void AuctionHouse::sendAuctionExpiredNotificationPacket(Auction* auction)
         {
             SmsgAuctionRemovedNotification managedPacket(auction->Id, auction->auctionItem->getEntry(),
                                                          auction->auctionItem->getRandomPropertiesId());
+            managedPacket.itemPropertySeed = auction->auctionItem->getPropertySeed();
             owner->getSession()->sendManagedPacket(managedPacket);
         }
     }

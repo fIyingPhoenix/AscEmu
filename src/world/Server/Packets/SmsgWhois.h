@@ -33,7 +33,7 @@ namespace AscEmu::Packets
 
                 return true;
             }
-            else if (m_protocol.isMop())
+            else if (m_protocol.isMop() || m_protocol.isWoD() || m_protocol.isLegion())
             {
                 packet.writeBits(message.size(), 11);
                 packet.flushBits();

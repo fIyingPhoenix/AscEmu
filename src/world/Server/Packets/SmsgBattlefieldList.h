@@ -60,7 +60,11 @@ namespace AscEmu::Packets
                 packet << uint8_t(maxLevel);
                 packet << uint32_t(0);
                 packet.writeBit(false);
+                if (m_protocol.isWoD())
+                    packet.writeBit(false);                             // 6.x: won a holiday battleground today
                 packet.writeBit(hasWonRbgToday);
+                if (m_protocol.isWoD())
+                    packet.writeBit(battlegroundType == BattlegroundDef::TYPE_RANDOM);
                 packet.flushBits();
                 return true;
             }

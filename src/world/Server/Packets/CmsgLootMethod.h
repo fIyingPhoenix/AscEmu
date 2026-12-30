@@ -49,6 +49,18 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // party index, method, master looter and threshold
+                uint8_t methodByte = 0;
+                WoWGuid128 masterGuid;
+                packet.readSkip<uint8_t>();
+                packet >> methodByte >> masterGuid >> threshold;
+                method = methodByte;
+                guid = WoWGuid::fromGuid128(masterGuid);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMop())
             {
                 packet.readSkip<uint8_t>();

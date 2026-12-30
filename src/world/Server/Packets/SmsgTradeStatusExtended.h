@@ -5,6 +5,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #pragma once
 
+#include "ItemInstanceHelpers.h"
 #include "ManagedPacket.h"
 #include "Management/ItemInterface.h"
 #include "Objects/Item.hpp"
@@ -97,6 +98,93 @@ namespace AscEmu::Packets
                         packet << uint32_t(itemProperties->LockId);
                         packet << uint32_t(item->getMaxDurability());
                         packet << uint32_t(item->getDurability());
+                    }
+                }
+
+                return true;
+            }
+            else if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // 6.x and 7.x: whose side this is, trade id, the two state counters, money, currency, the spell to
+                // cast on the item of the last slot, then only the slots that hold an item
+                packet << uint8_t(tradeState ? 1 : 0);
+                packet << uint32_t(0);                                  // trade id
+                packet << uint32_t(0);                                  // state the client knows
+                packet << uint32_t(0);                                  // state of the server
+                packet << uint64_t(tradeData->getTradeMoney());
+                packet << int32_t(0);                                   // currency
+                packet << int32_t(0);                                   // currency amount
+                packet << uint32_t(tradeData->getSpell());
+
+                uint32_t count = 0;
+                for (uint8_t i = 0; i < TRADE_SLOT_COUNT; ++i)
+                {
+                    if (tradeData->getTradeItem(TradeSlots(i)) != nullptr)
+                        ++count;
+                }
+
+                packet << count;
+
+                for (uint8_t i = 0; i < TRADE_SLOT_COUNT; ++i)
+                {
+                    Item* item = tradeData->getTradeItem(TradeSlots(i));
+                    if (item == nullptr)
+                        continue;
+
+                    const auto itemProperties = item->getItemProperties();
+                    const bool isWrapped = item->hasFlags(ITEM_FLAG_WRAPPED);
+                    const uint32_t itemId = itemProperties->ItemId;
+                    const auto randomProperties = static_cast<int32_t>(item->getRandomPropertiesId());
+                    const auto propertySeed = static_cast<int32_t>(item->getPropertySeed());
+                    const WoWGuid128 giftCreator = WoWGuid(item->getGiftCreatorGuid()).toGuid128(m_protocol.realmId, m_receiverMapId);
+                    const WoWGuid128 creator = WoWGuid(item->getCreatorGuid()).toGuid128(m_protocol.realmId, m_receiverMapId);
+
+                    packet << uint8_t(i);
+                    if (m_protocol.isWoD())
+                    {
+                        // 6.x: entry, count and gift creator; an item that is not wrapped follows with instance,
+                        // enchantments, the three sockets, creator, charges, durability and the lock flag
+                        packet << itemId;
+                        packet << uint32_t(item->getStackCount());
+                        packet << giftCreator;
+                        packet.writeBit(!isWrapped);
+                        packet.flushBits();
+                        if (!isWrapped)
+                        {
+                            writeItemInstance(packet, m_protocol, itemId, randomProperties, propertySeed);
+                            packet << int32_t(item->getEnchantmentId(PERM_ENCHANTMENT_SLOT));
+                            packet << int32_t(0);                       // enchantment of an on use effect
+                            for (uint8_t ench = SOCK_ENCHANTMENT_SLOT1; ench < BONUS_ENCHANTMENT_SLOT; ++ench)
+                                packet << int32_t(item->getEnchantmentId(ench));
+                            packet << creator;
+                            packet << int32_t(item->getSpellCharges(0));
+                            packet << uint32_t(item->getMaxDurability());
+                            packet << uint32_t(item->getDurability());
+                            packet.writeBit(itemProperties->LockId != 0);
+                            packet.flushBits();
+                        }
+                    }
+                    else
+                    {
+                        // 7.x: count, gift creator and instance; an item that is not wrapped follows with
+                        // enchantments, creator, charges, durability, the count of gems and the lock flag
+                        packet << uint32_t(item->getStackCount());
+                        packet << giftCreator;
+                        writeItemInstance(packet, m_protocol, itemId, randomProperties, propertySeed);
+                        packet.writeBit(!isWrapped);
+                        packet.flushBits();
+                        if (!isWrapped)
+                        {
+                            packet << int32_t(item->getEnchantmentId(PERM_ENCHANTMENT_SLOT));
+                            packet << int32_t(0);                       // enchantment of an on use effect
+                            packet << creator;
+                            packet << int32_t(item->getSpellCharges(0));
+                            packet << uint32_t(item->getMaxDurability());
+                            packet << uint32_t(item->getDurability());
+                            packet.writeBits(0, 2);                     // gems
+                            packet.writeBit(itemProperties->LockId != 0);
+                            packet.flushBits();
+                        }
                     }
                 }
 

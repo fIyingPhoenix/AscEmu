@@ -33,6 +33,15 @@ namespace AscEmu::Packets
     protected:
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // the auctioneer and whether the auction house is open
+                packet << guid.toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet.writeBit(isAuctionHouseEnabled != 0);
+                packet.flushBits();
+                return true;
+            }
+
             if (m_protocol.isMop())
             {
                 packet.writeBit(guid[6]);

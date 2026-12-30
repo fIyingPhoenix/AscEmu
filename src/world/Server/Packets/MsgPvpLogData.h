@@ -39,6 +39,65 @@ namespace AscEmu::Packets
             // needs a header dependency for.
             constexpr uint8_t hordeTeamId = 1;
 
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // flags for ratings and winner, the count of players, the players of each team, the winner, then
+                // every player: guid, kills, damage, healing, the count of map values, specialisation, race
+                // (7.x: and prestige), the map values, seven flags and the honor block
+                packet.setOpcode(SMSG_PVP_LOG_DATA);
+
+                int8_t teamCount[2] = { 0, 0 };
+                for (const auto& p : input.players)
+                {
+                    if (p.bgTeam < 2 && teamCount[p.bgTeam] < 127)
+                        ++teamCount[p.bgTeam];
+                }
+
+                const uint32_t statCount = input.fieldCount < 5 ? input.fieldCount : 5;
+
+                packet.writeBit(false);                                 // ratings
+                packet.writeBit(input.hasEnded);
+                packet.flushBits();
+                packet << static_cast<uint32_t>(input.players.size());
+                packet << teamCount[0] << teamCount[1];
+                if (input.hasEnded)
+                    packet << input.winningTeam;
+
+                for (const auto& p : input.players)
+                {
+                    packet << WoWGuid(p.guid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                    packet << p.killingBlows;
+                    packet << p.damageDone;
+                    packet << p.healingDone;
+                    packet << statCount;
+                    packet << int32_t(0);                               // specialisation
+                    packet << uint32_t(0);
+                    packet << uint32_t(0);                              // race
+                    if (m_protocol.isLegion())
+                        packet << uint32_t(0);                          // prestige
+
+                    for (uint32_t x = 0; x < statCount; ++x)
+                        packet << p.miscData[x];
+
+                    packet.writeBit(p.bgTeam == hordeTeamId);
+                    packet.writeBit(true);                              // in the battleground
+                    packet.writeBit(!input.isArena);                    // honor block
+                    packet.writeBit(false);
+                    packet.writeBit(false);
+                    packet.writeBit(false);
+                    packet.writeBit(false);
+                    packet.flushBits();
+
+                    if (!input.isArena)
+                    {
+                        packet << p.honorableKills;
+                        packet << p.deaths;
+                        packet << p.bonusHonor;
+                    }
+                }
+                return true;
+            }
+
             if (m_protocol.isMop())
             {
                 // Cata split the old merged MSG_PVP_LOG_DATA opcode into a dedicated client/server pair;

@@ -37,7 +37,12 @@ namespace AscEmu::Packets
         {
             packet << totalPlayedTime << playedTimeOnLevel;
 
-            if (m_protocol.expansion > WoW::Expansion::_TBC)
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                packet.writeBit(displayInChatFrame != 0);
+                packet.flushBits();
+            }
+            else if (m_protocol.expansion > WoW::Expansion::_TBC)
             {
                 packet << displayInChatFrame;
             }

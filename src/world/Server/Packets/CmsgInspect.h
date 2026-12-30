@@ -25,9 +25,26 @@ namespace AscEmu::Packets
         {
         }
 
+        bool deserialise(WorldPacket& packet) override
+        {
+            // 6.x and 7.x pack the guid, the message is shorter than the one of older versions
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+                return internalDeserialise(packet);
+
+            return ManagedPacket::deserialise(packet);
+        }
+
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                WoWGuid128 target;
+                packet >> target;
+                guid = WoWGuid::fromGuid128(target).getRawGuid();
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.expansion <= WoW::Expansion::_Cata)
             {
                 packet >> guid;

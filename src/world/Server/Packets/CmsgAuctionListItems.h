@@ -51,6 +51,82 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // every filter the search does not use stays open
+                constexpr uint32_t anyValue = 0xFFFFFFFF;
+                WoWGuid128 auctioneerGuid;
+                auctionSlotId = anyValue;
+                auctionMainCategory = anyValue;
+                auctionSubCategory = anyValue;
+                getAll = 0;
+
+                packet >> listFrom >> auctioneerGuid >> levelMin >> levelMax;
+                guid = WoWGuid::fromGuid128(auctioneerGuid);
+
+                uint8_t sortCount = 0;
+                if (m_protocol.isWoD())
+                {
+                    // 6.x: slot, class, sub class and quality, the count of sort rules, the name, two flags
+                    packet >> auctionSlotId >> auctionMainCategory >> auctionSubCategory >> quality >> sortCount;
+                    const uint32_t nameLength = packet.readBits(8);
+                    searchedName = packet.readString(nameLength);
+                    packet.resetBitPos();
+                    usable = packet.readBit() ? 1 : 0;
+                    exactMatch = packet.readBit() ? 1 : 0;
+                }
+                else
+                {
+                    // 7.x: quality, the count of sort rules, the known battle pets, the name, then up to seven item
+                    // classes, each with its sub classes and their slot masks. One class with one sub class narrows
+                    // the search, a wider choice searches the whole class.
+                    uint32_t knownPetsSize = 0;
+                    packet >> quality >> sortCount >> knownPetsSize;
+                    packet.readSkip<int8_t>();
+                    if (knownPetsSize > 1024)
+                        return false;
+
+                    packet.readSkip(knownPetsSize);
+
+                    const uint32_t nameLength = packet.readBits(8);
+                    searchedName = packet.readString(nameLength);
+                    packet.resetBitPos();
+                    const uint32_t classCount = packet.readBits(3);
+                    usable = packet.readBit() ? 1 : 0;
+                    exactMatch = packet.readBit() ? 1 : 0;
+
+                    for (uint32_t i = 0; i < classCount && !packet.hadReadFailure(); ++i)
+                    {
+                        uint32_t itemClass = 0;
+                        packet >> itemClass;
+                        packet.resetBitPos();
+                        const uint32_t subClassCount = packet.readBits(5);
+
+                        uint32_t firstSubClass = anyValue;
+                        for (uint32_t j = 0; j < subClassCount && !packet.hadReadFailure(); ++j)
+                        {
+                            uint32_t itemSubClass = 0;
+                            packet >> itemSubClass;
+                            packet.readSkip<uint32_t>();        // mask of slots
+                            if (j == 0)
+                                firstSubClass = itemSubClass;
+                        }
+
+                        if (classCount == 1)
+                        {
+                            auctionMainCategory = itemClass;
+                            if (subClassCount == 1)
+                                auctionSubCategory = firstSubClass;
+                        }
+                    }
+                }
+
+                // the sort rules: their size in bytes, then two bytes each; the list is not sorted
+                packet.readSkip<uint32_t>();
+                packet.readSkip(static_cast<uint32_t>(sortCount) * 2);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.expansion < WoW::Expansion::_Cata)
             {
                 uint64_t unpacked_guid;

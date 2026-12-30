@@ -40,6 +40,15 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // guild, news entry, then the new state
+                WoWGuid128 guildGuid;
+                packet >> guildGuid >> newsId;
+                isSticky = packet.readBit();
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isCata())
             {
                 packet >> newsId;

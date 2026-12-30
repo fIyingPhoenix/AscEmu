@@ -47,6 +47,25 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // display flag and 7 bit name length, channel flags, member count, name, then guid, realm and flags of every member
+                packet.writeBit(!chatQuery);
+                packet.writeBits(static_cast<uint32_t>(channelName.length()), 7);
+                packet.flushBits();
+                packet << uint32_t(channelFlags);
+                packet << membersCount;
+                packet.writeString(channelName);
+                for (const auto& member : members)
+                {
+                    packet << WoWGuid(member.guid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                    packet << m_protocol.getVirtualRealmAddress();
+                    packet << member.flags;
+                }
+
+                return true;
+            }
+
             if (m_protocol.expansion >= WoW::Expansion::_TBC)
             {
                 if (chatQuery)

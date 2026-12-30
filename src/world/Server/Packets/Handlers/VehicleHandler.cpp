@@ -81,7 +81,7 @@ void WorldSession::handleRequestVehicleSwitchSeat(WorldPacket& recvPacket)
     WoWGuid guid;
     int8_t seatId;
 
-    if (getClientProtocol().isMop())
+    if (getClientProtocol().isMop() || getClientProtocol().isWoD() || getClientProtocol().isLegion())
     {
         CmsgRequestVehicleSwitchSeat srlPacket;
         if (!parsePacket(recvPacket, srlPacket))
@@ -225,8 +225,10 @@ void WorldSession::handleSetVehicleRecIdAck(WorldPacket& recvPacket)
         return;
     }
 
-    // the layout of the answer is known for 5.x
-    if (!getClientProtocol().isMop())
+    const bool isGuid128Client = getClientProtocol().isWoD() || getClientProtocol().isLegion();
+
+    // the layout of the answer is known for 5.x, 6.x and 7.x
+    if (!getClientProtocol().isMop() && !isGuid128Client)
     {
         recvPacket.rfinish();
         return;
@@ -234,6 +236,11 @@ void WorldSession::handleSetVehicleRecIdAck(WorldPacket& recvPacket)
 
     MovementInfo movementInfo;
     movementInfo.read(recvPacket, getClientProtocol());
+
+    // 6.x and 7.x: the vehicle id follows the movement state and the counter
+    if (isGuid128Client)
+        recvPacket >> movementInfo.vehicleRecId;
+
     if (recvPacket.hadReadFailure())
         return;
 

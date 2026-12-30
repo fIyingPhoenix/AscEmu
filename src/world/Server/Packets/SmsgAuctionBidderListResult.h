@@ -5,6 +5,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #pragma once
 
+#include "AuctionItemHelpers.h"
 #include "ManagedPacket.h"
 #include "Management/AuctionHouse.h"
 
@@ -40,6 +41,15 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // count, total, delay until the next query, then the auctions
+                packet << listItemCount << totalCount << unknown;
+                for (const auto& itemList : auctionPacketList)
+                    writeAuctionItem(packet, m_protocol, m_receiverMapId, itemList);
+                return true;
+            }
+
             packet << listItemCount;
 
             for (const auto& itemList : auctionPacketList)

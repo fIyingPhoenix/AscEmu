@@ -6,6 +6,7 @@ This file is released under the MIT license. See README-MIT for more information
 #pragma once
 
 #include "ManagedPacket.h"
+#include "ItemInstanceHelpers.h"
 #include <cstdint>
 
 namespace AscEmu::Packets
@@ -20,6 +21,8 @@ namespace AscEmu::Packets
         uint64_t outBid;
         uint32_t itemEntry;
         uint32_t unknown = 0;
+        uint32_t itemRandomPropertyId = 0;
+        uint32_t itemPropertySeed = 0;
 
         SmsgAuctionBidderNotification() : SmsgAuctionBidderNotification(0, 0, 0, 0, 0, 0)
         {
@@ -50,6 +53,22 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // without a new bid the bidder won the auction, with one he was outbid
+                const bool won = newHighestBid == 0;
+                packet.setOpcode(won ? SMSG_AUCTION_WON_NOTIFICATION : SMSG_AUCTION_OUTBID_NOTIFICATION);
+
+                packet << auctionId;
+                packet << WoWGuid(newBidderGuid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                writeItemInstance(packet, m_protocol, itemEntry, static_cast<int32_t>(itemRandomPropertyId),
+                    static_cast<int32_t>(itemPropertySeed));
+
+                if (!won)
+                    packet << newHighestBid << outBid;
+                return true;
+            }
+
             packet << houseId << auctionId << newBidderGuid;
 
             if (uses64BitGold())

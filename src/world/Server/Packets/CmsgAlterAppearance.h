@@ -34,6 +34,17 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // hair style, hair color, facial hair, skin color and face; 7.x adds three more looks
+                packet >> hair >> hairColor >> facialHairOrPiercing >> skinColor;
+                packet.readSkip<uint32_t>();
+                if (m_protocol.isLegion())
+                    packet.readSkip(12);
+
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.expansion <= WoW::Expansion::_Cata)
             {
                 packet >> hair >> hairColor >> facialHairOrPiercing >> skinColor;

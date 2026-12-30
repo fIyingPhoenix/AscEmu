@@ -48,6 +48,40 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // pet and pet number; 6.x: name length as a byte, then the flag of the declined names;
+                // 7.x: 8 bit name length and the flag; the declined names come before the name
+                WoWGuid128 petGuid;
+                packet >> petGuid >> petNumber;
+
+                uint32_t nameLength = 0;
+                if (m_protocol.isWoD())
+                {
+                    uint8_t length = 0;
+                    packet >> length;
+                    nameLength = length;
+                }
+                else
+                {
+                    nameLength = packet.readBits(8);
+                }
+
+                if (packet.readBit())
+                {
+                    uint32_t declinedNameLength[5] = {};
+                    for (uint8_t i = 0; i < 5; ++i)
+                        declinedNameLength[i] = packet.readBits(7);
+
+                    for (uint8_t i = 0; i < 5; ++i)
+                        packet.readString(declinedNameLength[i]);
+                }
+
+                name = packet.readString(nameLength);
+                guid = WoWGuid::fromGuid128(petGuid);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.expansion < WoW::Expansion::_Mop)
             {
                 uint64_t unpacked_guid;
