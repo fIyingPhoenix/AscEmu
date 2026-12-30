@@ -19,6 +19,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Management/ObjectMgr.hpp"
 #include "Management/QuestMgr.h"
 #include "Server/Packets/CmsgMessageChat.h"
+#include "Server/Packets/CmsgMessageChatAddon.h"
 #include "Server/Packets/SmsgMessageChat.h"
 #include "Server/Packets/SmsgChatPlayerNotFound.h"
 #include "Server/Packets/CmsgTextEmote.h"
@@ -382,6 +383,88 @@ void WorldSession::handleMessageChatOpcode(WorldPacket& recvPacket)
                 SmsgMessageChat bgChatPacket(static_cast<uint8_t>(srlPacket.type), messageLanguage, gmFlag, srlPacket.message, _player->getGuid());
                 PacketBroadcast::sendFromBattlegroundTeam(*_player->m_bg, _player->getTeam(), bgChatPacket);
             } break;
+        default:
+            break;
+    }
+}
+
+void WorldSession::handleAddonMessageChatOpcode(WorldPacket& recvPacket)
+{
+    CmsgMessageChatAddon srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    // the client limits the prefix to 16 and the text to 255 characters
+    if (srlPacket.prefix.empty() || srlPacket.prefix.length() > 16 || srlPacket.message.length() > 255)
+        return;
+
+    if (isSessionMuted() && isFloodProtectionTriggered())
+        return;
+
+    const auto addonLanguage = static_cast<uint32_t>(LANG_ADDON);
+
+    // only clients that registered the prefix get the message
+    const auto sendToPlayer = [&srlPacket, addonLanguage](Player* receiver, SmsgMessageChat& messagePacket)
+    {
+        if (receiver == nullptr || receiver->getSession() == nullptr)
+            return;
+
+        if (!receiver->getSession()->isAddonRegistered(srlPacket.prefix))
+            return;
+
+        messagePacket.language = addonLanguage;
+        messagePacket.addonPrefix = srlPacket.prefix;
+        receiver->getSession()->sendManagedPacket(messagePacket);
+    };
+
+    switch (srlPacket.type)
+    {
+        case CHAT_MSG_WHISPER:
+        {
+            auto* const receiver = sObjectMgr.getPlayer(srlPacket.target.c_str(), false);
+            if (receiver == nullptr)
+                break;
+
+            if (receiver->getInitialTeam() != _player->getInitialTeam() && !worldConfig.player.isInterfactionChatEnabled)
+                break;
+
+            if (receiver->isIgnored(_player->getGuidLow()))
+                break;
+
+            SmsgMessageChat messagePacket(CHAT_MSG_WHISPER, addonLanguage, 0, srlPacket.message, _player->getGuid());
+            sendToPlayer(receiver, messagePacket);
+        } break;
+        case CHAT_MSG_PARTY:
+        case CHAT_MSG_RAID:
+        case CHAT_MSG_BATTLEGROUND:
+        {
+            auto const group = _player->getGroup();
+            if (group == nullptr)
+                break;
+
+            // the battleground target is for battleground groups, party and raid are for the other groups
+            if (group->isBGGroup() != (srlPacket.type == CHAT_MSG_BATTLEGROUND))
+                break;
+
+            SmsgMessageChat messagePacket(srlPacket.type, addonLanguage, 0, srlPacket.message, _player->getGuid());
+
+            group->Lock();
+            for (uint32_t i = 0; i < group->GetSubGroupCount(); ++i)
+            {
+                if (auto* const subGroup = group->GetSubGroup(i))
+                {
+                    for (auto* const groupMember : subGroup->getGroupMembers())
+                        sendToPlayer(sObjectMgr.getPlayer(groupMember->guid), messagePacket);
+                }
+            }
+            group->Unlock();
+        } break;
+        case CHAT_MSG_GUILD:
+        case CHAT_MSG_OFFICER:
+        {
+            if (auto* const guild = _player->getGuild())
+                guild->broadcastAddonToGuild(this, srlPacket.type == CHAT_MSG_OFFICER, srlPacket.message, srlPacket.prefix);
+        } break;
         default:
             break;
     }

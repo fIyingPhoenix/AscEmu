@@ -1521,6 +1521,12 @@ private:
 public:
     void acceptQuest(uint64_t guid, uint32_t quest_id);
 
+    /// two slots of the quest log change places, one of them may be empty
+    void swapQuestLogSlots(uint8_t firstSlot, uint8_t secondSlot);
+
+    /// asks the group members nearby whether they take the quest this player just accepted as well
+    void offerAcceptedQuestToGroup(QuestProperties const* questProperties);
+
     QuestLogEntry* createQuestLogInSlot(QuestProperties const* questProperties, uint8_t slotId);
 
     bool hasAnyQuestInQuestSlot() const;
@@ -1750,6 +1756,8 @@ public:
     // the amount gained in the current season
     uint32_t getTrackedCurrency(uint32_t id) const;
     bool hasCurrency(uint32_t id, uint32_t count) const;
+    // display marks of a currency the player owns (shown in backpack, unused), set by the client
+    void setCurrencyFlags(uint32_t id, uint8_t flags);
 
 private:
     CurrencyMap m_currencies;

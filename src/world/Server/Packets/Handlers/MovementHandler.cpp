@@ -7,6 +7,8 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/Packets/ManagedPacket.h"
 #include "Server/Packets/CmsgMoveInitActiveMoverComplete.h"
 #include "Server/Packets/CmsgSetActiveMover.h"
+#include "Server/Packets/CmsgMoveStateAck.h"
+#include "Server/Packets/CmsgMoveTimeSkipped.h"
 #include "Server/Packets/MovementPacket.h"
 #include "Server/WorldSession.h"
 #include "Objects/Units/Creatures/Summons/SummonHandler.hpp"
@@ -119,26 +121,21 @@ void WorldSession::handleSetActiveMoverOpcode(WorldPacket& recvPacket)
 // everyone else who can see the mover, so their view of its movement clock stays in sync too.
 void WorldSession::handleMoveTimeSkippedOpcode(WorldPacket& recvPacket)
 {
-    uint64_t guid;
-    uint32_t timeSkipped;
+    CmsgMoveTimeSkipped srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
 
-    if (getClientProtocol().expansion >= WoW::Expansion::_WoD)
-    {
-        WoWGuid128 moverGuid;
-        recvPacket >> moverGuid;
-        guid = WoWGuid::fromGuid128(moverGuid).getRawGuid();
-    }
-    else
-    {
-        recvPacket >> guid;
-    }
-    recvPacket >> timeSkipped;
+    const uint32_t timeSkipped = srlPacket.timeSkipped;
 
     Unit* mover = _player->m_controledUnit;
-    if (mover == nullptr || guid != mover->getGuid())
+    if (mover == nullptr || srlPacket.guid.getRawGuid() != mover->getGuid())
         return;
 
     mover->obj_movement_info.update_time += timeSkipped;
+
+    // 5.x: the skipped time is not forwarded to the other clients
+    if (getClientProtocol().isMop())
+        return;
 
     // 6.x: the skipped time is not forwarded to the other clients
     if (getClientProtocol().isWoD())
@@ -587,6 +584,47 @@ void WorldSession::handleAcknowledgementOpcodes(WorldPacket& recvPacket)
 
             _player->obj_movement_info.flags = movementInfo.getMovementFlags();
         } break;
+        case CMSG_FORCE_PITCH_RATE_CHANGE_ACK:
+        {
+            // 3.x: the pitch rate is confirmed like every other speed
+            if (getClientProtocol().isWotlk())
+            {
+                handleForceSpeedChangeAck(recvPacket);
+                break;
+            }
+
+            // 5.x: the layout is known, nothing is taken from the answer
+            if (getClientProtocol().isMop())
+            {
+                MovementInfo movementInfo;
+                movementInfo.read(recvPacket, getClientProtocol());
+                break;
+            }
+
+            recvPacket.rfinish();
+        } break;
+        case CMSG_MOVE_GRAVITY_DISABLE_ACK:
+        case CMSG_MOVE_GRAVITY_ENABLE_ACK:
+        case CMSG_MOVE_SET_CAN_TRANSITION_BETWEEN_SWIM_AND_FLY_ACK:
+        case CMSG_MOVE_SET_COLLISION_HEIGHT_ACK:
+        {
+            // 3.x: the mover and the counter of the forced change are checked
+            if (getClientProtocol().isWotlk())
+            {
+                handleMoveStateAckOpcode(recvPacket);
+                break;
+            }
+
+            // the packet layouts are known from 4.x on, nothing is taken from the answer
+            if (getClientProtocol().expansion < WoW::Expansion::_Cata)
+            {
+                recvPacket.rfinish();
+                break;
+            }
+
+            MovementInfo movementInfo;
+            movementInfo.read(recvPacket, getClientProtocol());
+        } break;
         case CMSG_MOVE_WATER_WALK_ACK:
         case CMSG_FORCE_MOVE_ROOT_ACK:
         case CMSG_FORCE_MOVE_UNROOT_ACK:
@@ -611,6 +649,28 @@ void WorldSession::handleAcknowledgementOpcodes(WorldPacket& recvPacket)
             recvPacket.rfinish();
         }
     }
+}
+
+void WorldSession::handleMoveStateAckOpcode(WorldPacket& recvPacket)
+{
+    const auto opcode = static_cast<uint16_t>(Version::opcodeIdForHex(recvPacket.getOpcode(), getClientProtocol()));
+
+    CmsgMoveStateAck srlPacket(opcode);
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    // the movement block and the confirmed value follow, the server keeps its own state
+    recvPacket.rfinish();
+
+    const Unit* mover = _player->m_controledUnit;
+    if (mover == nullptr || srlPacket.guid.getRawGuid() != mover->getGuid())
+    {
+        sLogger.debugOpcode("WorldSession::handleMoveStateAckOpcode: {} confirms {} for a unit it does not move.",
+            _player->getName(), Version::opcodeName(opcode));
+        return;
+    }
+
+    sLogger.debugOpcode("WorldSession::handleMoveStateAckOpcode: {} confirmed, counter {}.", Version::opcodeName(opcode), srlPacket.counter);
 }
 
 void WorldSession::handleForceSpeedChangeAck(WorldPacket& recvPacket)

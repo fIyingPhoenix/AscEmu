@@ -76,6 +76,10 @@ struct MovementInfo
     //note: only used by SMSG_MOVE_UPDATE_COLLISION_HEIGHT (Cata/Mop)
     float collisionHeight = 0.f;
 
+    //note: only read from the 5.4.8 vehicle messages (CMSG_SET_VEHICLE_REC_ID_ACK, CMSG_CHANGE_SEATS_ON_CONTROLLED_VEHICLE)
+    uint32_t vehicleRecId = 0;
+    int8_t seatIndex = -1;
+
     struct StatusInfo
     {
         bool hasFallData = false;

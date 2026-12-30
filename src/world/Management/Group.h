@@ -212,6 +212,9 @@ public:
 
     void MovePlayer(CachedCharacterInfo* info, uint8_t subgroup);
 
+    /// two members of different sub groups change places, full sub groups included
+    void swapPlayers(CachedCharacterInfo* first, CachedCharacterInfo* second);
+
     bool HasMember(Player const* pPlayer);
     bool HasMember(CachedCharacterInfo* info);
     inline uint32_t MemberCount(void) { return m_MemberCount; }

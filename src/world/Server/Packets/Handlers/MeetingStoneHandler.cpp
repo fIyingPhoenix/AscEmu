@@ -12,6 +12,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/Packets/CmsgSetLookingForGroup.h"
 #include "Server/Packets/MsgLookingForGroup.h"
 #include "Server/Packets/SmsgMeetingstoneJoinfailed.h"
+#include "Server/Packets/SmsgMeetingstoneSetQueue.h"
 
 using namespace AscEmu::Packets;
 
@@ -182,8 +183,25 @@ void WorldSession::handleLfmClearAutoFillOpcode(WorldPacket& /*recvPacket*/)
     sMeetingStoneQueue.setAutoFill(_player->getGuid(), false);
 }
 
+void WorldSession::handleMeetingStoneLeaveOpcode(WorldPacket& /*recvPacket*/)
+{
+    // 1.x: the group queue of the meeting stones is not kept by the server, so nobody waits in it.
+    // The client is told the state it is in: no queue.
+    SmsgMeetingstoneSetQueue managedPacket(0, 0);
+    sendManagedPacket(managedPacket);
+}
+
 void WorldSession::handleMeetingstoneInfoOpcode(WorldPacket& /*recvPacket*/)
 {
+    if (getClientProtocol().isClassic())
+    {
+        // 1.x asks for its place in the queue of the meeting stones when it enters the world.
+        // That queue is not kept by the server, the answer is the state without a queue.
+        SmsgMeetingstoneSetQueue managedPacket(0, 0);
+        sendManagedPacket(managedPacket);
+        return;
+    }
+
     // Verified against the real TBC server behavior: the response to this opcode is an empty stub
     // that only logs - the physical meeting-stone summon-queue flow this opcode served in Classic
     // (CMSG_MEETINGSTONE_JOIN/LEAVE/INFO with a group+area-id queue) was replaced by the LFG/LFM

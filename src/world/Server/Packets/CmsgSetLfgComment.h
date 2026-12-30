@@ -30,6 +30,13 @@ namespace AscEmu::Packets
             if (m_protocol.expansion > WoW::Expansion::_Cata)
                 return false;
 
+            if (m_protocol.isCata())
+            {
+                const uint32_t length = packet.readBits(9);
+                comment = packet.readString(length);
+                return !packet.hadReadFailure();
+            }
+
             packet >> comment;
             return true;
         }

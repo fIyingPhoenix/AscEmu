@@ -30,6 +30,31 @@ namespace AscEmu::Packets
     protected:
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isMop())
+            {
+                packet.writeBit(targetGuid[5]);
+                packet.writeBit(targetGuid[7]);
+                packet.writeBit(targetGuid[2]);
+                packet.writeBit(targetGuid[1]);
+                packet.writeBit(targetGuid[4]);
+                packet.writeBit(targetGuid[0]);
+                packet.writeBit(targetGuid[3]);
+                packet.writeBit(targetGuid[6]);
+                packet.flushBits();
+
+                packet.writeByteSeq(targetGuid[5]);
+                packet.writeByteSeq(targetGuid[7]);
+                packet.writeByteSeq(targetGuid[4]);
+                packet.writeByteSeq(targetGuid[6]);
+                packet.writeByteSeq(targetGuid[2]);
+                packet.writeByteSeq(targetGuid[1]);
+                packet.writeByteSeq(targetGuid[3]);
+                packet.writeByteSeq(targetGuid[0]);
+
+                packet << vehicleId;
+                return true;
+            }
+
             if (m_protocol.expansion > WoW::Expansion::_TBC)
             {
                 packet << targetGuid << vehicleId;

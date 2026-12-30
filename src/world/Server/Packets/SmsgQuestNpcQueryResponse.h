@@ -61,6 +61,24 @@ namespace AscEmu::Packets
                 return true;
             }
 
+            if (m_protocol.isCata())
+            {
+                packet.writeBits(static_cast<uint32_t>(quests.size()), 23);
+                for (const auto& quest : quests)
+                    packet.writeBits(static_cast<uint32_t>(quest.finisherEntries.size()), 24);
+
+                packet.flushBits();
+
+                for (const auto& quest : quests)
+                {
+                    packet << quest.questId;
+                    for (const auto entry : quest.finisherEntries)
+                        packet << entry;
+                }
+
+                return true;
+            }
+
             if (m_protocol.isMop())
             {
                 packet.writeBits(quests.size(), 21);

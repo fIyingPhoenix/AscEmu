@@ -32,6 +32,16 @@ namespace AscEmu::Packets
                 return true;
             }
 
+            if (m_protocol.isMop())
+            {
+                // 5.x: the tab has 32 bits
+                if (packet.remaining() < sizeof(uint32_t))
+                    return false;
+
+                tabId = static_cast<uint8_t>(packet.read<uint32_t>());
+                return true;
+            }
+
             if (m_protocol.expansion >= WoW::Expansion::_Cata)
             {
                 packet >> tabId;

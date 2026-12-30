@@ -42,6 +42,8 @@ namespace AscEmu::Packets
         uint32_t achievementId = 0;
         WoWGuid groupGuid;
         WoWGuid guildGuid;
+        // 4.x: prefix of an addon message, sent in front of the text when the language is the addon language
+        std::string addonPrefix;
 
         SmsgMessageChat() : SmsgMessageChat(0, 0, 0, "", 0, "", 0, "", 0)
         {
@@ -317,6 +319,8 @@ namespace AscEmu::Packets
                             packet << receiverName; //channel name
                         }
                         packet << receiverGuid.getRawGuid();
+                        if (m_protocol.isCata() && language == static_cast<uint32_t>(LANG_ADDON))
+                            packet << addonPrefix;
                         packet << uint32_t(message.length() + 1) << message << flag;
                     } break;
                 }

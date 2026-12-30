@@ -495,6 +495,26 @@ private:
                 } break;
 
             case MovementOp::AlignBits: buffer.resetBitPos(); break;
+
+            case MovementOp::Guid2Bit0: movementInfo.guid2[0] = buffer.readBit(); break;
+            case MovementOp::Guid2Bit1: movementInfo.guid2[1] = buffer.readBit(); break;
+            case MovementOp::Guid2Bit2: movementInfo.guid2[2] = buffer.readBit(); break;
+            case MovementOp::Guid2Bit3: movementInfo.guid2[3] = buffer.readBit(); break;
+            case MovementOp::Guid2Bit4: movementInfo.guid2[4] = buffer.readBit(); break;
+            case MovementOp::Guid2Bit5: movementInfo.guid2[5] = buffer.readBit(); break;
+            case MovementOp::Guid2Bit6: movementInfo.guid2[6] = buffer.readBit(); break;
+            case MovementOp::Guid2Bit7: movementInfo.guid2[7] = buffer.readBit(); break;
+            case MovementOp::Guid2Byte0: buffer.readByteSeq(movementInfo.guid2[0]); break;
+            case MovementOp::Guid2Byte1: buffer.readByteSeq(movementInfo.guid2[1]); break;
+            case MovementOp::Guid2Byte2: buffer.readByteSeq(movementInfo.guid2[2]); break;
+            case MovementOp::Guid2Byte3: buffer.readByteSeq(movementInfo.guid2[3]); break;
+            case MovementOp::Guid2Byte4: buffer.readByteSeq(movementInfo.guid2[4]); break;
+            case MovementOp::Guid2Byte5: buffer.readByteSeq(movementInfo.guid2[5]); break;
+            case MovementOp::Guid2Byte6: buffer.readByteSeq(movementInfo.guid2[6]); break;
+            case MovementOp::Guid2Byte7: buffer.readByteSeq(movementInfo.guid2[7]); break;
+
+            case MovementOp::VehicleRecId: buffer >> movementInfo.vehicleRecId; break;
+            case MovementOp::SeatIndex: buffer >> movementInfo.seatIndex; break;
             default:
                 break;
         }

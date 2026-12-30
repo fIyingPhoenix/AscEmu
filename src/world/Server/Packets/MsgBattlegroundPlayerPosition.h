@@ -37,8 +37,12 @@ namespace AscEmu::Packets
     protected:
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isMop())
+            if (m_protocol.isMop() || m_protocol.isCata())
             {
+                // 4.x has an own server opcode for the answer
+                if (m_protocol.isCata())
+                    packet.setOpcode(SMSG_BATTLEFIELD_PLAYER_POSITIONS);
+
                 const WoWGuid allianceGuid(alliancePlayer != nullptr ? alliancePlayer->getGuid() : 0);
                 const WoWGuid hordeGuid(hordePlayer != nullptr ? hordePlayer->getGuid() : 0);
                 const uint32_t allianceCount = alliancePlayer != nullptr ? 1 : 0;
@@ -102,7 +106,7 @@ namespace AscEmu::Packets
 
                 return true;
             }
-            else if (m_protocol.expansion <= WoW::Expansion::_Cata)
+            else if (m_protocol.expansion < WoW::Expansion::_Cata)
             {
                 packet << unknown1 << flagHolderCount;
                 if (alliancePlayer != nullptr)

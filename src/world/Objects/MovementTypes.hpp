@@ -133,7 +133,11 @@ enum class MovementOp : uint16_t
     GravityModifier,
 
     // end of a bit field between byte fields: flushes on write, starts a new byte on read
-    AlignBits
+    AlignBits,
+
+    // 5.4.8 vehicle messages of the client, only read: the vehicle id the client confirms and the seat it asks for
+    VehicleRecId,
+    SeatIndex
 };
 
 struct MovementStep

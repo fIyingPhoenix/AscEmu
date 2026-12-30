@@ -28,6 +28,35 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isMop())
+            {
+                // one byte holding the guid bits
+                if (packet.remaining() < 1)
+                    return false;
+
+                WoWGuid vehicleGuid;
+                vehicleGuid[5] = packet.readBit();
+                vehicleGuid[7] = packet.readBit();
+                vehicleGuid[3] = packet.readBit();
+                vehicleGuid[0] = packet.readBit();
+                vehicleGuid[2] = packet.readBit();
+                vehicleGuid[4] = packet.readBit();
+                vehicleGuid[6] = packet.readBit();
+                vehicleGuid[1] = packet.readBit();
+
+                packet.readByteSeq(vehicleGuid[5]);
+                packet.readByteSeq(vehicleGuid[3]);
+                packet.readByteSeq(vehicleGuid[1]);
+                packet.readByteSeq(vehicleGuid[2]);
+                packet.readByteSeq(vehicleGuid[7]);
+                packet.readByteSeq(vehicleGuid[0]);
+                packet.readByteSeq(vehicleGuid[6]);
+                packet.readByteSeq(vehicleGuid[4]);
+
+                guid = vehicleGuid.getRawGuid();
+                return !packet.hadReadFailure();
+            }
+
             packet >> guid;
             return true;
         }

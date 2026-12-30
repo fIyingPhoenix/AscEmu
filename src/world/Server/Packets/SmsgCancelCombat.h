@@ -21,11 +21,9 @@ namespace AscEmu::Packets
     protected:
         size_t expectedSize() const override { return m_minimum_size; }
 
-        bool internalSerialise(WorldPacket& packet) override
+        bool internalSerialise(WorldPacket& /*packet*/) override
         {
-            if (m_protocol.expansion == WoW::Expansion::_Mop)
-                packet << uint64_t(0);
-
+            // no payload in any client version
             return true;
         }
 

@@ -43,7 +43,13 @@ namespace AscEmu::Packets
             for (int i = 0; i < 10; ++i)
             {
                 GmSubServey gmSurvey;
-                packet >> gmSurvey.subSurveyId >> gmSurvey.answerId >> gmSurvey.comment;
+                packet >> gmSurvey.subSurveyId;
+
+                // a question id of 0 ends the list
+                if (gmSurvey.subSurveyId == 0)
+                    break;
+
+                packet >> gmSurvey.answerId >> gmSurvey.comment;
 
                 subSurvey.push_back(gmSurvey);
             }

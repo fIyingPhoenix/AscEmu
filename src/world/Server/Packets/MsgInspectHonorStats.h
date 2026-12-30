@@ -35,6 +35,16 @@ namespace AscEmu::Packets
         {
         }
 
+        bool deserialise(WorldPacket& packet) override
+        {
+            // 4.x and 5.x: bit mask and only the non-zero guid bytes
+            const size_t minimumSize = (m_protocol.isCata() || m_protocol.isMop()) ? size_t(1) : m_minimum_size;
+            if (packet.remaining() < minimumSize)
+                return false;
+
+            return internalDeserialise(packet);
+        }
+
     protected:
         size_t expectedSize() const override
         {
@@ -47,6 +57,67 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isCata())
+            {
+                // 4.x: own server opcode, kills of today and yesterday as 16 bit values
+                packet.setOpcode(SMSG_INSPECT_HONOR_STATS);
+
+                packet.writeBit(guid[4]);
+                packet.writeBit(guid[3]);
+                packet.writeBit(guid[6]);
+                packet.writeBit(guid[2]);
+                packet.writeBit(guid[5]);
+                packet.writeBit(guid[0]);
+                packet.writeBit(guid[7]);
+                packet.writeBit(guid[1]);
+                packet.flushBits();
+
+                packet << uint8_t(0);                               // highest lifetime rank
+                packet << static_cast<uint16_t>(kills >> 16);       // yesterday
+                packet << static_cast<uint16_t>(kills & 0xFFFF);    // today
+                packet.writeByteSeq(guid[2]);
+                packet.writeByteSeq(guid[0]);
+                packet.writeByteSeq(guid[6]);
+                packet.writeByteSeq(guid[3]);
+                packet.writeByteSeq(guid[4]);
+                packet.writeByteSeq(guid[1]);
+                packet.writeByteSeq(guid[5]);
+                packet << lifetimeHonorKills;
+                packet.writeByteSeq(guid[7]);
+                return true;
+            }
+
+            if (m_protocol.isMop())
+            {
+                // lifetime kills, kills of yesterday and today, highest rank, bit packed guid
+                packet.setOpcode(SMSG_INSPECT_HONOR_STATS);
+                packet << uint32_t(lifetimeHonorKills);
+                packet << uint16_t(kills >> 16);
+                packet << uint16_t(kills & 0xFFFF);
+                packet << uint8_t(0);
+
+                packet.writeBit(guid[2]);
+                packet.writeBit(guid[1]);
+                packet.writeBit(guid[6]);
+                packet.writeBit(guid[4]);
+                packet.writeBit(guid[5]);
+                packet.writeBit(guid[3]);
+                packet.writeBit(guid[7]);
+                packet.writeBit(guid[0]);
+
+                packet.flushBits();
+
+                packet.writeByteSeq(guid[1]);
+                packet.writeByteSeq(guid[3]);
+                packet.writeByteSeq(guid[6]);
+                packet.writeByteSeq(guid[7]);
+                packet.writeByteSeq(guid[2]);
+                packet.writeByteSeq(guid[4]);
+                packet.writeByteSeq(guid[5]);
+                packet.writeByteSeq(guid[0]);
+                return true;
+            }
+
             packet << guid << honnorCurrency;
             if (!m_protocol.isClassic())
             {
@@ -63,6 +134,50 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isCata())
+            {
+                guid[1] = packet.readBit();
+                guid[5] = packet.readBit();
+                guid[7] = packet.readBit();
+                guid[3] = packet.readBit();
+                guid[2] = packet.readBit();
+                guid[4] = packet.readBit();
+                guid[0] = packet.readBit();
+                guid[6] = packet.readBit();
+
+                packet.readByteSeq(guid[4]);
+                packet.readByteSeq(guid[7]);
+                packet.readByteSeq(guid[0]);
+                packet.readByteSeq(guid[5]);
+                packet.readByteSeq(guid[1]);
+                packet.readByteSeq(guid[6]);
+                packet.readByteSeq(guid[2]);
+                packet.readByteSeq(guid[3]);
+                return true;
+            }
+
+            if (m_protocol.isMop())
+            {
+                guid[4] = packet.readBit();
+                guid[3] = packet.readBit();
+                guid[6] = packet.readBit();
+                guid[1] = packet.readBit();
+                guid[0] = packet.readBit();
+                guid[2] = packet.readBit();
+                guid[5] = packet.readBit();
+                guid[7] = packet.readBit();
+
+                packet.readByteSeq(guid[0]);
+                packet.readByteSeq(guid[5]);
+                packet.readByteSeq(guid[1]);
+                packet.readByteSeq(guid[4]);
+                packet.readByteSeq(guid[2]);
+                packet.readByteSeq(guid[6]);
+                packet.readByteSeq(guid[7]);
+                packet.readByteSeq(guid[3]);
+                return true;
+            }
+
             uint64_t unpackedGuid;
             packet >> unpackedGuid;
             guid.init(unpackedGuid);

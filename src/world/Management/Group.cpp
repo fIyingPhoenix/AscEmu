@@ -19,6 +19,7 @@
  */
 
 #include "Group.h"
+#include "Logging/Logger.hpp"
 #include "Management/Achievements/AchievementEvents.hpp"
 
 #include "ItemInterface.h"
@@ -759,6 +760,41 @@ void Group::MovePlayer(CachedCharacterInfo* info, uint8_t subgroup)
         RemovePlayer(info);
     else
         info->subGroup = (int8_t)sg->GetID();
+
+    Update();
+}
+
+void Group::swapPlayers(CachedCharacterInfo* first, CachedCharacterInfo* second)
+{
+    if (first == nullptr || second == nullptr || first == second)
+        return;
+
+    std::lock_guard lock(m_groupLock);
+
+    SubGroup* firstSubGroup = nullptr;
+    SubGroup* secondSubGroup = nullptr;
+
+    for (uint8_t i = 0; i < m_SubGroupCount; ++i)
+    {
+        if (m_SubGroups[i] == nullptr)
+            continue;
+
+        if (m_SubGroups[i]->m_GroupMembers.contains(first))
+            firstSubGroup = m_SubGroups[i].get();
+
+        if (m_SubGroups[i]->m_GroupMembers.contains(second))
+            secondSubGroup = m_SubGroups[i].get();
+    }
+
+    if (firstSubGroup == nullptr || secondSubGroup == nullptr || firstSubGroup == secondSubGroup)
+        return;
+
+    // both leave first, so that a full sub group has room for the member that comes in
+    firstSubGroup->RemovePlayer(first);
+    secondSubGroup->RemovePlayer(second);
+
+    if (!secondSubGroup->AddPlayer(first) || !firstSubGroup->AddPlayer(second))
+        sLogger.failure("Group::swapPlayers: group {} could not place a member in its new sub group.", m_Id);
 
     Update();
 }

@@ -132,6 +132,51 @@ namespace AscEmu::Packets
                 packet.writeByteSeq(objectGuid[0]);
                 packet.writeByteSeq(objectGuid[2]);
             }
+            else if (m_protocol.isCata())
+            {
+                WoWGuid objectGuid = itemGuid;
+                packet.writeBit(objectGuid[4]);
+                packet.writeBit(objectGuid[5]);
+                packet.writeBit(objectGuid[1]);
+                packet.writeBit(objectGuid[6]);
+                packet.writeBit(objectGuid[7]);
+                packet.writeBit(objectGuid[0]);
+                packet.writeBit(objectGuid[3]);
+                packet.writeBit(objectGuid[2]);
+                packet.writeBit(error == 0);
+                packet.writeBit(error == 0 && buyPrice > 0);
+                packet.flushBits();
+
+                if (error == 0)
+                {
+                    // currency cost: count, currency id
+                    for (uint8_t i = 0; i < 5; ++i)
+                    {
+                        packet << extendedCostReqCurrCount[i];
+                        packet << extendedCostReqCur[i];
+                    }
+
+                    packet << buyPrice;
+
+                    // item cost: count, item id
+                    for (uint8_t i = 0; i < 5; ++i)
+                    {
+                        packet << extendedCostCount[i];
+                        packet << extendedCostItem[i];
+                    }
+                }
+
+                packet.writeByteSeq(objectGuid[0]);
+                packet.writeByteSeq(objectGuid[3]);
+                packet.writeByteSeq(objectGuid[1]);
+                packet.writeByteSeq(objectGuid[6]);
+                packet.writeByteSeq(objectGuid[4]);
+                packet.writeByteSeq(objectGuid[2]);
+                packet.writeByteSeq(objectGuid[7]);
+                packet.writeByteSeq(objectGuid[5]);
+
+                packet << uint8_t(error);
+            }
             else
             {
                 packet << itemGuid;

@@ -38,7 +38,9 @@ namespace AscEmu::Packets
             {
                 if (isRequest)
                 {
-                    packet << guid;
+                    // 1.x: the request has no content, the leader is not named
+                    if (!m_protocol.isClassic())
+                        packet << guid;
                 }
                 else
                 {

@@ -23,6 +23,8 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Objects/Units/Players/Player.hpp"
 #include "Server/World.h"
 #include "Server/Packets/CmsgGroupChangeSubGroup.h"
+#include "Server/Packets/CmsgGroupSwapSubGroup.h"
+#include "Server/Packets/MsgRaidReadyCheckFinished.h"
 #include "Server/Packets/CmsgGroupAssistantLeader.h"
 #include "Server/Packets/MsgPartyAssign.h"
 #include "Server/Packets/MsgRaidReadyCheck.h"
@@ -634,7 +636,45 @@ void WorldSession::handleGroupChangeSubGroup(WorldPacket& recvPacket)
     if (playerInfo->m_Group != _player->getGroup())
         return;
 
-    _player->getGroup()->MovePlayer(playerInfo, srlPacket.subGroup);
+    // only the leader and the assistant arrange the sub groups
+    const auto group = _player->getGroup();
+    if (group->GetLeader() != _player->getPlayerInfo() && group->GetAssistantLeader() != _player->getPlayerInfo())
+    {
+        SmsgPartyCommandResult managedPacket(0, "", ERR_PARTY_YOU_ARE_NOT_LEADER);
+        sendManagedPacket(managedPacket);
+        return;
+    }
+
+    group->MovePlayer(playerInfo, srlPacket.subGroup);
+}
+
+void WorldSession::handleGroupSwapSubGroup(WorldPacket& recvPacket)
+{
+    CmsgGroupSwapSubGroup srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    const auto group = _player->getGroup();
+    if (group == nullptr || !group->isRaid())
+        return;
+
+    if (group->GetLeader() != _player->getPlayerInfo() && group->GetAssistantLeader() != _player->getPlayerInfo())
+    {
+        SmsgPartyCommandResult managedPacket(0, "", ERR_PARTY_YOU_ARE_NOT_LEADER);
+        sendManagedPacket(managedPacket);
+        return;
+    }
+
+    const auto firstInfo = sObjectMgr.getCachedCharacterInfoByName(srlPacket.firstName);
+    const auto secondInfo = sObjectMgr.getCachedCharacterInfoByName(srlPacket.secondName);
+    if (firstInfo == nullptr || secondInfo == nullptr || firstInfo == secondInfo)
+        return;
+
+    // both have to be members of the raid of the player who asks
+    if (firstInfo->m_Group != group || secondInfo->m_Group != group)
+        return;
+
+    group->swapPlayers(firstInfo, secondInfo);
 }
 
 void WorldSession::handleGroupAssistantLeader(WorldPacket& recvPacket)
@@ -710,6 +750,10 @@ void WorldSession::handleReadyCheckOpcode(WorldPacket& recvPacket)
             MsgRaidReadyCheck managedPacket(_player->getGuid(), 0, true);
             PacketBroadcast::sendFromGroup(*group, managedPacket);
 
+            // 1.x: the client counts the members that do not answer itself
+            if (getClientProtocol().isClassic())
+                return;
+
             // offline members can't answer - report them as "not ready" to the leader/assistant
             for (uint32_t i = 0; i < group->GetSubGroupCount(); ++i)
             {
@@ -748,6 +792,21 @@ void WorldSession::handleReadyCheckOpcode(WorldPacket& recvPacket)
         if (!parsePacket(recvPacket, srlPacket))
             return;
 
+        if (getClientProtocol().isClassic())
+        {
+            // 1.x: the answer goes to the leader in the message of the request, with the member and its state
+            MsgRaidReadyCheck answerPacket(_player->getGuid(), srlPacket.isReady, false);
+
+            if (group->GetLeader())
+            {
+                if (Player* leader = sObjectMgr.getPlayer(group->GetLeader()->guid))
+                    if (leader->getSession())
+                        leader->getSession()->sendManagedPacket(answerPacket);
+            }
+
+            return;
+        }
+
         MsgRaidReadyCheckConfirm managedPacket(_player->getGuid(), srlPacket.isReady);
 
         if (group->GetLeader())
@@ -764,6 +823,27 @@ void WorldSession::handleReadyCheckOpcode(WorldPacket& recvPacket)
                     assistant->getSession()->sendManagedPacket(managedPacket);
         }
     }
+}
+
+void WorldSession::handleRaidReadyCheckFinishedOpcode(WorldPacket& recvPacket)
+{
+    // 4.x: the message is only taken note of
+    if (getClientProtocol().isCata())
+    {
+        nothingToHandle(recvPacket);
+        return;
+    }
+
+    const auto group = _player->getGroup();
+    if (group == nullptr)
+        return;
+
+    // the client of the player who asked reports that the time to answer is over
+    if (group->GetLeader() != _player->getPlayerInfo() && group->GetAssistantLeader() != _player->getPlayerInfo())
+        return;
+
+    MsgRaidReadyCheckFinished managedPacket;
+    PacketBroadcast::sendFromGroup(*group, managedPacket);
 }
 
 void WorldSession::handleRaidReadyCheckOpcode(WorldPacket& /*recvPacket*/)

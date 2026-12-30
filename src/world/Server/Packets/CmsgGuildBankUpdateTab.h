@@ -28,7 +28,22 @@ namespace AscEmu::Packets
         {
         }
 
+        bool deserialise(WorldPacket& packet) override
+        {
+            if (packet.remaining() < expectedSize())
+                return false;
+
+            return internalDeserialise(packet);
+        }
+
     protected:
+        size_t expectedSize() const override
+        {
+            if (m_protocol.isMop())
+                return 4; // the tab and the three bytes holding the guid bits and both lengths;
+            return m_minimum_size;
+        }
+
         bool internalDeserialise(WorldPacket& packet) override
         {
             if (m_protocol.isWoD() || m_protocol.isLegion() || m_protocol.isBfA() || m_protocol.isShadowlands() || m_protocol.isDragonflight() || m_protocol.isTheWarWithinOrLater())
@@ -49,6 +64,36 @@ namespace AscEmu::Packets
             if (m_protocol.expansion < WoW::Expansion::_Mop)
             {
                 packet >> guid >> slot >> tabName >> tabIcon;
+                return true;
+            }
+            else if (m_protocol.isMop())
+            {
+                packet >> slot;
+
+                WoWGuid banker;
+                banker[5] = packet.readBit();
+                const uint32_t iconLength = packet.readBits(9);
+                banker[1] = packet.readBit();
+                banker[4] = packet.readBit();
+                banker[2] = packet.readBit();
+                banker[7] = packet.readBit();
+                banker[0] = packet.readBit();
+                banker[6] = packet.readBit();
+                banker[3] = packet.readBit();
+                const uint32_t nameLength = packet.readBits(7);
+
+                packet.readByteSeq(banker[7]);
+                packet.readByteSeq(banker[4]);
+                tabIcon = packet.readString(iconLength);
+                packet.readByteSeq(banker[5]);
+                packet.readByteSeq(banker[1]);
+                packet.readByteSeq(banker[0]);
+                tabName = packet.readString(nameLength);
+                packet.readByteSeq(banker[2]);
+                packet.readByteSeq(banker[3]);
+                packet.readByteSeq(banker[6]);
+
+                guid = banker.getRawGuid();
                 return true;
             }
 

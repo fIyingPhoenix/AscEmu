@@ -28,6 +28,35 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isMop())
+            {
+                // one byte holding the guid bits
+                if (packet.remaining() < 1)
+                    return false;
+
+                WoWGuid passengerGuid;
+                passengerGuid[4] = packet.readBit();
+                passengerGuid[2] = packet.readBit();
+                passengerGuid[1] = packet.readBit();
+                passengerGuid[6] = packet.readBit();
+                passengerGuid[5] = packet.readBit();
+                passengerGuid[0] = packet.readBit();
+                passengerGuid[7] = packet.readBit();
+                passengerGuid[3] = packet.readBit();
+
+                packet.readByteSeq(passengerGuid[2]);
+                packet.readByteSeq(passengerGuid[7]);
+                packet.readByteSeq(passengerGuid[0]);
+                packet.readByteSeq(passengerGuid[6]);
+                packet.readByteSeq(passengerGuid[4]);
+                packet.readByteSeq(passengerGuid[3]);
+                packet.readByteSeq(passengerGuid[5]);
+                packet.readByteSeq(passengerGuid[1]);
+
+                guid = passengerGuid.getRawGuid();
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.expansion >= WoW::Expansion::_WotLK)
             {
                 packet >> guid;

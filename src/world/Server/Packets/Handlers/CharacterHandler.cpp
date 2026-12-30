@@ -10,6 +10,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Utilities/Random.hpp"
 #include "Server/Packets/CmsgSetFactionAtWar.h"
 #include "Server/Packets/CmsgSetFactionInactive.h"
+#include "Server/Packets/CmsgSetFactionNotAtWar.h"
 #include "Objects/Units/Players/Player.hpp"
 #include "Server/Packets/CmsgCharDelete.h"
 #include "Server/Packets/SmsgCharDelete.h"
@@ -25,6 +26,8 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Storage/MySQLDataStore.hpp"
 #include "Server/Packets/SmsgCharCreate.h"
 #include "Server/Packets/CmsgCharCreate.h"
+#include "Server/Packets/CmsgRandomizeCharName.h"
+#include "Server/Packets/SmsgRandomizeCharName.h"
 #include "Server/Packets/CmsgCheckCharacterNameAvailability.h"
 #include "Server/Packets/SmsgCheckCharacterNameAvailabilityResult.h"
 #include "Server/Packets/CmsgGetRegionwideCharacterRestrictionAndMailData.h"
@@ -206,6 +209,16 @@ void WorldSession::handleSetFactionAtWarOpcode(WorldPacket& recvPacket)
     _player->setFactionAtWar(srlPacket.id, srlPacket.state == 1);
 }
 
+void WorldSession::handleSetFactionNotAtWarOpcode(WorldPacket& recvPacket)
+{
+    CmsgSetFactionNotAtWar srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    // the index is checked against the reputation list of the player there
+    _player->setFactionAtWar(srlPacket.factionIndex, false);
+}
+
 void WorldSession::handleSetFactionInactiveOpcode(WorldPacket& recvPacket)
 {
     CmsgSetFactionInactive srlPacket;
@@ -235,8 +248,9 @@ void WorldSession::handleCharFactionOrRaceChange(WorldPacket& recvPacket)
     if (!parsePacket(recvPacket, srlPacket))
         return;
 
+    // only a character of the own account may be changed
     const auto playerInfoPacket = sObjectMgr.getCachedCharacterInfo(srlPacket.guid.getLowGuid());
-    if (playerInfoPacket == nullptr)
+    if (playerInfoPacket == nullptr || playerInfoPacket->acct != _accountId)
     {
         SmsgCharFactionChange managedPacket(E_CHAR_CREATE_ERROR);
         sendManagedPacket(managedPacket);
@@ -1097,6 +1111,22 @@ void WorldSession::fullLogin(Player* player)
     // more now that the player is both in world and globally registered.
     if (Group* group = player->getGroup())
         group->Update();
+}
+
+void WorldSession::handleRandomizeCharNameOpcode(WorldPacket& recvPacket)
+{
+    CmsgRandomizeCharName srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    if (sChrRacesStore.lookupEntry(srlPacket.race) == nullptr || srlPacket.gender > 1)
+        return;
+
+    std::string name = generateCharacterName(srlPacket.race, srlPacket.gender);
+    const bool hasName = !name.empty();
+
+    SmsgRandomizeCharName managedPacket(hasName, std::move(name));
+    sendManagedPacket(managedPacket);
 }
 
 void WorldSession::handleSetPlayerDeclinedNamesOpcode(WorldPacket& recvPacket)

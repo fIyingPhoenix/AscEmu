@@ -9,7 +9,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 namespace Version::Tables
 {
-    // Mop: 1002 opcodes with a hex value in this client version
+    // Mop: 1003 opcodes with a hex value in this client version
     static const OpcodeEntry mopOpcodeEntries[] =
     {
         { CMSG_CHAR_CREATE, 0x0F1D },
@@ -565,7 +565,7 @@ namespace Version::Tables
         { MSG_MOVE_STOP_ASCEND, 0x115A },
         { SMSG_TITLE_EARNED, 0x068E },
         { CMSG_SET_TITLE, 0x03C7 },
-        { CMSG_CANCEL_MOUNT_AURA, 0x1552 },
+        { CMSG_CANCEL_MOUNT_AURA, 0x10E3 },
         { SMSG_DEATH_RELEASE_LOC, 0x1063 },
         { CMSG_CANCEL_TEMP_ENCHANTMENT, 0x024B },
         { SMSG_FORCED_DEATH_UPDATE, 0x0E8F },
@@ -979,15 +979,11 @@ namespace Version::Tables
         { CMSG_SET_LFG_COMMENT, 0x0AB2 },
         { CMSG_SET_SAVED_INSTANCE_EXTEND, 0x0C68 },
         { CMSG_WRAP_ITEM, 0x02DF },
-        { CMSG_ZONEUPDATE, 0x0265 },
         { MSG_BATTLEGROUND_PLAYER_POSITIONS, 0x060A },
-        { SMSG_ARENA_ERROR, 0x04BA },
         { SMSG_ATTACK_SWING_ERROR, 0x11E1 },
         { SMSG_AUCTION_LIST_PENDING_SALES, 0x0B81 },
         { SMSG_CALENDAR_EVENT_INVITE_NOTES, 0x11C0 },
         { SMSG_CALENDAR_EVENT_INVITE_NOTES_ALERT, 0x1286 },
-        { SMSG_DISMOUNTRESULT, 0x062F },
-        { SMSG_ENCHANTMENTLOG, 0x12A3 },
         { SMSG_FEATURE_SYSTEM_STATUS_GLUE_SCREEN, 0x121E },
         { SMSG_GUILD_EVENT_DISBANDED, 0x1E68 },
         { SMSG_GUILD_EVENT_MOTD, 0x0B68 },
@@ -996,9 +992,7 @@ namespace Version::Tables
         { SMSG_INITIAL_SETUP, 0x0A8B },
         { SMSG_ITEM_TEXT_QUERY_RESPONSE, 0x1134 },
         { SMSG_MAIL_QUERY_NEXT_TIME_RESULT, 0x089B },
-        { SMSG_MOUNTRESULT, 0x0E0F },
         { SMSG_PET_TAME_FAILURE, 0x040E },
-        { SMSG_QUESTUPDATE_FAILED, 0x07DD },
         { SMSG_RAID_GROUP_ONLY, 0x0D82 },
         { SMSG_UPDATE_INSTANCE_ENCOUNTER_UNIT, 0x0332 },
         { SMSG_READ_ITEM_OK, 0x0305 },
@@ -1014,6 +1008,13 @@ namespace Version::Tables
         { SMSG_EQUIPMENT_SET_SAVED, 0x0006 },
         { SMSG_FORCE_SEND_QUEUED_PACKETS, 0x0969 },
         { SMSG_EQUIPMENT_SET_USE_RESULT, 0x0A2B },
+        { CMSG_GUILD_ACHIEVEMENT_PROGRESS_QUERY, 0x1552 },
+        { SMSG_CALENDAR_FILTER_GUILD, 0x16AE },
+        { SMSG_PLAYER_VEHICLE_DATA, 0x149F },
+        { SMSG_FORCE_SET_VEHICLE_REC_ID, 0x0861 },
+        { CMSG_SET_PVP, 0x02C5 },
+        { CMSG_SET_FACTION_NOT_AT_WAR, 0x064B },
+        { CMSG_LFG_SET_BOOT_VOTE, 0x17BE },
     };
 
     const OpcodeSource mopOpcodes{ mopOpcodeEntries, std::size(mopOpcodeEntries) };

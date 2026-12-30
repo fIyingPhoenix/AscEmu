@@ -20,6 +20,8 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/Packets/CmsgQuestgiverCompleteQuest.h"
 #include "Server/Packets/CmsgQuestgiverChooseReward.h"
 #include "Server/Packets/CmsgPushquesttoparty.h"
+#include "Server/Packets/CmsgQuestConfirmAccept.h"
+#include "Server/Packets/CmsgQuestlogSwapQuest.h"
 #include "Server/Packets/SmsgQuestPoiQueryResponse.h"
 #include "Server/Packets/SmsgQuestgiverOfferReward.h"
 #include "Server/Packets/SmsgQuestgiverQuestDetails.h"
@@ -681,13 +683,49 @@ void WorldSession::handleQuestPushResultOpcode(WorldPacket& recvPacket)
         const auto questSharerPlayer = sObjectMgr.getPlayer(_player->getQuestSharerByDbId());
         if (questSharerPlayer)
         {
-            const uint64_t guid = recvPacket.size() >= 13 ? _player->getGuid() : srlPacket.giverGuid;
+            // 5.x: the sharer is told who answered
+            const uint64_t guid = (recvPacket.size() >= 13 || getClientProtocol().isMop()) ? _player->getGuid() : srlPacket.giverGuid;
 
             MsgQuestPushResult managedPacket(guid, 0, srlPacket.pushResult);
             questSharerPlayer->getSession()->sendManagedPacket(managedPacket);
             _player->setQuestSharerDbId(0);
         }
     }
+}
+
+void WorldSession::handleQuestConfirmAcceptOpcode(WorldPacket& recvPacket)
+{
+    CmsgQuestConfirmAccept srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    const uint32_t starterId = _player->getQuestSharerByDbId();
+    if (starterId == 0)
+        return;
+
+    // the offer is answered, whatever comes of it
+    _player->setQuestSharerDbId(0);
+
+    const auto questProperties = sMySQLStore.getQuestProperties(srlPacket.questId);
+    if (questProperties == nullptr || (questProperties->quest_flags & QUEST_FLAGS_PARTY_ACCEPT) == 0)
+        return;
+
+    const auto starter = sObjectMgr.getPlayer(starterId);
+    if (starter == nullptr || starter == _player)
+        return;
+
+    const auto group = _player->getGroup();
+    if (group == nullptr || starter->getGroup() != group)
+        return;
+
+    if (!starter->hasQuestInQuestLog(srlPacket.questId))
+        return;
+
+    // the quest is taken from the member who started it, he has to be near
+    if (!_player->seesGuid(starter->GetNewGUID()))
+        return;
+
+    _player->acceptQuest(starter->getGuid(), srlPacket.questId);
 }
 
 void WorldSession::handleQuestgiverAcceptQuestOpcode(WorldPacket& recvPacket)
@@ -948,6 +986,18 @@ void WorldSession::handleQuestGiverQueryQuestOpcode(WorldPacket& recvPacket)
         sendManagedPacket(requestItemsPacket);
         sLogger.debug("Sent SMSG_QUESTGIVER_REQUEST_ITEMS.");
     }
+}
+
+void WorldSession::handleQuestlogSwapQuestOpcode(WorldPacket& recvPacket)
+{
+    CmsgQuestlogSwapQuest srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    if (srlPacket.firstSlot == srlPacket.secondSlot || srlPacket.firstSlot >= MAX_QUEST_LOG_SIZE || srlPacket.secondSlot >= MAX_QUEST_LOG_SIZE)
+        return;
+
+    _player->swapQuestLogSlots(srlPacket.firstSlot, srlPacket.secondSlot);
 }
 
 void WorldSession::handleQuestlogRemoveQuestOpcode(WorldPacket& recvPacket)

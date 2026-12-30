@@ -6,6 +6,8 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Logging/Logger.hpp"
 #include "Management/Group.h"
 #include "Server/Packets/MsgInspectHonorStats.h"
+#include "Server/Packets/CmsgRequestInspectRatedBgStats.h"
+#include "Server/Packets/SmsgInspectRatedBgStats.h"
 #include "Server/Packets/CmsgBattlemasterJoinArena.h"
 #include "Server/Packets/CmsgBattlefieldPort.h"
 #include "Server/Packets/CmsgBattlefieldList.h"
@@ -60,6 +62,21 @@ void WorldSession::handleInspectHonorStatsOpcode(WorldPacket& recvPacket)
 
     MsgInspectHonorStats sendPacket(player->getGuid(), honorCurrency, kills, todayContrib, yesterdayContrib, lifetimeKills);
     sendManagedPacket(sendPacket);
+}
+
+void WorldSession::handleRequestInspectRatedBgStatsOpcode(WorldPacket& recvPacket)
+{
+    CmsgRequestInspectRatedBgStats srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    const auto player = _player->getWorldMapPlayer(srlPacket.guid.getRawGuid());
+    if (player == nullptr)
+        return;
+
+    // no rated battleground is played here, so nobody has a rating or a match
+    SmsgInspectRatedBgStats responsePacket(player->getGuid(), 0, 0, 0);
+    sendManagedPacket(responsePacket);
 }
 
 void WorldSession::handleArenaJoinOpcode(WorldPacket& recvPacket)

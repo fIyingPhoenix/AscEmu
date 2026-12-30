@@ -17,6 +17,8 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/Packets/CmsgArenaTeamDisband.h"
 #include "Server/Packets/CmsgArenaTeamLeader.h"
 #include "Server/Packets/CmsgArenaTeamRoster.h"
+#include "Server/Packets/CmsgArenaTeamCreate.h"
+#include "Server/Packets/SmsgArenaTeamCommandResult.h"
 #include "Server/Packets/SmsgArenaTeamStats.h"
 #include "Server/Packets/SmsgArenaTeamQueryResponse.h"
 #include "Server/Packets/SmsgArenaTeamInvite.h"
@@ -247,6 +249,80 @@ void WorldSession::handleArenaTeamLeaveOpcode(WorldPacket& recvPacket)
 
         systemMessage("You have left the arena team, '{}'.", arenaTeam->m_name);
     }
+}
+
+void WorldSession::handleArenaTeamCreateOpcode(WorldPacket& recvPacket)
+{
+    CmsgArenaTeamCreate srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    // values of the arena team command result the 4.x client knows
+    constexpr uint32_t commandCreate = 0;
+    constexpr uint32_t resultCreated = 0;
+    constexpr uint32_t resultInternal = 1;
+    constexpr uint32_t resultAlreadyInTeam = 2;
+    constexpr uint32_t resultNameInvalid = 6;
+    constexpr uint32_t resultNameExists = 7;
+    constexpr uint32_t resultTargetTooLow = 21;
+
+    const auto sendResult = [this, &srlPacket](uint32_t result)
+    {
+        SmsgArenaTeamCommandResult managedPacket(commandCreate, result, srlPacket.name, _player->getName());
+        sendManagedPacket(managedPacket);
+    };
+
+    if (srlPacket.slot >= static_cast<uint32_t>(NUM_ARENA_TEAM_TYPES))
+        return;
+
+    const auto type = static_cast<uint8_t>(srlPacket.slot);
+    if (_player->getArenaTeam(type) != nullptr)
+    {
+        sendResult(resultAlreadyInTeam);
+        return;
+    }
+
+    if (_player->getLevel() < PLAYER_ARENA_MIN_LEVEL)
+    {
+        sendResult(resultTargetTooLow);
+        return;
+    }
+
+    // 2 to 24 bytes, no control characters, no space at either end
+    bool isNameValid = srlPacket.name.length() >= 2 && srlPacket.name.length() <= 24
+        && srlPacket.name.front() != ' ' && srlPacket.name.back() != ' ';
+    for (const char character : srlPacket.name)
+    {
+        if (static_cast<unsigned char>(character) < 0x20 || character == 0x7F)
+            isNameValid = false;
+    }
+
+    if (!isNameValid)
+    {
+        sendResult(resultNameInvalid);
+        return;
+    }
+
+    if (sObjectMgr.getArenaTeamByName(srlPacket.name, type) != nullptr)
+    {
+        sendResult(resultNameExists);
+        return;
+    }
+
+    const ArenaTeamEmblem emblem{ .emblemStyle = srlPacket.icon, .emblemColour = srlPacket.iconColor,
+        .borderStyle = srlPacket.border, .borderColour = srlPacket.borderColor, .backgroundColour = srlPacket.background };
+
+    const auto arenaTeam = sObjectMgr.createArenaTeam(type, _player, srlPacket.name, 1500, emblem);
+    if (arenaTeam == nullptr)
+    {
+        sendResult(resultInternal);
+        return;
+    }
+
+    _player->setArenaTeam(arenaTeam->m_type, arenaTeam);
+    sObjectMgr.updateArenaTeamRankings();
+
+    sendResult(resultCreated);
 }
 
 void WorldSession::handleArenaTeamDisbandOpcode(WorldPacket& recvPacket)

@@ -41,6 +41,13 @@ namespace AscEmu::Packets
                 packet >> message;
                 return true;
             }
+            else if (m_protocol.isMop())
+            {
+                // 5.x: the length has 10 bits
+                const uint32_t motdLength = packet.readBits(10);
+                message = packet.readString(motdLength);
+                return true;
+            }
             else if (m_protocol.expansion > WoW::Expansion::_WotLK)
             {
                 const uint32_t motdLength = packet.readBits(11);
