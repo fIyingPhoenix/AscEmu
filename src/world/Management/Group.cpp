@@ -23,6 +23,7 @@
 #include "Management/Achievements/AchievementEvents.hpp"
 
 #include "ItemInterface.h"
+#include "Management/LFG/PremadeGroupMgr.hpp"
 #include "Management/Loot/LootDefines.hpp"
 #include "Management/Loot/LootItem.hpp"
 #include "Management/Loot/LootRoll.hpp"
@@ -177,6 +178,16 @@ bool Group::AddMember(CachedCharacterInfo* info, int32_t subgroupid/* =-1 */)
 
                 ++m_MemberCount;
                 m_dirty = true;
+
+                // the list of groups that look for members only queues the change
+                PremadeGroup::ListingMember listedMember;
+                listedMember.guidLow = info->guid;
+                listedMember.guid = PremadeGroupMgr::makePlayerGuid(info->guid);
+                listedMember.guildId = info->m_guild;
+                listedMember.info.classId = info->cl;
+                listedMember.info.role = static_cast<uint8_t>(info->role & PremadeGroup::ROLE_MASK_ALL);
+                sPremadeGroupMgr.onGroupMemberAdded(m_Id, m_Leader != nullptr ? m_Leader->guid : 0, listedMember, m_MemberCount, IsFull());
+
                 Update(); // Send group update
 
                 // World Layering: a new member joins the layer of the leader when both stand
@@ -225,6 +236,9 @@ void Group::SetLeader(Player* pPlayer, bool silent)
         m_Leader = pPlayer->getPlayerInfo();
         m_dirty = true;
 
+        // the list of groups that look for members only queues the change
+        sPremadeGroupMgr.onGroupLeaderChanged(m_Id, m_Leader->guid);
+
         if (silent == false)
         {
             SmsgGroupSetLeader packet(pPlayer->getName());
@@ -246,7 +260,13 @@ void Group::Update()
     {
         pNewLeader = FindFirstPlayer();
         if (pNewLeader)
+        {
+            // the list of groups that look for members only queues the change
+            if (m_Leader != pNewLeader->getPlayerInfo())
+                sPremadeGroupMgr.onGroupLeaderChanged(m_Id, pNewLeader->getPlayerInfo()->guid);
+
             m_Leader = pNewLeader->getPlayerInfo();
+        }
     }
 
     if (m_Looter && !sObjectMgr.getPlayer(m_Looter->guid))
@@ -427,6 +447,9 @@ void Group::Disband()
 
     m_groupLock.unlock();
 
+    // the list of groups that look for members only queues the change
+    sPremadeGroupMgr.onGroupDisbanded(m_Id);
+
     CharacterDatabase.execute("DELETE FROM `groups` WHERE `group_id` = %u", m_Id);
     sObjectMgr.removeGroup(m_Id); // destroy ourselves
 }
@@ -560,6 +583,9 @@ void Group::RemovePlayer(CachedCharacterInfo* info)
         sg->RemovePlayer(info);
         memberCount = --m_MemberCount;
     }
+
+    // the list of groups that look for members only queues the change
+    sPremadeGroupMgr.onGroupMemberRemoved(m_Id, info->guid);
 
     // remove team member from the instance
     if (pPlayer != nullptr)

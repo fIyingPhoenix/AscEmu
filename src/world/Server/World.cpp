@@ -12,6 +12,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Management/CalendarMgr.hpp"
 #include "Management/LFG/LFGMgr.hpp"
 #include "Management/MeetingStone/MeetingStoneGroupQueue.hpp"
+#include "Management/LFG/PremadeGroupMgr.hpp"
 #include "Management/MeetingStone/MeetingStoneMgr.hpp"
 #include "Management/Loot/LootMgr.hpp"
 #include "Management/WordFilter.hpp"
@@ -147,6 +148,9 @@ void World::finalize()
 
     sLogger.info("LfgMgr : ~LfgMgr()");
     sLfgMgr.finalize();
+
+    sLogger.info("PremadeGroupMgr : ~PremadeGroupMgr()");
+    sPremadeGroupMgr.finalize();
 
     sLogger.info("MeetingStoneQueue : ~MeetingStoneQueue()");
     sMeetingStoneQueue.finalize();
@@ -852,6 +856,9 @@ bool World::setInitialWorldSettings()
     sLfgMgr.initialize();
     sLfgMgr.LoadRewards();
 
+    sLogger.info("World : Starting the list of premade groups...");
+    sPremadeGroupMgr.initialize();
+
 
     // the group search of 2.x, the queue of 1.x starts empty
     if (WoW::isServerContent(WoW::Expansion::_TBC))
@@ -1158,6 +1165,7 @@ void World::Update(unsigned long timePassed)
         sMeetingStoneGroupQueue.update(static_cast<uint32_t>(timePassed));
     else if (WoW::isServerExpansion(WoW::Expansion::_TBC))
         sMeetingStoneQueue.update(static_cast<uint32_t>(timePassed));
+    sPremadeGroupMgr.update(static_cast<uint32_t>(timePassed));
     mEventableObjectHolder->Update(static_cast<uint32_t>(timePassed));
     sAuctionMgr.update();
     updateQueuedSessions(static_cast<uint32_t>(timePassed));
