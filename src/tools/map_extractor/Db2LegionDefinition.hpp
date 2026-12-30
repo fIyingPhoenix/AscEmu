@@ -15,7 +15,7 @@ namespace MapExtractor::LegionDefinition
 {
     inline constexpr uint32_t TARGET_BUILD = 26972;
 
-    inline constexpr std::array<DB2::Db2Entry, 465> DB2_FILES =
+    inline constexpr std::array<DB2::Db2Entry, 467> DB2_FILES =
     {
         DB2::Db2Entry{1710672, 0xA40F98B8u, "AlliedRace.db2"},
         DB2::Db2Entry{1304323, 0xB3AF6ECAu, "AnimKit.db2"},
@@ -175,6 +175,8 @@ namespace MapExtractor::LegionDefinition
         DB2::Db2Entry{948496, 0x8E304E55u, "GlyphRequiredSpec.db2"},
         DB2::Db2Entry{1308057, 0xA5945ACAu, "GroundEffectDoodad.db2"},
         DB2::Db2Entry{1308499, 0x8108D98Du, "GroundEffectTexture.db2"},
+        DB2::Db2Entry{974813, 0xAF32E8CAu, "GroupFinderActivity.db2"},
+        DB2::Db2Entry{974812, 0x2FE6EF1Au, "GroupFinderCategory.db2"},
         DB2::Db2Entry{1286526, 0x7E831D78u, "GuildColorBackground.db2"},
         DB2::Db2Entry{1286527, 0x13BE3875u, "GuildColorBorder.db2"},
         DB2::Db2Entry{1286525, 0x1B8B472Eu, "GuildColorEmblem.db2"},
