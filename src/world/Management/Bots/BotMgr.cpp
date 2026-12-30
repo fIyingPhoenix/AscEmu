@@ -7,6 +7,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "BotAuction.hpp"
 #include "BotCombat.hpp"
 #include "BotDungeonFinder.hpp"
+#include "BotFood.hpp"
 #include "BotGear.hpp"
 #include "BotMemory.hpp"
 #include "BotProfession.hpp"
@@ -173,6 +174,7 @@ namespace
     constexpr uint32_t SummonAfter = 600000;        // ms a party waits at the door before it calls who is missing
     constexpr uint32_t SummonEvery = 60000;         // ... and between two calls
     constexpr uint32_t PullBackTime = 6000;         // ms a tank takes to bring a pack back to its group
+    constexpr uint32_t RestPatience = 45000;        // ms of rest after which half of what was waited for is enough
     constexpr float PullBackReach = 35.0f;          // yards back on its way in which it looks for a place out of sight
     constexpr uint32_t StillFightingLimit = 15000;  // ms a fight without a creature to hit is still the same fight
     constexpr float HealerFollowDistance = 14.0f;   // yards a healer stays behind the one it follows
@@ -574,6 +576,10 @@ uint32_t BotMgr::addBots(uint32_t count)
 
         if (s_world.isReady() && worldConfig.bots.professionsEnabled)
             sBotProfession.build();
+
+        // what the bots eat and drink
+        if (s_world.isReady())
+            sBotFood.build();
 
         // which quests a bot can do; the lists of all spawns were only kept for this
         if (s_world.isReady())
@@ -1367,6 +1373,10 @@ void BotMgr::update(uint32_t diff)
         if (m_realistic && worldConfig.bots.professionsEnabled)
             sLogger.info("TestBots : professions: nodes gathered {}, corpses skinned {}, items crafted {}", totals.nodesGathered, totals.corpsesSkinned, totals.itemsCrafted);
 
+        if (m_realistic)
+            sLogger.info("TestBots : food: eaten {}, drunk {}, bought {}, conjured {}, rests without food {}, free rest steps {}",
+                totals.food.eaten, totals.food.drunk, totals.food.bought, totals.food.conjured, totals.food.restsWithoutFood, totals.food.freeRestSteps);
+
         if (m_realistic && worldConfig.bots.questsEnabled)
             sLogger.info("TestBots : quests: accepted {}, completed {}, abandoned {}", totals.questsAccepted, totals.questsCompleted, totals.questsAbandoned);
 
@@ -1548,6 +1558,8 @@ Totals BotMgr::getTotals() const
     totals.auctionsPosted = auction.posted;
     totals.auctionsBought = auction.bought;
     totals.mailsTaken = auction.mails;
+
+    totals.food = sBotFood.getTotals();
 
     const ProfessionTotals profession = sBotProfession.getTotals();
     totals.nodesGathered = profession.gathered;
@@ -1906,17 +1918,29 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
 
         if (!bot.isInCombat() && state.eating && !isCalled)
         {
+            // It eats and drinks, see BotFood.hpp: the core gives health and mana while the
+            // meal lasts. Nothing is set here.
             const bool usesMana = bot.getPowerType() == POWER_TYPE_MANA;
-            if (bot.getHealthPct() < std::max<uint8_t>(90, restHealth) || (usesMana && bot.getPowerPct(POWER_TYPE_MANA) < std::max<uint8_t>(85, restMana)))
+            const bool wantsHealth = bot.getHealthPct() < std::max<uint8_t>(90, restHealth);
+            const bool wantsMana = usesMana && bot.getPowerPct(POWER_TYPE_MANA) < std::max<uint8_t>(85, restMana);
+
+            // Not for ever: one that has nothing to eat or drink gets up after a while when it
+            // has half of what it sat down for, and so does not hold up its group.
+            state.food.restTimer += thinkTime;
+            const bool isPatient = state.food.restTimer < RestPatience || bot.getHealthPct() < restHealth / 2
+                || (usesMana && bot.getPowerPct(POWER_TYPE_MANA) < restMana / 2);
+
+            if ((wantsHealth || wantsMana) && isPatient)
             {
-                bot.setHealth(std::min(bot.getMaxHealth(), bot.getHealth() + bot.getMaxHealth() / 25 + 1));
-                if (usesMana)
-                    bot.setPower(POWER_TYPE_MANA, std::min(bot.getMaxPower(POWER_TYPE_MANA), bot.getPower(POWER_TYPE_MANA) + bot.getMaxPower(POWER_TYPE_MANA) / 25 + 1));
+                sBotFood.restStep(bot, state, wantsHealth, wantsMana);
 
                 if (inGroup && state.leadsNow)
                     m_groupTime[TimeRest] += thinkTime;
                 return;
             }
+
+            if (wantsHealth || wantsMana)
+                state.food.restOver = true;
         }
 
         // a bot that sits in a city gets up when its pause is over
@@ -1928,10 +1952,13 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
 
         state.eating = false;
         state.retreatTimer = 0;
+        state.food.restTimer = 0;
+        state.food.noFoodCounted = false;
         setSitting(bot, state, false);
     }
     else if (!bot.isInCombat() && state.targetGuid == 0
-        && (bot.getHealthPct() < restHealth || (bot.getPowerType() == POWER_TYPE_MANA && bot.getPowerPct(POWER_TYPE_MANA) < restMana)))
+        && (bot.getHealthPct() < restHealth || (bot.getPowerType() == POWER_TYPE_MANA && bot.getPowerPct(POWER_TYPE_MANA) < restMana))
+        && (!state.food.restOver || bot.getHealthPct() < restHealth / 2 || (bot.getPowerType() == POWER_TYPE_MANA && bot.getPowerPct(POWER_TYPE_MANA) < restMana / 2)))
     {
         // in a dungeon not where the next pack sees it: back the way it came first
         if (inGroup && retreatToRest(bot, state, thinkTime))
@@ -1944,6 +1971,17 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
         state.eating = true;
         setSitting(bot, state, true);
         return;
+    }
+
+    // Between two fights: a mage makes water and food when it has run low, and a bot that
+    // makes no trips to a town has what it pays for. Both look once in a while only.
+    if (!bot.isInCombat() && state.targetGuid == 0 && !state.sitting)
+    {
+        if (sBotFood.conjureStep(bot, state))
+            return;
+
+        if (plan.role != Role::Solo)
+            sBotFood.stockStep(bot, state);
     }
 
     if (isClassPlay())
@@ -2362,6 +2400,8 @@ bool BotMgr::grindStep(Player& bot, BotState& state, bool searchNew, bool elites
     if (victim == nullptr)
         return false;
 
+    state.food.restOver = false;
+
     // out of what an enemy has put on the ground, in a dungeon and now and then
     if (classPlay && state.groundTimer == 0 && bot.isInCombat() && !onContinent(bot))
     {
@@ -2456,6 +2496,9 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
             return;
         }
 
+        // with the money of what it sold: food and drink from a vendor here
+        sBotFood.buyNear(bot, state);
+
         state.errand = 3;
         state.travelling = true;
         state.travelTarget = state.huntingGround;
@@ -2466,7 +2509,10 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
     {
         state.bagTimer = 30000;
 
-        if (usedBackpackSlots(bot) >= 12)
+        // a full backpack, or nothing left to eat or drink
+        const bool isFull = usedBackpackSlots(bot) >= 12;
+        const bool needsFood = !isFull && sBotFood.needsShopping(bot, state);
+        if (isFull || needsFood)
         {
             if (TownSpot const* town = s_world.nearestTown(bot.GetMapId(), bot.GetPosition(), state.plan.teamBit, 2500.0f))
             {
@@ -2478,7 +2524,10 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
             }
 
             // no town in reach: the junk is thrown away
-            sellAndRepair(bot);
+            if (isFull)
+                sellAndRepair(bot);
+            else
+                sBotFood.noteNoTown(state);
         }
     }
 
@@ -3129,8 +3178,16 @@ BotMgr::GroupNeed BotMgr::checkGroup(Player& bot, BotState const& state, bool re
 {
     // (after a wipe and before a boss the next fight is begun rested, see updateRealistic())
     const bool isRested = rested || state.wipes != 0;
-    const uint8_t pullHealth = isRested ? std::max<uint8_t>(worldConfig.bots.pullHealthPercent, 90) : worldConfig.bots.pullHealthPercent;
-    const uint8_t pullMana = isRested ? std::max<uint8_t>(worldConfig.bots.pullManaPercent, 85) : worldConfig.bots.pullManaPercent;
+    uint8_t pullHealth = isRested ? std::max<uint8_t>(worldConfig.bots.pullHealthPercent, 90) : worldConfig.bots.pullHealthPercent;
+    uint8_t pullMana = isRested ? std::max<uint8_t>(worldConfig.bots.pullManaPercent, 85) : worldConfig.bots.pullManaPercent;
+
+    // A drink gives its mana over half a minute, and somebody may have none: after a while
+    // a member that has half of it counts as ready.
+    if (state.groupWait >= RestPatience)
+    {
+        pullHealth /= 2;
+        pullMana /= 2;
+    }
     const float groupRange = worldConfig.bots.groupRange;
 
     GroupNeed need = GroupNeed::Ready;
@@ -5207,6 +5264,11 @@ void BotMgr::sellAndRepair(Player& bot)
     // room for what it wears) is kept. Only a few, so that the backpack never stays full.
     uint32_t keptUpgrades = 0;
 
+    // Food and drink the bot may use are kept, up to what it carries of them (see
+    // BotFood.FoodCount): the rest of what it looted is sold like everything else.
+    uint32_t foodHave = sBotFood.countOf(bot, 1);
+    uint32_t drinkHave = sBotFood.countOf(bot, 2);
+
     // everything else in the backpack but the hearthstone goes to the vendor
     for (int16_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
     {
@@ -5225,6 +5287,16 @@ void BotMgr::sellAndRepair(Player& bot)
         // what a quest of the bot asks for or gave it
         if (sBotQuest.keepsItem(bot, item->getEntry()))
             continue;
+
+        if (const uint8_t kind = sBotFood.kindFor(bot, item->getEntry()); kind != 0)
+        {
+            uint32_t& have = kind == 1 ? foodHave : drinkHave;
+            const uint32_t wanted = std::max<uint32_t>(kind == 1 ? worldConfig.bots.foodCount : worldConfig.bots.drinkCount, 20);
+            if (have <= wanted)
+                continue;
+
+            have -= std::min(have, item->getStackCount());
+        }
 
         if (state != nullptr && keptUpgrades < MaxKeptUpgrades && item->getItemProperties() != nullptr
             && Bots::isGearUpgrade(bot, state->combatRole, *item->getItemProperties()))

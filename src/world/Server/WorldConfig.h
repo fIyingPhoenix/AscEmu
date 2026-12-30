@@ -461,6 +461,14 @@ public:
         uint32_t memoryExplorePercent;  // share of the decisions made without the memory
         uint32_t memorySaveMinutes;     // minutes between two saves
         bool memoryReset;               // forget everything at the start
+
+        // block BotFood
+        bool eatAndDrink;               // a resting bot uses food and drink from its bags
+        uint32_t foodCount;             // food a bot carries when it has bought
+        uint32_t drinkCount;            // ... and drink
+        uint32_t buyAtCount;            // below this many it buys again
+        bool mageConjures;              // a mage makes its own food and water
+        uint8_t freeRestPercent;        // percent of health and mana a resting bot gets per step without food, 0: none
     } bots;
 
     // world.conf - Map Partitioning

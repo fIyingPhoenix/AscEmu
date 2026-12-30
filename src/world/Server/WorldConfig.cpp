@@ -685,6 +685,13 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.memoryExplorePercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotMemory", "ExplorePercent", 10), 0, 50));
         bots.memorySaveMinutes = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotMemory", "SaveMinutes", 5), 1, 60));
         bots.memoryReset = file.getBoolDefault("BotMemory", "Reset", false);
+
+        bots.eatAndDrink = file.getBoolDefault("BotFood", "EatAndDrink", true);
+        bots.foodCount = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotFood", "FoodCount", 20), 0, 200));
+        bots.drinkCount = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotFood", "DrinkCount", 20), 0, 200));
+        bots.buyAtCount = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotFood", "BuyAtCount", 4), 0, 100));
+        bots.mageConjures = file.getBoolDefault("BotFood", "MageConjures", true);
+        bots.freeRestPercent = static_cast<uint8_t>(std::clamp(file.getIntDefault("BotFood", "FreeRestPercent", 0), 0, 25));
     }
     if (layering.maxPlayersPerLayer == 0)
     {

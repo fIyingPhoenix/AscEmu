@@ -6,9 +6,9 @@
 #    quotes, save the file and restart the world server.
 #
 #    A setting that is missing takes its default, so a line can be deleted.
-#    The file has thirteen blocks: Bots, BotActivities, BotCombat, BotDungeons,
+#    The file has fourteen blocks: Bots, BotActivities, BotCombat, BotDungeons,
 #    BotBehaviour, BotGear, BotTravel, BotDungeonFinder, BotAuction,
-#    BotProfessions, BotQuests, BotSocial, BotMemory.
+#    BotProfessions, BotQuests, BotSocial, BotMemory, BotFood.
 #    A setting only counts in the block it is listed under.
 #
 ################################################################################
@@ -758,3 +758,72 @@
            ExplorePercent = "10"
            SaveMinutes    = "5"
            Reset          = "0">
+
+################################################################################
+# BotFood
+#
+#    How a bot gets its health and mana back between two fights. A bot that
+#    is below what it wants (60 percent of its health, 30 of its mana; in a
+#    dungeon group PullHealthPercent and PullManaPercent of BotDungeons) and
+#    does not fight sits down and rests until it is nearly full.
+#
+#    EatAndDrink
+#        1: a resting bot eats and drinks like a player. It uses the best food
+#        item (for health) and the best drink (for mana) in its bags that its
+#        level allows. The server does the rest as for a player: the item is
+#        used up, health and mana come back over about half a minute, and the
+#        meal ends when the bot is hit or stands up. A class without mana only
+#        eats. A bot that has nothing to eat or drink sits and gets back what
+#        the server gives a sitting player, which is slow.
+#        Where the items come from: a bot that hunts alone buys them from a
+#        vendor in the town where it sells and repairs, and goes there when it
+#        runs low. A bot of a party, a dungeon or raid group, or one that
+#        stays in a city makes no such trips: when it runs low outside of an
+#        instance it pays the vendor price and has them. A mage makes its own
+#        (see MageConjures). Food and drink a bot loots are kept.
+#        0: no bot uses food or drink. Then a resting bot only gets what the
+#        server gives a sitting player, and what FreeRestPercent gives.
+#        Default: 1
+#
+#    FoodCount
+#        Food items a bot carries after it has bought. 0: it buys no food.
+#        Range 0 - 200. Default: 20
+#
+#    DrinkCount
+#        The same for drinks, for classes with mana. 0: it buys no drink.
+#        Range 0 - 200. Default: 20
+#
+#    BuyAtCount
+#        A bot with fewer food items or drinks than this buys again: a bot
+#        that hunts alone makes a trip to the next town for it (as it does
+#        with a full backpack), the others pay and have them. A bot never
+#        spends more than half of its money on one kind, and a bot without
+#        money rests without food. 0: nothing is bought, a bot only uses what
+#        it loots.
+#        Range 0 - 100. Default: 4
+#
+#    MageConjures
+#        1: a mage casts its spells that make water and food when it has
+#        fewer than BuyAtCount of them, the best ones it has learned, and
+#        buys none. It makes them for itself only.
+#        0: a mage buys like everybody else.
+#        Default: 1
+#
+#    FreeRestPercent
+#        Percent of its health and of its mana that a resting bot gets with
+#        every step of its decisions (about twice a second) without using
+#        anything, on top of food and drink. For load tests in which resting
+#        should cost no time and no items.
+#        0: off, a bot only gets back what food, drink and the server give.
+#        4: what the bots did before they could eat (full in about 12
+#        seconds).
+#        Range 0 - 25. Default: 0
+#
+################################################################################
+
+<BotFood EatAndDrink     = "1"
+         FoodCount       = "20"
+         DrinkCount      = "20"
+         BuyAtCount      = "4"
+         MageConjures    = "1"
+         FreeRestPercent = "0">
