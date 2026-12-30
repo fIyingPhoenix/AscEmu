@@ -482,9 +482,6 @@ public:
     void pushToProcessed(Player* plr);
     // Mark object as updated
     void objectUpdated(Object* obj);
-    // An object that is freed right away (an item) may not stay in the list of changed objects:
-    // the list is worked through at the end of the update.
-    void forgetUpdatedObject(Object* obj);
 
     // Combat Progress
     CombatProgressMap _combatProgress;
