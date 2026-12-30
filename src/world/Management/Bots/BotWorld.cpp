@@ -493,12 +493,12 @@ namespace Bots
                         const auto [itr, isNew] = places.try_emplace(key, route.points.size());
                         if (isNew)
                         {
-                            route.points.push_back({ at.x, at.y, at.z, boss });
+                            route.points.push_back({ at.x, at.y, at.z, boss, boss ? spawn->entry : 0u });
                         }
                         else if (boss && !route.points[itr->second].boss)
                         {
                             // the place of a boss is where the boss stands
-                            route.points[itr->second] = { at.x, at.y, at.z, true };
+                            route.points[itr->second] = { at.x, at.y, at.z, true, spawn->entry };
                         }
                     }
 
@@ -551,7 +551,7 @@ namespace Bots
                             }
                         }
 
-                        route.points[nearest] = { strongestAt.x, strongestAt.y, strongestAt.z, true };
+                        route.points[nearest] = { strongestAt.x, strongestAt.y, strongestAt.z, true, strongestEntry };
                         route.bosses = 1;
                         s_encounterBosses.insert(strongestEntry);
                     }

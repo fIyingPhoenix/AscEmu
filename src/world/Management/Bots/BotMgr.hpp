@@ -303,6 +303,13 @@ namespace Bots
         uint32_t healWait = 0;              // ms it has waited for the healer of its group instead of eating
         uint32_t absentTimer = 0;           // ... ms a member has not been in the dungeon
         std::array<uint32_t, 4> liveVisit{};    // what of its visit is in the sums of the visits that run: 1, minutes, pulls, bosses
+        uint16_t routeAim = 0xFFFF;         // the one who goes first: the place of the boss it goes to, kept until that one is dead or has no way. 0xFFFF: none
+        uint16_t aimLastFor = 0xFFFF;       // ... the place aimLast is for
+        uint32_t aimWalked = 0;             // ... ms it has walked toward it
+        uint32_t aimAskedAt = 0;            // ... ms time at which it last asked for the ways to the bosses. 0: asks at its next look
+        float aimWay = 0.0f;                // ... yards of way to it, as asked last
+        float aimWayBest = 0.0f;            // ... the least of them. 0: not asked
+        float aimLast = 0.0f;               // ... how far it was in a straight line at the last look
         uint64_t pullGuid = 0;              // the one who goes first: the creature of its last pull
         bool pullUnfought = false;          // ... that pull ended without a fight
         uint8_t pullRepeats = 0;            // ... and was begun again this often
@@ -380,6 +387,9 @@ namespace Bots
         std::array<uint64_t, 2> selfRises{};    // wipes after which a member came back by itself where it lay, and those where enemies stood too near for that
         std::array<uint64_t, 8> pullEnds{};     // pulls without a fight: not reached, creature gone, dead, not attackable, too far, other | begun again, given up after that
         std::array<uint64_t, 5> walkMeasure{};  // the one who goes first walks: tenths of yards toward a boss, otherwise | ms of those | ms in which it did not move
+        std::array<uint64_t, 7> aimEnds{};      // aims of groups ended: boss killed, at its place without a fight, not nearer, walked too long, (free) | taken with a whole way, with a cut way
+        int64_t aimGain = 0;                    // tenths of yards the ones who go first came nearer to their aim, in a straight line
+        std::array<uint64_t, 2> turnBacks{};    // seconds the ones who go first walked back: to rest, for a member behind
         uint64_t walkSkips = 0;             // ways of a group to a pack that it gave up as no way
         uint64_t membersSummoned = 0;       // members a party called to the door of its dungeon
         uint64_t wipes = 0;                 // times a whole group died in a dungeon
@@ -567,6 +577,8 @@ private:
     void playDungeon(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     void leadDungeon(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     bool walkRoute(Player& bot, Bots::BotState& state, Bots::DungeonRoute const& route);
+    bool chooseAim(Player& bot, Bots::BotState& state, Bots::DungeonRoute const& route, bool& isBossLeft);
+    void noteWalkSample(Player& bot, Bots::BotState const& state, Bots::DungeonRoute const& route);
     void followInDungeon(Player& bot, Bots::BotState& state, Player& guide, uint32_t thinkTime);
     void quitDungeon(Player& bot, Bots::BotState& state);
     /// what the one who goes first waits for, for the statistics and for how long it waits
@@ -672,6 +684,30 @@ private:
     std::atomic<uint64_t> m_attackerStanding = 0;
     std::atomic<uint64_t> m_membersSummoned = 0;
     std::atomic<uint64_t> m_walkSkips = 0;
+    std::array<std::atomic<uint64_t>, 7> m_aimEnds{};           // see Totals::aimEnds
+    std::atomic<int64_t> m_aimGain = 0;
+    std::array<std::atomic<uint64_t>, 2> m_turnBacks{};
+
+    // One group that is watched, for the log: where its first one is and where it goes.
+    struct WalkSample
+    {
+        uint32_t guid = 0;
+        uint32_t mapId = 0;
+        uint32_t entry = 0;
+        int32_t aim = -1;
+        float way = 0.0f;
+        float straight = 0.0f;
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
+        uint32_t visitMs = 0;
+        uint32_t pulls = 0;
+        uint32_t kills = 0;
+    };
+    mutable std::mutex m_sampleMutex;           // m_sample. Leaf.
+    WalkSample m_sample;
+    std::atomic<uint32_t> m_sampleGuid = 0;     // who is watched, 0: nobody
+    std::atomic<uint32_t> m_sampleSeen = 0;     // ms time of its last look
     std::array<std::atomic<uint64_t>, 8> m_pullEnds{};          // see Totals::pullEnds
     std::array<std::atomic<uint64_t>, 5> m_walkMeasure{};       // see Totals::walkMeasure
     std::array<std::atomic<uint64_t>, 2> m_selfRises{};         // see Totals::selfRises

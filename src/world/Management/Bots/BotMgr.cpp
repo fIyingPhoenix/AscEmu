@@ -125,6 +125,10 @@ namespace
     constexpr float RouteReachHeight = 12.0f;
     constexpr uint32_t RouteStallLimit = 20000;     // ms without coming nearer after which a place is left out
     constexpr uint32_t RaidMinMembers = 8;          // a raid group does not go on with fewer
+    constexpr uint32_t AimWalkLimit = 240000;       // ms a group walks toward one boss before it takes that for no way
+    constexpr uint32_t AimWayEvery = 10000;         // ms of walking between two questions for the way that is left
+    constexpr uint32_t AimAskEvery = 20000;         // ms between two questions for the ways to the bosses that had none
+    constexpr size_t AimChoices = 8;                // bosses whose way is asked for when one is chosen
     constexpr uint8_t PullRepeatLimit = 3;          // a pull that ends without a fight this often is left out
     constexpr uint32_t TankFirstTime = 2000;        // ms the tank has a creature for itself
     constexpr uint8_t FleeToTankBelow = 35;         // health below which a member brings what hits it to the tank
@@ -371,46 +375,6 @@ namespace
         return own != nullptr && (own->selfRiseAt == 0 || Util::getMSTime() - own->selfRiseAt >= SelfRiseEvery);
     }
 
-    // Has the group a boss to go to? The nearest place of a boss that it has not killed and has
-    // not been at, as walkRoute() takes it. Asked at every look, before the group chooses what
-    // it fights: a group that only got its aim when nothing was left around it cleared
-    // everything on its way. `isBossLeft`: a boss it knows of is still to kill.
-    bool hasBossAim(LocationVector const& own, BotState const& state, Bots::DungeonRoute const& route, bool& isBossLeft)
-    {
-        isBossLeft = false;
-
-        const size_t count = std::min(route.points.size(), Bots::DungeonRoute::Limit);
-        size_t aim = count;
-        float aimMeasure = 0.0f;
-        for (size_t i = 0; i < count; ++i)
-        {
-            Bots::RoutePoint const& point = route.points[i];
-            const uint64_t bit = uint64_t{ 1 } << (i % 64);
-            if (!point.boss || ((state.routeKilled[i / 64] | state.routeMissing[i / 64]) & bit) != 0)
-                continue;
-
-            isBossLeft = true;
-            if (((state.routeDone[i / 64] | state.routeSeen[i / 64]) & bit) != 0)
-                continue;
-
-            const float dx = point.x - own.x;
-            const float dy = point.y - own.y;
-            const float flat = std::sqrt(dx * dx + dy * dy);
-            const float height = std::fabs(point.z - own.z);
-            if (flat < RouteReach && height < RouteReachHeight)
-                continue;
-
-            const float measure = flat + 3.0f * height;
-            if (aim == count || measure < aimMeasure)
-            {
-                aim = i;
-                aimMeasure = measure;
-            }
-        }
-
-        return aim != count && aim != state.aimBlocked;
-    }
-
     // The creature fights the group of the bot: one of its members, or the pet of one.
     bool fightsGroup(Player& bot, BotState const& state, Creature& creature)
     {
@@ -445,13 +409,36 @@ namespace
         return std::sqrt(dx * dx + dy * dy);
     }
 
-    // Is there a way on the ground from the bot to this place? Asked once when a group takes
-    // a boss as where it goes. (A way that ends before the place counts: it brings the group nearer.)
-    bool hasWayTo(Player& bot, Bots::RoutePoint const& point)
+    // The way on the ground from the bot to this place, in yards. `isWhole`: it gets there;
+    // else the way ends before it, and what is left is counted twice in a straight line.
+    // `isNone`: there is none at all. One question to the path finder, not asked at every look.
+    float wayLength(Player& bot, Bots::RoutePoint const& point, bool& isWhole, bool& isNone)
     {
         PathGenerator path(&bot);
         path.calculatePath(point.x, point.y, point.z);
-        return (path.getPathType() & PATHFIND_NOPATH) == 0;
+
+        const uint32_t type = static_cast<uint32_t>(path.getPathType());
+        isNone = (type & PATHFIND_NOPATH) != 0;
+        isWhole = !isNone && (type & (PATHFIND_INCOMPLETE | PATHFIND_SHORT)) == 0;
+
+        const auto& points = path.getPath();
+        float length = 0.0f;
+        for (size_t i = 1; i < points.size(); ++i)
+        {
+            const float dx = points[i].x - points[i - 1].x;
+            const float dy = points[i].y - points[i - 1].y;
+            const float dz = points[i].z - points[i - 1].z;
+            length += std::sqrt(dx * dx + dy * dy + dz * dz);
+        }
+
+        if (!isWhole && !points.empty())
+        {
+            const float dx = point.x - points.back().x;
+            const float dy = point.y - points.back().y;
+            length += 2.0f * std::sqrt(dx * dx + dy * dy);
+        }
+
+        return length;
     }
 
     // The healer of its group stands near and has mana to spare: a hurt member is healed
@@ -1598,6 +1585,19 @@ void BotMgr::update(uint32_t diff)
                 sLogger.info("TestBots : walking speed of the one who goes first: toward a boss {} yards a minute, otherwise {} (a run is about 420), stood still in {} % of its walking time",
                     totals.walkMeasure[2] != 0 ? totals.walkMeasure[0] * 6000 / totals.walkMeasure[2] : 0, totals.walkMeasure[3] != 0 ? totals.walkMeasure[1] * 6000 / totals.walkMeasure[3] : 0,
                     totals.walkMeasure[2] + totals.walkMeasure[3] != 0 ? totals.walkMeasure[4] * 100 / (totals.walkMeasure[2] + totals.walkMeasure[3]) : 0);
+                sLogger.info("TestBots : aims ended: boss killed {}, at its place without a fight {}, not nearer {}, walked four minutes {} | taken with a whole way {}, with a cut way {} | yards walked toward a boss {}, nearer to it by {} | seconds walked back: to rest {}, for a member behind {}",
+                    totals.aimEnds[0], totals.aimEnds[1], totals.aimEnds[2], totals.aimEnds[3], totals.aimEnds[5], totals.aimEnds[6], totals.walkMeasure[0] / 10, totals.aimGain / 10, totals.turnBacks[0], totals.turnBacks[1]);
+                {
+                    WalkSample sample;
+                    {
+                        std::lock_guard lock(m_sampleMutex);
+                        sample = m_sample;
+                    }
+
+                    if (sample.guid != 0)
+                        sLogger.info("TestBots : one group: first one {}, map {}, minute {} of its visit, pulls {}, bosses killed {}, goes to place {} (boss {}), way {:.0f} yards, straight {:.0f}, stands at {:.0f} {:.0f} {:.0f}",
+                            sample.guid, sample.mapId, sample.visitMs / 60000, sample.pulls, sample.kills, sample.aim, sample.entry, sample.way, sample.straight, sample.x, sample.y, sample.z);
+                }
                 sLogger.info("TestBots : wipes after which a member came back to life by itself and nobody ran back: {}, not done as enemies stood too near: {}",
                     totals.selfRises[0], totals.selfRises[1]);
                 sLogger.info("TestBots : waiting for members: eating {} %, dead {} %, behind {} %, not in the dungeon {} %, in a fight elsewhere {} %, for a creature that walks by {} % of the group time (resting is the one who goes first itself)",
@@ -1717,6 +1717,11 @@ Totals BotMgr::getTotals() const
     totals.attackerStanding = m_attackerStanding.load();
     totals.membersSummoned = m_membersSummoned.load();
     totals.walkSkips = m_walkSkips.load();
+    for (size_t i = 0; i < totals.aimEnds.size(); ++i)
+        totals.aimEnds[i] = m_aimEnds[i].load();
+    totals.aimGain = m_aimGain.load();
+    totals.turnBacks[0] = m_turnBacks[0].load();
+    totals.turnBacks[1] = m_turnBacks[1].load();
     for (size_t i = 0; i < totals.pullEnds.size(); ++i)
         totals.pullEnds[i] = m_pullEnds[i].load();
     for (size_t i = 0; i < totals.walkMeasure.size(); ++i)
@@ -3275,6 +3280,12 @@ void BotMgr::clearDungeonVisit(BotState& state)
     state.routeTimer = 0;
     state.routeBest = 0.0f;
     state.routeAims = false;
+    state.routeAim = 0xFFFF;
+    state.aimLastFor = 0xFFFF;
+    state.aimWalked = 0;
+    state.aimAskedAt = 0;
+    state.aimWay = 0.0f;
+    state.aimWayBest = 0.0f;
     state.pullGuid = 0;
     state.pullUnfought = false;
     state.pullRepeats = 0;
@@ -4350,7 +4361,10 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
             // It waits where no pack sees the group: where it stands when that is so, else
             // back the way it came. (Not away from its dead, and not out of a fight.)
             if ((need == GroupNeed::Rest || need == GroupNeed::Apart) && retreatToRest(bot, state, GroupLookTime))
+            {
+                ++m_turnBacks[need == GroupNeed::Rest ? 0 : 1];
                 return;
+            }
 
             // (it stops when it was on its way; a walk back of the look before is left alone)
             if (wasWalking && !bot.movespline->Finalized())
@@ -4375,7 +4389,8 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
     if (Bots::DungeonRoute const* route = s_world.routeOf(bot.GetMapId()))
     {
         bool isBossLeft = false;
-        state.routeAims = hasBossAim(bot.GetPosition(), state, *route, isBossLeft);
+        state.routeAims = chooseAim(bot, state, *route, isBossLeft);
+        noteWalkSample(bot, state, *route);
         if (!isBossLeft && route->bosses != 0 && state.bossKills != 0)
             state.lastBossKilled = true;
     }
@@ -4632,6 +4647,157 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
     }
 }
 
+// Where the group goes: to the boss it has chosen, until that one is dead, is not at its
+// place or has no way. A new one is chosen by the length of the way to it on the ground,
+// asked once for each of the nearest that are left: the nearest in a straight line can stand
+// behind a wall, and one chosen anew at every look changes with every corner of the way.
+// true: it has one to go to. `isBossLeft`: a boss it knows of is still to kill.
+bool BotMgr::chooseAim(Player& bot, BotState& state, Bots::DungeonRoute const& route, bool& isBossLeft)
+{
+    isBossLeft = false;
+
+    struct Choice
+    {
+        size_t index;
+        float straight;
+    };
+    thread_local std::vector<Choice> s_choices;
+    s_choices.clear();
+
+    const LocationVector own = bot.GetPosition();
+    const size_t count = std::min(route.points.size(), Bots::DungeonRoute::Limit);
+    bool keepsAim = false;
+    for (size_t i = 0; i < count; ++i)
+    {
+        Bots::RoutePoint const& point = route.points[i];
+        const uint64_t bit = uint64_t{ 1 } << (i % 64);
+        if (!point.boss || ((state.routeKilled[i / 64] | state.routeMissing[i / 64]) & bit) != 0)
+            continue;
+
+        isBossLeft = true;
+        if (((state.routeDone[i / 64] | state.routeSeen[i / 64]) & bit) != 0)
+            continue;
+
+        // (at its place: what is there is found by looking around, see findPull())
+        const float dx = point.x - own.x;
+        const float dy = point.y - own.y;
+        const float flat = std::sqrt(dx * dx + dy * dy);
+        const float height = std::fabs(point.z - own.z);
+        if (flat < RouteReach && height < RouteReachHeight)
+            continue;
+
+        if (i == state.routeAim)
+            keepsAim = true;
+        else if (i != state.aimBlocked)
+            s_choices.push_back({ i, flat + 3.0f * height });
+    }
+
+    if (keepsAim)
+        return true;
+
+    // the one it had is dead, or the group stands at its place
+    if (state.routeAim < count)
+    {
+        const size_t had = state.routeAim;
+        ++m_aimEnds[(state.routeKilled[had / 64] & (uint64_t{ 1 } << (had % 64))) != 0 ? 0 : 1];
+        state.routeAim = 0xFFFF;
+        state.aimAskedAt = 0;
+    }
+
+    if (s_choices.empty())
+        return false;
+
+    // (none of them had a way a moment ago)
+    const uint32_t now = Util::getMSTime();
+    if (state.aimAskedAt != 0 && now - state.aimAskedAt < AimAskEvery)
+        return false;
+
+    state.aimAskedAt = std::max<uint32_t>(now, 1);
+
+    const size_t asked = std::min(s_choices.size(), AimChoices);
+    std::partial_sort(s_choices.begin(), s_choices.begin() + static_cast<std::ptrdiff_t>(asked), s_choices.end(), [](Choice const& left, Choice const& right) { return left.straight < right.straight; });
+
+    // a way that gets there before one that ends before the boss, then the shorter one
+    size_t best = count;
+    float bestLength = 0.0f;
+    bool bestIsWhole = false;
+    for (size_t k = 0; k < asked; ++k)
+    {
+        bool isWhole = false;
+        bool isNone = false;
+        const float length = wayLength(bot, route.points[s_choices[k].index], isWhole, isNone);
+        if (isNone)
+            continue;
+
+        if (best == count || (isWhole && !bestIsWhole) || (isWhole == bestIsWhole && length < bestLength))
+        {
+            best = s_choices[k].index;
+            bestLength = length;
+            bestIsWhole = isWhole;
+        }
+    }
+
+    if (best != count)
+    {
+        state.routeAim = static_cast<uint16_t>(best);
+        state.aimLastFor = 0xFFFF;
+        state.aimWalked = 0;
+        state.aimWay = bestLength;
+        state.aimWayBest = bestIsWhole ? bestLength : 0.0f;
+        ++m_aimStats[0];
+        ++m_aimEnds[bestIsWhole ? 5 : 6];
+        return true;
+    }
+
+    // No way to any of them: the nearest one is cleared toward, see walkRoute().
+    if (state.aimBlocked >= count)
+    {
+        state.aimBlocked = static_cast<uint16_t>(s_choices.front().index);
+        ++m_aimStats[1];
+    }
+
+    return false;
+}
+
+// One group is watched for the log: the first one that asks, and another one when that one
+// has not looked for a while. What it writes is read by the thread that writes the log.
+void BotMgr::noteWalkSample(Player& bot, BotState const& state, Bots::DungeonRoute const& route)
+{
+    const uint32_t now = Util::getMSTime();
+    const uint32_t own = bot.getGuidLow();
+    const uint32_t watched = m_sampleGuid.load();
+    if (watched != own)
+    {
+        if (watched != 0 && now - m_sampleSeen.load() < 10000)
+            return;
+
+        m_sampleGuid.store(own);
+    }
+
+    m_sampleSeen.store(now);
+
+    WalkSample sample;
+    sample.guid = own;
+    sample.mapId = bot.GetMapId();
+    sample.x = bot.GetPositionX();
+    sample.y = bot.GetPositionY();
+    sample.z = bot.GetPositionZ();
+    sample.visitMs = state.visitStartedAt != 0 ? now - state.visitStartedAt : 0;
+    sample.pulls = state.visitPulls;
+    sample.kills = state.bossKills;
+    if (state.routeAim < route.points.size())
+    {
+        Bots::RoutePoint const& point = route.points[state.routeAim];
+        sample.aim = state.routeAim;
+        sample.entry = point.entry;
+        sample.way = state.aimWay;
+        sample.straight = std::sqrt((point.x - sample.x) * (point.x - sample.x) + (point.y - sample.y) * (point.y - sample.y));
+    }
+
+    std::lock_guard lock(m_sampleMutex);
+    m_sample = sample;
+}
+
 bool BotMgr::walkRoute(Player& bot, BotState& state, Bots::DungeonRoute const& route)
 {
     const LocationVector own = bot.GetPosition();
@@ -4672,6 +4838,7 @@ bool BotMgr::walkRoute(Player& bot, BotState& state, Bots::DungeonRoute const& r
 
             // (from here there may be a way to the boss that had none)
             state.aimBlocked = 0xFFFF;
+            state.aimAskedAt = 0;
             continue;
         }
 
@@ -4680,7 +4847,8 @@ bool BotMgr::walkRoute(Player& bot, BotState& state, Bots::DungeonRoute const& r
             state.routeSeen[i / 64] |= bit;
 
         const float measure = flat + 3.0f * height + (waitsForBoss && (wasSeen || isReached) ? 100000.0f : 0.0f);
-        if (waitsForBoss && measure < 100000.0f && (aim == count || measure < aimMeasure))
+        // (the boss it goes to is chosen in chooseAim(), and the one it clears toward)
+        if (waitsForBoss && measure < 100000.0f && (i == state.routeAim || (state.routeAim >= count && i == state.aimBlocked)))
         {
             aim = i;
             aimMeasure = measure;
@@ -4713,19 +4881,6 @@ bool BotMgr::walkRoute(Player& bot, BotState& state, Bots::DungeonRoute const& r
     state.routeAims = false;
     if (aim != count)
     {
-        if (aim != state.aimBlocked && state.routeTarget != aim)
-        {
-            if (hasWayTo(bot, route.points[aim]))
-            {
-                ++m_aimStats[0];
-            }
-            else
-            {
-                state.aimBlocked = static_cast<uint16_t>(aim);
-                ++m_aimStats[1];
-            }
-        }
-
         if (aim != state.aimBlocked)
         {
             state.routeAims = true;
@@ -4733,6 +4888,43 @@ bool BotMgr::walkRoute(Player& bot, BotState& state, Bots::DungeonRoute const& r
             nextMeasure = aimMeasure;
             nextIsBack = false;
             second = count;
+
+            // (how much nearer the walk brought it, for the log)
+            const float gained = state.aimLast - aimMeasure;
+            if (state.aimLastFor == aim && std::fabs(gained) < 50.0f)
+                m_aimGain += static_cast<int64_t>(gained * 10.0f);
+
+            state.aimLastFor = static_cast<uint16_t>(aim);
+            state.aimLast = aimMeasure;
+
+            // A walk that does not arrive: after minutes of it the boss is taken for one
+            // without a way, whatever the single steps looked like.
+            state.aimWalked += GroupLookTime;
+            if (state.aimWalked >= AimWalkLimit)
+            {
+                state.aimBlocked = static_cast<uint16_t>(aim);
+                state.routeAim = 0xFFFF;
+                state.routeTarget = 0xFFFF;
+                state.routeAims = false;
+                state.aimAskedAt = 0;
+                ++m_aimEnds[3];
+                return true;
+            }
+
+            // Nearer is what has less way left, not what is nearer through a wall: asked now
+            // and then, and a way that got shorter is progress like a shorter straight line.
+            if (state.aimWalked % AimWayEvery == 0)
+            {
+                bool isWhole = false;
+                bool isNone = false;
+                state.aimWay = wayLength(bot, route.points[aim], isWhole, isNone);
+                if (isWhole && (state.aimWayBest == 0.0f || state.aimWay + 5.0f < state.aimWayBest))
+                {
+                    state.aimWayBest = state.aimWay;
+                    state.routeTimer = 0;
+                    state.progressTimer = 0;
+                }
+            }
         }
         else
         {
@@ -4834,8 +5026,11 @@ bool BotMgr::walkRoute(Player& bot, BotState& state, Bots::DungeonRoute const& r
             if (state.routeAims)
             {
                 state.aimBlocked = static_cast<uint16_t>(next);
+                state.routeAim = 0xFFFF;
+                state.aimAskedAt = 0;
                 state.routeTarget = 0xFFFF;
                 ++m_aimStats[bot.movespline->Finalized() ? 2 : 3];
+                ++m_aimEnds[2];
                 return true;
             }
 

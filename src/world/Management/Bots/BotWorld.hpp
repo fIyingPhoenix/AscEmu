@@ -81,6 +81,7 @@ namespace Bots
         float y = 0.0f;
         float z = 0.0f;
         bool boss = false;      // a boss stands here
+        uint32_t entry = 0;     // ... this one
     };
 
     /// The places of an instance where creatures stand, from its spawns. A group walks from
