@@ -239,6 +239,14 @@ namespace Bots
         bool dungeonQuit = false;           // the dungeon is finished or given up: on the way out
         uint32_t dungeonPause = 0;          // leader: ms outside before the party goes in again
         bool dungeonReset = false;          // leader: the dungeon is reset before the party goes in again
+        bool leadWalking = false;           // the one who goes first walked on at its last look
+        bool addsCounted = false;           // ... more came into the fight of its pull than it had counted: told once
+        std::array<LocationVector, 4> crumbs{}; // where it has walked in the dungeon: the way back to a place to rest
+        uint8_t crumbNext = 0;
+        uint8_t crumbCount = 0;
+        uint32_t retreatTimer = 0;          // ms it has walked back before a rest
+        uint32_t fleeLookAt = 0;            // ms time of its last look for a creature that runs away
+        uint32_t summonAt = 0;              // leader: ms time it last called its members to the door, 0: never
 
         // what the memory of the bots is told and asked, see BotMemory.hpp
         uint32_t visitStartedAt = 0;        // the one who goes first: ms time of its first look in this visit, 0: none yet
@@ -325,6 +333,16 @@ namespace Bots
         uint64_t placesSkipped = 0;         // places in a dungeon a group left out after it had wiped there too often
         uint64_t pulls = 0;                 // packs a group in a dungeon pulled
         uint64_t unplannedFights = 0;       // fights in a dungeon that began without a pull
+        uint64_t unplannedResting = 0;      // ... while the group stood
+        uint64_t unplannedWalking = 0;      // ... while it walked
+        uint64_t unplannedAdds = 0;         // pulls into which more creatures came than the pack had
+        uint64_t firstTank = 0;             // fights without a pull: who was attacked, the tank
+        uint64_t firstHealer = 0;
+        uint64_t firstDamage = 0;
+        uint64_t firstPet = 0;
+        uint64_t attackerPatrol = 0;        // ... and by a creature that walks around
+        uint64_t attackerStanding = 0;      // ... or by one that stands at its place
+        uint64_t membersSummoned = 0;       // members a party called to the door of its dungeon
         uint64_t wipes = 0;                 // times a whole group died in a dungeon
         uint64_t bossKills = 0;             // bosses that groups killed
         uint64_t bossPulls = 0;             // bosses that groups pulled
@@ -515,6 +533,12 @@ private:
     bool walkToDoor(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     void setMounted(Player& bot, Bots::BotState& state, bool mounted);
     void bringPet(Player& bot, const LocationVector& to) const;
+    void updatePet(Player& bot, Bots::BotState const& state, Unit* victim) const;
+    void noteUnplannedFight(Player& bot, Bots::BotState const& state);
+    [[nodiscard]] uint32_t countGroupFight(Player& bot, Bots::BotState const& state) const;
+    void noteCrumb(Player& bot, Bots::BotState& state) const;
+    bool retreatToRest(Player& bot, Bots::BotState& state, uint32_t thinkTime);
+    void summonMembers(Player& bot, Bots::BotState& state);
     void setSitting(Player& bot, Bots::BotState& state, bool sitting);
     void chatter(Player& bot, Bots::BotState& state);
     uint32_t usedBackpackSlots(Player& bot) const;
@@ -571,6 +595,16 @@ private:
     std::atomic<uint64_t> m_dungeonEntries = 0;
     std::atomic<uint64_t> m_pulls = 0;
     std::atomic<uint64_t> m_unplannedFights = 0;
+    std::atomic<uint64_t> m_unplannedResting = 0;
+    std::atomic<uint64_t> m_unplannedWalking = 0;
+    std::atomic<uint64_t> m_unplannedAdds = 0;
+    std::atomic<uint64_t> m_firstTank = 0;
+    std::atomic<uint64_t> m_firstHealer = 0;
+    std::atomic<uint64_t> m_firstDamage = 0;
+    std::atomic<uint64_t> m_firstPet = 0;
+    std::atomic<uint64_t> m_attackerPatrol = 0;
+    std::atomic<uint64_t> m_attackerStanding = 0;
+    std::atomic<uint64_t> m_membersSummoned = 0;
     std::atomic<uint64_t> m_wipes = 0;
     std::atomic<uint64_t> m_bossKills = 0;
     std::atomic<uint64_t> m_bossPulls = 0;

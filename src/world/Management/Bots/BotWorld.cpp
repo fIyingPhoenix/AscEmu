@@ -590,7 +590,11 @@ namespace Bots
                 dungeon.door = LocationVector(door->x, door->y, door->z, 0.0f);
                 dungeon.hasDoor = distance2d(dungeon.door, dungeon.outside) <= DoorRange;
             }
-            dungeon.level = std::max({ levels[levels.size() / 2] + (raid ? RaidLevelsAbove : 2u), info.minlevel, entrance->requiredLevel });
+            // A dungeon: by its higher creatures, not by the middle one. The second half of a
+            // dungeon stands above the first, and a group below it is seen from further away
+            // and misses more.
+            const uint32_t groupLevel = raid ? levels[levels.size() / 2] + RaidLevelsAbove : levels[std::min(levels.size() - 1, levels.size() * 85 / 100)] + 2u;
+            dungeon.level = std::max({ groupLevel, info.minlevel, entrance->requiredLevel });
             // the creatures of the last dungeons and raids are above the highest player level
             if (dungeon.level > levelCap + (raid ? 0u : 5u))
             {
