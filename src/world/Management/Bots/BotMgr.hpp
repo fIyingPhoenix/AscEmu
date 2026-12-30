@@ -247,6 +247,10 @@ namespace Bots
         uint32_t retreatTimer = 0;          // ms it has walked back before a rest
         uint32_t fleeLookAt = 0;            // ms time of its last look for a creature that runs away
         uint32_t summonAt = 0;              // leader: ms time it last called its members to the door, 0: never
+        LocationVector pullFrom;            // the tank: where it stood when it chose its pull, the pack is brought there
+        bool pullBackArmed = false;         // ... and it goes back there when the pack has seen it
+        uint32_t pullBackUntil = 0;         // ... ms time until which it does so, 0: not on its way back
+        uint8_t skippedWipes = 0;           // wipes of this visit next to a place the group has left out
 
         // what the memory of the bots is told and asked, see BotMemory.hpp
         uint32_t visitStartedAt = 0;        // the one who goes first: ms time of its first look in this visit, 0: none yet
@@ -352,6 +356,9 @@ namespace Bots
         uint64_t wipesAtTrash = 0;          // ... in a fight the group began with other creatures
         uint64_t wipesWalking = 0;          // ... in a fight the group did not begin
         uint64_t dungeonsBossesLeft = 0;    // dungeons a party left with a boss dead and others alive
+        uint64_t leftNearSkipped = 0;       // ... after wipes next to a place it had left out
+        uint64_t leftWipeLimit = 0;         // ... with every other place done and one left out after its wipes
+        uint64_t leftNoPlace = 0;           // ... with every place done and none left out
         uint32_t finderQueued = 0;          // bots that wait in the queue of the dungeon finder right now
         uint64_t dungeonsFinished = 0;      // dungeons that a party of the bots finished
         uint64_t dungeonsGivenUp = 0;       // dungeons that a party of the bots gave up
@@ -614,6 +621,9 @@ private:
     std::atomic<uint64_t> m_wipesAtTrash = 0;
     std::atomic<uint64_t> m_wipesWalking = 0;
     std::atomic<uint64_t> m_dungeonsBossesLeft = 0;
+    std::atomic<uint64_t> m_leftNearSkipped = 0;
+    std::atomic<uint64_t> m_leftWipeLimit = 0;
+    std::atomic<uint64_t> m_leftNoPlace = 0;
     std::atomic<uint64_t> m_placesSkipped = 0;
     std::atomic<uint64_t> m_dungeonsFinished = 0;
     std::atomic<uint64_t> m_dungeonsGivenUp = 0;
