@@ -19,6 +19,8 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/Packets/SmsgPartyMemberStatsFull.h"
 #include "Server/Packets/SmsgPartyMemberStats.h"
 #include "Server/WorldSession.h"
+#include "Management/Group.h"
+#include "Management/MeetingStone/MeetingStoneGroupQueue.hpp"
 #include "Management/ObjectMgr.hpp"
 #include "Map/Management/MapMgr.hpp"
 #include "Map/Maps/WorldMap.hpp"
@@ -55,6 +57,21 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/Packets/SmsgGroupRolePollInform.h"
 
 using namespace AscEmu::Packets;
+
+namespace
+{
+    // The group can be gone after the removal, the meeting stone queue only gets its id
+    void removeGroupMember(Group& group, Player& member, bool isKicked)
+    {
+        const uint32_t groupId = group.GetID();
+        const bool isLeader = group.GetLeader() == member.getPlayerInfo();
+
+        group.RemovePlayer(member.getPlayerInfo());
+
+        if (WoW::isServerExpansion(WoW::Expansion::_Vanilla))
+            sMeetingStoneGroupQueue.onMemberRemoved(groupId, member.getGuidLow(), isLeader, isKicked);
+    }
+}
 
 
 void WorldSession::sendEmptyGroupList(Player* player)
@@ -333,7 +350,7 @@ void WorldSession::handleGroupUninviteOpcode(WorldPacket& recvPacket)
 
     const auto group = _player->getGroup();
     if (group)
-        group->RemovePlayer(uninvitePlayer->getPlayerInfo());
+        removeGroupMember(*group, *uninvitePlayer, uninvitePlayer != _player);
 }
 
 void WorldSession::handleGroupUninviteGuidOpcode(WorldPacket& recvPacket)
@@ -373,7 +390,7 @@ void WorldSession::handleGroupUninviteGuidOpcode(WorldPacket& recvPacket)
 
     const auto group = _player->getGroup();
     if (group)
-        group->RemovePlayer(uninvitePlayer->getPlayerInfo());
+        removeGroupMember(*group, *uninvitePlayer, uninvitePlayer != _player);
 }
 
 void WorldSession::handleGroupDisbandOpcode(WorldPacket& /*recvPacket*/)
@@ -385,7 +402,7 @@ void WorldSession::handleGroupDisbandOpcode(WorldPacket& /*recvPacket*/)
     if (group->getGroupType() & GROUP_TYPE_BG)
         return;
 
-    group->RemovePlayer(_player->getPlayerInfo());
+    removeGroupMember(*group, *_player, false);
 }
 
 void WorldSession::handleMinimapPingOpcode(WorldPacket& recvPacket)

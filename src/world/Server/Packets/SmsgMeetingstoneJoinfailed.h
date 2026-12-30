@@ -10,13 +10,8 @@ This file is released under the MIT license. See README-MIT for more information
 
 namespace AscEmu::Packets
 {
-    // Sent in response to CMSG_LFG_SET_AUTOJOIN/CMSG_LFM_SET_AUTOFILL (TBC) when the player's
-    // current group state doesn't allow it (not leader, raid group, or already full).
-    //
-    // Wire format and reason values verified identical for both Classic and TBC, though Classic
-    // triggers it from CMSG_MEETINGSTONE_JOIN instead. Gated to TBC only below because that's the
-    // only side AscEmu currently wires up - Classic's own CMSG_MEETINGSTONE_JOIN handler
-    // (group+area-id queueing) is not implemented.
+    // The state of the group does not allow to queue: not the leader, a raid or already full.
+    // Answers CMSG_MEETINGSTONE_JOIN in 1.x, CMSG_LFG_SET_AUTOJOIN and CMSG_LFM_SET_AUTOFILL in 2.x.
     enum class MeetingstoneJoinFailReason : uint8_t
     {
         None         = 0,
@@ -45,7 +40,7 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (!m_protocol.isTbc())
+            if (!m_protocol.isTbc() && !m_protocol.isClassic())
                 return false;
 
             packet << static_cast<uint8_t>(reason);

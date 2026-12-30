@@ -27,6 +27,8 @@
 #include "Objects/Item.hpp"
 #include "Exceptions/PlayerExceptions.hpp"
 #include "Management/LFG/RaidBrowser.hpp"
+#include "Management/MeetingStone/MeetingStoneGroupQueue.hpp"
+#include "Management/MeetingStone/MeetingStoneMgr.hpp"
 #include "Management/ItemInterface.h"
 #include "Management/Battleground/Battleground.hpp"
 #include "Storage/MySQLDataStore.hpp"
@@ -353,6 +355,9 @@ void WorldSession::LogoutPlayer(bool Save)
 
         if (_player->m_isQueuedForBg)
             sBattlegroundManager.removePlayerFromQueues(_player);
+
+        if (WoW::isServerExpansion(WoW::Expansion::_Vanilla))
+            sMeetingStoneGroupQueue.onLogout(_player->getGuidLow());
 
         // Repop or Resurrect and remove from battlegrounds
         if (_player->m_bg)
@@ -1088,17 +1093,8 @@ void WorldSession::registerOpcodeHandler()
     registry.registerOpcode(CMSG_DF_GET_SYSTEM_INFO, &WorldSession::handleLfgLockInfoOpcode, false, false, false, false, false, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_DF_GET_JOIN_STATUS, &WorldSession::handleLfgGetStatusOpcode, false, false, false, false, false, true, true, true, true, true, true, true);
 
-    // Meeting Stone "Looking For Group" matchmaking - TBC ONLY, do not confuse with the WotLK+
-    // Dungeon Finder above.
-    //
-    // Verified independently for both Classic and TBC (not just assumed identical): Classic's
-    // meeting stones use a completely different, simpler mechanic - the whole group queues by
-    // area id via CMSG_MEETINGSTONE_JOIN/LEAVE/INFO. TBC replaced that with the per-player
-    // LFG(3 slots)/LFM slot system below (CMSG_SET_LOOKING_FOR_GROUP etc.) and stopped handling
-    // CMSG_MEETINGSTONE_JOIN/LEAVE/CHEAT entirely - CMSG_MEETINGSTONE_INFO survives only as an
-    // empty logging stub, which is what handleMeetingstoneInfoOpcode replicates. Classic's own
-    // group+area-id system is not implemented here and is out of scope for this opcode-warning
-    // fix - none of the below is registered for Classic.
+    // Group search before the dungeon finder. 1.x: a party or player queues for the area of a meeting
+    // stone (JOIN, LEAVE, INFO). 2.x: up to three slots of a player, or one search of a leader.
     registry.registerOpcode(CMSG_SET_LOOKING_FOR_GROUP, &WorldSession::handleSetLookingForGroupOpcode, false, true, false, false, false);
     registry.registerOpcode(CMSG_CLEAR_LOOKING_FOR_GROUP, &WorldSession::handleClearLookingForGroupOpcode, false, true, false, false, false);
     registry.registerOpcode(CMSG_SET_LOOKING_FOR_MORE, &WorldSession::handleSetLookingForMoreOpcode, false, true, false, false, false);
@@ -1108,7 +1104,7 @@ void WorldSession::registerOpcodeHandler()
     registry.registerOpcode(CMSG_LFM_SET_AUTOFILL, &WorldSession::handleLfmSetAutoFillOpcode, false, true, false, false, false);
     registry.registerOpcode(CMSG_LFM_CLEAR_AUTOFILL, &WorldSession::handleLfmClearAutoFillOpcode, false, true, false, false, false);
     registry.registerOpcode(CMSG_MEETINGSTONE_INFO, &WorldSession::handleMeetingstoneInfoOpcode, true, true, false, false, false);
-    // 1.x: the queue of the meeting stones is not kept, leaving it is answered with the state without a queue
+    registry.registerOpcode(CMSG_MEETINGSTONE_JOIN, &WorldSession::handleMeetingStoneJoinOpcode, true, false, false, false, false);
     registry.registerOpcode(CMSG_MEETINGSTONE_LEAVE, &WorldSession::handleMeetingStoneLeaveOpcode, true, false, false, false, false);
     registry.registerOpcode(CMSG_ACCEPT_LFG_MATCH, &WorldSession::handleAcceptLfgMatchOpcode, false, true, false, false, false);
     registry.registerOpcode(CMSG_DECLINE_LFG_MATCH, &WorldSession::handleDeclineLfgMatchOpcode, false, true, false, false, false);

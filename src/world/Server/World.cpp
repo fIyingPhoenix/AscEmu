@@ -11,6 +11,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Management/AuctionMgr.hpp"
 #include "Management/CalendarMgr.hpp"
 #include "Management/LFG/LFGMgr.hpp"
+#include "Management/MeetingStone/MeetingStoneGroupQueue.hpp"
 #include "Management/MeetingStone/MeetingStoneMgr.hpp"
 #include "Management/Loot/LootMgr.hpp"
 #include "Management/WordFilter.hpp"
@@ -149,6 +150,7 @@ void World::finalize()
 
     sLogger.info("MeetingStoneQueue : ~MeetingStoneQueue()");
     sMeetingStoneQueue.finalize();
+    sMeetingStoneGroupQueue.finalize();
 
     sLogger.info("ChannelMgr : ~ChannelMgr()");
     sChannelMgr.finalize();
@@ -851,7 +853,7 @@ bool World::setInitialWorldSettings()
     sLfgMgr.LoadRewards();
 
 
-    // the meeting stone queue of 2.x, the 1.x queue by group and area is not implemented
+    // the group search of 2.x, the queue of 1.x starts empty
     if (WoW::isServerContent(WoW::Expansion::_TBC))
     {
         sMeetingStoneQueue.initialize();
@@ -1152,6 +1154,8 @@ void World::logEntitySize()
 void World::Update(unsigned long timePassed)
 {
     sLfgMgr.Update(static_cast<uint32_t>(timePassed));
+    if (WoW::isServerExpansion(WoW::Expansion::_Vanilla))
+        sMeetingStoneGroupQueue.update(static_cast<uint32_t>(timePassed));
     mEventableObjectHolder->Update(static_cast<uint32_t>(timePassed));
     sAuctionMgr.update();
     updateQueuedSessions(static_cast<uint32_t>(timePassed));

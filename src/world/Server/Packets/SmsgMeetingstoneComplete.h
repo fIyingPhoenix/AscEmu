@@ -9,9 +9,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 namespace AscEmu::Packets
 {
-    // TBC-only, opcode-only packet: the meeting-stone LFG/LFM queue for this player is done
-    // (matched into a full group). Classic never sends this opcode - it reports queue status
-    // entirely through SMSG_MEETINGSTONE_SETQUEUE's richer status enum instead.
+    // The queue has found the members, no content.
     class SmsgMeetingstoneComplete : public ManagedPacket
     {
     public:
@@ -22,7 +20,7 @@ namespace AscEmu::Packets
     protected:
         bool internalSerialise(WorldPacket& /*packet*/) override
         {
-            return m_protocol.isTbc();
+            return m_protocol.isTbc() || m_protocol.isClassic();
         }
     };
 }
