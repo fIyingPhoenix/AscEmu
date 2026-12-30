@@ -9,6 +9,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Logging/Logger.hpp"
 #include "Management/ItemInterface.h"
 #include "Management/ItemProperties.hpp"
+#include "Management/ObjectMgr.hpp"
 #include "Map/Maps/BaseMap.hpp"
 #include "Map/Maps/WorldMap.hpp"
 #include "Map/Visibility/SpatialIndex.hpp"
@@ -217,6 +218,25 @@ void BotFood::build()
 
     m_isBuilt = true;
     sLogger.info("TestBots : food: {} items to eat or drink, {} of them sold by vendors, {} spells that make them", m_items.size(), m_sold.size(), m_conjures.size());
+}
+
+bool BotFood::isSoldBy(uint32_t entry) const
+{
+    std::vector<CreatureItem>* sold = sObjectMgr.getVendorList(entry);
+    if (sold == nullptr)
+        return false;
+
+    for (CreatureItem const& offer : *sold)
+    {
+        if (offer.extended_cost != nullptr || offer.max_amount != 0)
+            continue;
+
+        const auto itr = m_items.find(offer.itemid);
+        if (itr != m_items.end() && itr->second.price != 0)
+            return true;
+    }
+
+    return false;
 }
 
 bool BotFood::mayUse(Player& bot, FoodItem const& item) const

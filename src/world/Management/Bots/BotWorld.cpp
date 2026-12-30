@@ -318,6 +318,10 @@ namespace Bots
                     if (town.points.size() < 16)
                         town.points.push_back(spawn->spawnPoint);
 
+                    // (a vendor: what it sells is looked at later, see keepFoodVendors())
+                    if ((properties->NPCFLags & 0x80) != 0 && town.vendors.size() < 48)
+                        town.vendors.emplace_back(spawn->entry, spawn->spawnPoint);
+
                     continue;
                 }
 
@@ -781,6 +785,48 @@ namespace Bots
         }
 
         return nullptr;
+    }
+
+    TownSpot const* BotWorld::nearestFoodTown(uint32_t mapId, LocationVector const& pos, uint32_t teamBit, float maxDistance) const
+    {
+        TownSpot const* found = nullptr;
+        float best = maxDistance;
+
+        for (TownSpot const& town : m_towns)
+        {
+            if (town.mapId != mapId || (town.teams & teamBit) == 0 || town.foodPoints.empty())
+                continue;
+
+            const float distance = distance2d(town.pos, pos);
+            if (distance < best)
+            {
+                best = distance;
+                found = &town;
+            }
+        }
+
+        return found;
+    }
+
+    void BotWorld::keepFoodVendors(bool (*sells)(uint32_t entry))
+    {
+        size_t count = 0;
+        for (TownSpot& town : m_towns)
+        {
+            for (const auto& [entry, pos] : town.vendors)
+            {
+                if (town.foodPoints.size() < 8 && sells(entry))
+                    town.foodPoints.push_back(pos);
+            }
+
+            town.vendors.clear();
+            town.vendors.shrink_to_fit();
+
+            if (!town.foodPoints.empty())
+                ++count;
+        }
+
+        sLogger.info("TestBots : food: {} of {} towns have a vendor of food or drink", count, m_towns.size());
     }
 
     TownSpot const* BotWorld::nearestTown(uint32_t mapId, LocationVector const& pos, uint32_t teamBit, float maxDistance) const

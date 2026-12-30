@@ -13,6 +13,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include <random>
 #include <span>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 class Player;
@@ -46,6 +47,8 @@ namespace Bots
         LocationVector pos;
         uint32_t teams = 0;     // who is welcome
         std::vector<LocationVector> points;   // where its service npcs stand
+        std::vector<LocationVector> foodPoints;     // where its vendors of food and drink stand, see keepFoodVendors()
+        std::vector<std::pair<uint32_t, LocationVector>> vendors;   // its vendors by entry, only until keepFoodVendors()
         uint32_t npcCount = 0;
     };
 
@@ -135,6 +138,13 @@ namespace Bots
         [[nodiscard]] GrindSpot const* pickGrindNear(uint32_t mapId, LocationVector const& pos, uint32_t level, uint32_t teamBit, std::mt19937& rng) const;
         [[nodiscard]] TownSpot const* pickCity(uint32_t teamBit, std::mt19937& rng, int32_t mapId = -1) const;
         [[nodiscard]] TownSpot const* nearestTown(uint32_t mapId, LocationVector const& pos, uint32_t teamBit, float maxDistance) const;
+
+        /// The nearest town with a vendor of food or drink.
+        [[nodiscard]] TownSpot const* nearestFoodTown(uint32_t mapId, LocationVector const& pos, uint32_t teamBit, float maxDistance) const;
+
+        /// World thread, once, after build(): of the vendors of every town those are kept for
+        /// which `sells` says that they sell food or drink.
+        void keepFoodVendors(bool (*sells)(uint32_t entry));
         /// who is welcome at a place: the teams of the towns around it, both when there is none
         [[nodiscard]] uint32_t teamsAround(uint32_t mapId, LocationVector const& pos, float range) const;
         /// the flight masters on the continents, for the travel network

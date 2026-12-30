@@ -139,6 +139,9 @@ namespace Bots
         /// The bot found no town: it does not ask for one again for a while.
         void noteNoTown(BotState& state) const;
 
+        /// A creature with this entry sells food or drink for money, as much as one wants.
+        [[nodiscard]] bool isSoldBy(uint32_t entry) const;
+
         /// 0: not food or drink for this bot, 1: food, 2: drink.
         [[nodiscard]] uint8_t kindFor(Player& bot, uint32_t entry) const;
 

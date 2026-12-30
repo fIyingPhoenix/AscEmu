@@ -779,9 +779,12 @@
 #        the bot, never out of nothing. A bot that hunts alone buys them in
 #        the town where it sells and repairs, and goes there when it runs
 #        low. A bot of a party, a dungeon or raid group, or one that stays in
-#        a city rides to the next town (up to 2500 yards away) when it runs
-#        low, buys there and rides back; its group gathers at the door of its
-#        dungeon meanwhile. In an instance nobody buys anything. A mage makes
+#        a city rides to the next town with a vendor of food or drink (up to
+#        2500 yards away) when it runs low, buys there and rides back, at
+#        most once in half an hour. Its party does not ride along. A dungeon
+#        or raid group does this before it goes in and after it has come out:
+#        while one of the group is inside nobody leaves for food, and in an
+#        instance nobody buys anything. A mage makes
 #        its own and hands some to the members of its group (see
 #        MageConjures). Food and drink a bot loots are kept.
 #        0: no bot uses food or drink. Then a resting bot only gets what the
