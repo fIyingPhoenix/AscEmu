@@ -687,6 +687,7 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.memoryReset = file.getBoolDefault("BotMemory", "Reset", false);
 
         bots.eatAndDrink = file.getBoolDefault("BotFood", "EatAndDrink", true);
+        bots.foodStartStocks = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotFood", "StartStocks", 2), 0, 20));
         bots.foodCount = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotFood", "FoodCount", 20), 0, 200));
         bots.drinkCount = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotFood", "DrinkCount", 20), 0, 200));
         bots.buyAtCount = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotFood", "BuyAtCount", 4), 0, 100));

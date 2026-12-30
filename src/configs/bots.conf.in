@@ -775,12 +775,15 @@
 #        meal ends when the bot is hit or stands up. A class without mana only
 #        eats. A bot that has nothing to eat or drink sits and gets back what
 #        the server gives a sitting player, which is slow.
-#        Where the items come from: a bot that hunts alone buys them from a
-#        vendor in the town where it sells and repairs, and goes there when it
-#        runs low. A bot of a party, a dungeon or raid group, or one that
-#        stays in a city makes no such trips: when it runs low outside of an
-#        instance it pays the vendor price and has them. A mage makes its own
-#        (see MageConjures). Food and drink a bot loots are kept.
+#        Where the items come from: always from a vendor that stands near
+#        the bot, never out of nothing. A bot that hunts alone buys them in
+#        the town where it sells and repairs, and goes there when it runs
+#        low. A bot of a party, a dungeon or raid group, or one that stays in
+#        a city rides to the next town (up to 2500 yards away) when it runs
+#        low, buys there and rides back; its group gathers at the door of its
+#        dungeon meanwhile. In an instance nobody buys anything. A mage makes
+#        its own and hands some to the members of its group (see
+#        MageConjures). Food and drink a bot loots are kept.
 #        0: no bot uses food or drink. Then a resting bot only gets what the
 #        server gives a sitting player, and what FreeRestPercent gives.
 #        Default: 1
@@ -794,20 +797,35 @@
 #        Range 0 - 200. Default: 20
 #
 #    BuyAtCount
-#        A bot with fewer food items or drinks than this buys again: a bot
-#        that hunts alone makes a trip to the next town for it (as it does
-#        with a full backpack), the others pay and have them. A bot never
-#        spends more than half of its money on one kind, and a bot without
-#        money rests without food. 0: nothing is bought, a bot only uses what
-#        it loots.
+#        A bot with fewer food items or drinks than this goes to a vendor
+#        again (see EatAndDrink). It buys the best food and drink for its
+#        level of which it can pay the full count, else the cheapest it may
+#        use, and spends at most 80 percent of its money in one visit. A bot
+#        with less than 1 silver plus 50 copper per level does not go, and
+#        rests without food. 0: nothing is bought, a bot only uses what it
+#        loots.
 #        Range 0 - 100. Default: 4
 #
 #    MageConjures
 #        1: a mage casts its spells that make water and food when it has
 #        fewer than BuyAtCount of them, the best ones it has learned, and
-#        buys none. It makes them for itself only.
+#        buys none. In a party or raid it also looks after its members: when
+#        a bot of its group within 30 yards has fewer than BuyAtCount food or
+#        drinks, the mage makes 10 more than it keeps, walks to within 5
+#        yards of the member and hands up to 10 over. The items leave the
+#        bags of the mage and enter those of the member.
 #        0: a mage buys like everybody else.
 #        Default: 1
+#
+#    StartStocks
+#        A bot does not start poor: a character of its level has earned money
+#        on its way up. When a bot is seen for the first time in a server run
+#        and has less, its money is set to what this many full stocks
+#        (FoodCount of the best food and DrinkCount of the best drink for its
+#        level at vendor price) cost. Only money is given, the food is bought
+#        from vendors. 0: no money is given; then a bot has what it loots and
+#        sells, and most bots rest without food at first.
+#        Range 0 - 20. Default: 2
 #
 #    FreeRestPercent
 #        Percent of its health and of its mana that a resting bot gets with
@@ -825,5 +843,6 @@
          FoodCount       = "20"
          DrinkCount      = "20"
          BuyAtCount      = "4"
+         StartStocks     = "2"
          MageConjures    = "1"
          FreeRestPercent = "0">

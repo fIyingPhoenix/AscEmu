@@ -297,6 +297,7 @@ namespace Bots
 
         // what it eats and drinks, see BotFood.hpp
         FoodState food;
+        bool absentWaited = false;          // the one who goes first: it has waited for who is not in the dungeon, not again before every pack
 
         // its quests, see BotQuest.hpp
         QuestState quest;
@@ -371,7 +372,7 @@ namespace Bots
         uint64_t finishedBossKnown = 0;     // ... of this many that stood on their way
         uint64_t leftBossKills = 0;         // the same for the visits that ended with bosses alive
         uint64_t leftBossKnown = 0;
-        std::array<uint64_t, 6> groupTime{}; // ms of the groups in dungeons: fight, pull, walk, rest, wait, other
+        std::array<uint64_t, 10> groupTime{}; // ms of the groups in dungeons, by what they did: see TimeKind in BotMgr.cpp
         std::array<uint64_t, 3> bossFirstDeaths{}; // wipes at a boss by who died first: tank, healer, damage
         uint32_t finderQueued = 0;          // bots that wait in the queue of the dungeon finder right now
         uint64_t dungeonsFinished = 0;      // dungeons that a party of the bots finished
@@ -538,7 +539,14 @@ private:
     bool walkRoute(Player& bot, Bots::BotState& state, Bots::DungeonRoute const& route);
     void followInDungeon(Player& bot, Bots::BotState& state, Player& guide, uint32_t thinkTime);
     void quitDungeon(Player& bot, Bots::BotState& state);
-    [[nodiscard]] GroupNeed checkGroup(Player& bot, Bots::BotState const& state, bool rested) const;
+    /// what the one who goes first waits for, for the statistics and for how long it waits
+    struct GroupWaitInfo
+    {
+        uint8_t kind = 0;           // what the wait is counted as, see TimeKind in BotMgr.cpp
+        bool isAbsent = false;      // a member is not on the map of the group
+    };
+
+    [[nodiscard]] GroupNeed checkGroup(Player& bot, Bots::BotState const& state, bool rested, GroupWaitInfo* info = nullptr) const;
     [[nodiscard]] Creature* findPull(Player& bot, Bots::BotState& state, Creature*& walkTo);
     void noteBossKill(Player& bot, Bots::BotState& state, Creature& boss);
     void noteBossPull(Bots::BotState& state, uint64_t bossGuid);
@@ -561,6 +569,7 @@ private:
     void noteCrumb(Player& bot, Bots::BotState& state) const;
     bool retreatToRest(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     void summonMembers(Player& bot, Bots::BotState& state);
+    bool foodTrip(Player& bot, Bots::BotState& state);
     void setSitting(Player& bot, Bots::BotState& state, bool sitting);
     void chatter(Player& bot, Bots::BotState& state);
     uint32_t usedBackpackSlots(Player& bot) const;
@@ -643,7 +652,7 @@ private:
     std::atomic<uint64_t> m_finishedBossKnown = 0;
     std::atomic<uint64_t> m_leftBossKills = 0;
     std::atomic<uint64_t> m_leftBossKnown = 0;
-    std::array<std::atomic<uint64_t>, 6> m_groupTime{};         // index: what the group does, see BotMgr.cpp
+    std::array<std::atomic<uint64_t>, 10> m_groupTime{};         // index: what the group does, see BotMgr.cpp
     std::array<std::atomic<uint64_t>, 3> m_bossFirstDeaths{};   // index: tank, healer, damage
     std::atomic<uint64_t> m_placesSkipped = 0;
     std::atomic<uint64_t> m_dungeonsFinished = 0;

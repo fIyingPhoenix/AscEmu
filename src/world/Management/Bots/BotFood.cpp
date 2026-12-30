@@ -12,6 +12,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Map/Maps/BaseMap.hpp"
 #include "Map/Maps/WorldMap.hpp"
 #include "Map/Visibility/SpatialIndex.hpp"
+#include "Movement/MovementManager.h"
 #include "Movement/Spline/MoveSpline.h"
 #include "Objects/Container.hpp"
 #include "Objects/Item.hpp"
@@ -22,6 +23,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Objects/Units/Players/PlayerDefines.hpp"
 #include "Server/World.h"
 #include "Server/WorldConfig.h"
+#include "Server/WorldSession.h"
 #include "Spell/Definitions/AuraEffects.hpp"
 #include "Spell/Definitions/AuraInterruptFlags.hpp"
 #include "Spell/Definitions/PowerType.hpp"
@@ -45,9 +47,22 @@ namespace
 
     constexpr uint32_t StockLookTime = 30000;       // ms between two counts of what a bot carries
     constexpr uint32_t ShopPause = 1800000;         // ms a bot that found nothing to buy does not go shopping again
+    constexpr uint32_t ShopAgain = 600000;          // ms a bot that has bought does not go shopping again
     constexpr uint32_t ConjureLookTime = 20000;     // ms between two looks of a mage at what it has
     constexpr float VendorRange = 80.0f;            // yards around a bot in a town in which it buys
-    constexpr uint32_t SpendPercent = 50;           // of its money a bot spends on one kind at most
+    constexpr uint32_t SpendPercent = 80;           // of its money a bot spends in one visit at most
+    constexpr uint32_t ShareLookTime = 10000;       // ms between two looks of a mage at what its members carry
+    constexpr uint32_t ShareWalkTime = 6000;        // ms a mage walks to a member at most
+    constexpr float ShareWalkRange = 30.0f;         // yards a member may be away for the mage to go to it
+    constexpr float TradeRange = 5.0f;              // yards within which one player hands something to another
+    constexpr uint32_t ShareCount = 10;             // items of a kind a mage hands over at once, and has ready for it
+    constexpr uint32_t MoveIdShare = 0xB076;
+
+    // the money below which a bot does not go shopping
+    uint32_t smallPurse(Player& bot)
+    {
+        return 100u + bot.getLevel() * 50u;
+    }
 
     // wrap-safe: `now` has reached or passed `time`
     bool isReached(uint32_t now, uint32_t time)
@@ -304,6 +319,7 @@ void BotFood::restStep(Player& bot, BotState& state, bool wantsHealth, bool want
             if (Item* item = pick(bot, false, info))
             {
                 const uint32_t spellId = info->spellId;
+                const bool wasReady = bot.cooldownCanCast(item->getItemProperties(), info->spellIndex);
                 if (use(bot, *item, *info))
                 {
                     food.foodSpell = spellId;
@@ -311,10 +327,16 @@ void BotFood::restStep(Player& bot, BotState& state, bool wantsHealth, bool want
                     hasUsed = true;
                     ++m_eaten;
                 }
+                else if ((food.causeCounted & 4) == 0 && !bot.isCastingSpell())
+                {
+                    food.causeCounted |= 4;
+                    ++(wasReady ? m_notUsable : m_onCooldown);
+                }
             }
             else
             {
                 hasNothing = true;
+                noteNothing(bot, food, false);
             }
         }
 
@@ -324,16 +346,23 @@ void BotFood::restStep(Player& bot, BotState& state, bool wantsHealth, bool want
             if (Item* item = pick(bot, true, info))
             {
                 const uint32_t spellId = info->spellId;
+                const bool wasReady = bot.cooldownCanCast(item->getItemProperties(), info->spellIndex);
                 if (use(bot, *item, *info))
                 {
                     food.drinkSpell = spellId;
                     food.stockAt = 0;
                     ++m_drunk;
                 }
+                else if ((food.causeCounted & 4) == 0 && !bot.isCastingSpell())
+                {
+                    food.causeCounted |= 4;
+                    ++(wasReady ? m_notUsable : m_onCooldown);
+                }
             }
             else
             {
                 hasNothing = true;
+                noteNothing(bot, food, true);
             }
         }
 
@@ -355,6 +384,32 @@ void BotFood::restStep(Player& bot, BotState& state, bool wantsHealth, bool want
 
         ++m_freeRestSteps;
     }
+}
+
+// Why the bot has nothing to eat (or to drink), counted once per rest: it carries one that
+// is not for it, it has no money to go shopping, or it has money and did not get to a vendor.
+void BotFood::noteNothing(Player& bot, FoodState& food, bool drink)
+{
+    const uint8_t bit = drink ? uint8_t{ 2 } : uint8_t{ 1 };
+    if ((food.causeCounted & bit) != 0)
+        return;
+
+    food.causeCounted |= bit;
+
+    bool carriesOne = false;
+    forEachCarried(bot, [this, &carriesOne, drink](Item& item)
+    {
+        const auto itr = m_items.find(item.getEntry());
+        if (itr != m_items.end() && (drink ? itr->second.drink : itr->second.food))
+            carriesOne = true;
+    });
+
+    if (carriesOne)
+        ++m_notUsable;
+    else if (bot.getCoinage() < smallPurse(bot) && !(worldConfig.bots.mageConjures && bot.getClass() == MAGE))
+        ++m_noMoney;
+    else
+        ++m_noItem;
 }
 
 void BotFood::refreshStock(Player& bot, BotState& state) const
@@ -386,8 +441,10 @@ bool BotFood::conjureStep(Player& bot, BotState& state)
     food.stockAt = 0;
     refreshStock(bot, state);
 
-    const bool needsDrink = food.drinkHave < worldConfig.bots.buyAtCount;
-    const bool needsFood = food.foodHave < worldConfig.bots.buyAtCount;
+    // (for a member that has none it makes some more than it keeps for itself)
+    const uint32_t enough = worldConfig.bots.buyAtCount + (food.shareWanted ? ShareCount : 0u);
+    const bool needsDrink = food.drinkHave < enough;
+    const bool needsFood = food.foodHave < enough;
     if (!needsDrink && !needsFood)
         return false;
 
@@ -422,13 +479,13 @@ bool BotFood::conjureStep(Player& bot, BotState& state)
     return false;
 }
 
-// `wanted` of them for what the bot can pay, never more than half of its money
-uint32_t BotFood::buy(Player& bot, FoodItem const& item, uint32_t wanted)
+// `wanted` of them, or as many as `budget` copper pay for
+uint32_t BotFood::buy(Player& bot, FoodItem const& item, uint32_t wanted, uint64_t budget)
 {
     if (wanted == 0 || item.price == 0)
         return 0;
 
-    const uint64_t purse = bot.getCoinage() * SpendPercent / 100;
+    const uint64_t purse = std::min<uint64_t>(budget, bot.getCoinage());
     const uint32_t count = static_cast<uint32_t>(std::min<uint64_t>(wanted, purse / item.price));
     if (count == 0)
         return 0;
@@ -462,7 +519,7 @@ bool BotFood::needsShopping(Player& bot, BotState& state)
     const bool isLow = (worldConfig.bots.foodCount != 0 && food.foodHave < limit) || (worldConfig.bots.drinkCount != 0 && usesMana(bot) && food.drinkHave < limit);
 
     // with a purse that pays for a few of them
-    return isLow && bot.getCoinage() >= 100u + bot.getLevel() * 50u;
+    return isLow && bot.getCoinage() >= smallPurse(bot);
 }
 
 void BotFood::noteNoTown(BotState& state) const
@@ -470,27 +527,87 @@ void BotFood::noteNoTown(BotState& state) const
     state.food.shopAgainAt = stamp(Util::getMSTime() + ShopPause);
 }
 
-void BotFood::buyNear(Player& bot, BotState& state)
+void BotFood::noteTrip()
+{
+    ++m_trips;
+}
+
+void BotFood::giveStartMoney(Player& bot) const
+{
+    const uint32_t stocks = worldConfig.bots.foodStartStocks;
+    if (!m_isBuilt || !worldConfig.bots.eatAndDrink || stocks == 0)
+        return;
+
+    // what the best food and the best drink for its level cost at a vendor
+    FoodItem const* bestFood = nullptr;
+    FoodItem const* bestDrink = nullptr;
+    for (FoodItem const& item : m_sold)
+    {
+        if (!mayUse(bot, item))
+            continue;
+
+        if (bestFood == nullptr && item.food)
+            bestFood = &item;
+        if (bestDrink == nullptr && item.drink)
+            bestDrink = &item;
+        if (bestFood != nullptr && bestDrink != nullptr)
+            break;
+    }
+
+    uint64_t stock = 0;
+    if (bestFood != nullptr)
+        stock += uint64_t{ bestFood->price } * worldConfig.bots.foodCount;
+    if (bestDrink != nullptr && usesMana(bot))
+        stock += uint64_t{ bestDrink->price } * worldConfig.bots.drinkCount;
+
+    // (and never less than what a bot goes shopping with)
+    const uint64_t money = std::max<uint64_t>(stock * stocks, smallPurse(bot));
+    if (bot.getCoinage() < money)
+        bot.setCoinage(money);
+}
+
+bool BotFood::buyNear(Player& bot, BotState& state)
 {
     if (!m_isBuilt || !worldConfig.bots.eatAndDrink || bot.getWorldMap() == nullptr)
-        return;
+        return true;
 
     FoodState& food = state.food;
     food.stockAt = 0;
     refreshStock(bot, state);
 
-    const bool wantsDrink = usesMana(bot) && food.drinkHave < worldConfig.bots.drinkCount && !(worldConfig.bots.mageConjures && bot.getClass() == MAGE);
-    const bool wantsFood = food.foodHave < worldConfig.bots.foodCount && !(worldConfig.bots.mageConjures && bot.getClass() == MAGE);
-    if (!wantsDrink && !wantsFood)
-        return;
+    const bool isMaker = worldConfig.bots.mageConjures && bot.getClass() == MAGE;
+    const uint32_t wantDrink = !isMaker && usesMana(bot) && food.drinkHave < worldConfig.bots.drinkCount ? worldConfig.bots.drinkCount - food.drinkHave : 0u;
+    const uint32_t wantFood = !isMaker && food.foodHave < worldConfig.bots.foodCount ? worldConfig.bots.foodCount - food.foodHave : 0u;
+    if (wantDrink == 0 && wantFood == 0)
+        return true;
 
-    // what the vendors around the bot sell of it, the best for each kind
+    // what it spends here, shared between the two kinds when it wants both
+    const uint64_t budget = bot.getCoinage() * SpendPercent / 100 / (wantDrink != 0 && wantFood != 0 ? 2u : 1u);
+
+    // What the vendors around the bot sell of it. For each kind the best one of which it can
+    // pay all it wants, and the cheapest one for a bot that cannot pay for any in full.
+    struct Choice
+    {
+        FoodItem const* full = nullptr;
+        FoodItem const* cheapest = nullptr;
+    };
+
+    const auto consider = [budget](Choice& choice, FoodItem const& item, uint32_t wanted)
+    {
+        if (uint64_t{ item.price } * wanted <= budget
+            && (choice.full == nullptr || item.level > choice.full->level || (item.level == choice.full->level && item.price < choice.full->price)))
+            choice.full = &item;
+
+        if (choice.cheapest == nullptr || item.price < choice.cheapest->price || (item.price == choice.cheapest->price && item.level > choice.cheapest->level))
+            choice.cheapest = &item;
+    };
+
     thread_local std::vector<Creature*> s_vendors;
     s_vendors.clear();
     bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Creature>(bot.GetPosition(), VendorRange, s_vendors);
 
-    FoodItem const* bestFood = nullptr;
-    FoodItem const* bestDrink = nullptr;
+    Choice foodChoice;
+    Choice drinkChoice;
 
     for (Creature* vendor : s_vendors)
     {
@@ -512,74 +629,154 @@ void BotFood::buyNear(Player& bot, BotState& state)
                 continue;
 
             FoodItem const& item = itr->second;
-            if (item.food && (bestFood == nullptr || item.level > bestFood->level || (item.level == bestFood->level && item.price < bestFood->price)))
-                bestFood = &item;
-            if (item.drink && (bestDrink == nullptr || item.level > bestDrink->level || (item.level == bestDrink->level && item.price < bestDrink->price)))
-                bestDrink = &item;
+            if (item.food && wantFood != 0)
+                consider(foodChoice, item, wantFood);
+            if (item.drink && wantDrink != 0)
+                consider(drinkChoice, item, wantDrink);
         }
     }
 
     uint32_t bought = 0;
-    if (wantsDrink && bestDrink != nullptr)
-        bought += buy(bot, *bestDrink, worldConfig.bots.drinkCount - food.drinkHave);
-    if (wantsFood && bestFood != nullptr)
-        bought += buy(bot, *bestFood, worldConfig.bots.foodCount - food.foodHave);
+    if (FoodItem const* drink = drinkChoice.full != nullptr ? drinkChoice.full : drinkChoice.cheapest)
+        bought += buy(bot, *drink, wantDrink, budget);
+    if (FoodItem const* meal = foodChoice.full != nullptr ? foodChoice.full : foodChoice.cheapest)
+        bought += buy(bot, *meal, wantFood, budget);
 
     food.stockAt = 0;
 
-    // nobody here sells it, or the bot cannot pay: not back here for the same reason at once
-    if (bought == 0)
-        food.shopAgainAt = stamp(Util::getMSTime() + ShopPause);
+    // Not back at once: with what it has now it plays for a while, and where nobody sells
+    // it or it cannot pay it does not come again for the same reason.
+    food.shopAgainAt = stamp(Util::getMSTime() + (bought != 0 ? ShopAgain : ShopPause));
+    return bought != 0;
 }
 
-void BotFood::stockStep(Player& bot, BotState& state)
+// What the mage can spare for `taker` of one kind: the count, and the item in `entry`.
+uint32_t BotFood::spareFor(Player& bot, Player& taker, bool drink, uint32_t& entry) const
 {
-    if (!m_isBuilt || !worldConfig.bots.eatAndDrink || m_sold.empty())
-        return;
+    const uint32_t limit = worldConfig.bots.buyAtCount;
+    if ((drink ? worldConfig.bots.drinkCount : worldConfig.bots.foodCount) == 0 || (drink && !usesMana(taker)))
+        return 0;
+
+    if (countOf(taker, drink ? KindDrink : KindFood) >= limit)
+        return 0;
+
+    FoodItem const* info = nullptr;
+    if (pick(bot, drink, info) == nullptr || !mayUse(taker, *info))
+        return 0;
+
+    ItemInterface* items = bot.getItemInterface();
+    if (items == nullptr)
+        return 0;
+
+    // (it keeps what it needs itself)
+    const uint32_t have = items->GetItemCount(info->entry);
+    if (have <= limit)
+        return 0;
+
+    entry = info->entry;
+    return std::min(have - limit, ShareCount);
+}
+
+// From the bags of the mage into the bags of the member, as the two sides of a trade.
+uint32_t BotFood::give(Player& bot, Player& taker, bool drink)
+{
+    uint32_t entry = 0;
+    const uint32_t count = spareFor(bot, taker, drink, entry);
+    if (count == 0)
+        return 0;
+
+    ItemInterface* from = bot.getItemInterface();
+    ItemInterface* to = taker.getItemInterface();
+    if (from == nullptr || to == nullptr || !to->AddItemById(entry, count, 0))
+        return 0;
+
+    from->RemoveItemAmt(entry, count);
+    m_shared += count;
+    return count;
+}
+
+bool BotFood::shareStep(Player& bot, BotState& state)
+{
+    if (!m_isBuilt || !worldConfig.bots.eatAndDrink || !worldConfig.bots.mageConjures || bot.getClass() != MAGE || state.partyGuids.empty())
+        return false;
 
     FoodState& food = state.food;
     const uint32_t now = Util::getMSTime();
-    if (food.stockAt != 0 && !isReached(now, food.stockAt + StockLookTime))
-        return;
+    Player* taker = nullptr;
 
-    refreshStock(bot, state);
-
-    if (worldConfig.bots.mageConjures && bot.getClass() == MAGE)
-        return;
-
-    // (in an instance nobody sells anything)
-    WorldMap* map = bot.getWorldMap();
-    if (map == nullptr || map->getBaseMap() == nullptr || !map->getBaseMap()->isWorldMap())
-        return;
-
-    const uint32_t limit = worldConfig.bots.buyAtCount;
-    const bool needsFood = food.foodHave < limit && food.foodHave < worldConfig.bots.foodCount;
-    const bool needsDrink = usesMana(bot) && food.drinkHave < limit && food.drinkHave < worldConfig.bots.drinkCount;
-    if (!needsFood && !needsDrink)
-        return;
-
-    FoodItem const* bestFood = nullptr;
-    FoodItem const* bestDrink = nullptr;
-    for (FoodItem const& item : m_sold)
+    if (food.shareGuid != 0)
     {
-        if (!mayUse(bot, item))
-            continue;
+        // on its way to a member
+        taker = bot.getWorldMapPlayer(food.shareGuid);
+        if (isReached(now, food.shareUntil) || taker == nullptr || !taker->IsInWorld() || !taker->isAlive() || taker->isInCombat())
+        {
+            food.shareGuid = 0;
+            return false;
+        }
+    }
+    else
+    {
+        if (food.shareAt != 0 && !isReached(now, food.shareAt + ShareLookTime))
+            return false;
 
-        if (bestFood == nullptr && item.food)
-            bestFood = &item;
-        if (bestDrink == nullptr && item.drink)
-            bestDrink = &item;
-        if (bestFood != nullptr && bestDrink != nullptr)
+        food.shareAt = stamp(now);
+        food.shareWanted = false;
+
+        if (bot.isCastingSpell())
+            return false;
+
+        for (const uint64_t guid : state.partyGuids)
+        {
+            // (a bot of its group; a player asks for it and gets it in a trade window)
+            Player* member = bot.getWorldMapPlayer(guid);
+            if (member == nullptr || !member->IsInWorld() || !member->isAlive() || member->isInCombat()
+                || member->getSession() == nullptr || member->getSession()->getBotState() == nullptr)
+                continue;
+
+            if (worldConfig.bots.mageConjures && member->getClass() == MAGE)
+                continue;
+
+            if (bot.CalcDistance(member) > ShareWalkRange)
+                continue;
+
+            const uint32_t limit = worldConfig.bots.buyAtCount;
+            const bool lacksFood = worldConfig.bots.foodCount != 0 && countOf(*member, KindFood) < limit;
+            const bool lacksDrink = worldConfig.bots.drinkCount != 0 && usesMana(*member) && countOf(*member, KindDrink) < limit;
+            if (!lacksFood && !lacksDrink)
+                continue;
+
+            // (the next time it conjures it makes more)
+            food.shareWanted = true;
+
+            uint32_t entry = 0;
+            if (spareFor(bot, *member, true, entry) == 0 && spareFor(bot, *member, false, entry) == 0)
+                continue;
+
+            taker = member;
             break;
+        }
+
+        if (taker == nullptr)
+            return false;
+
+        food.shareGuid = taker->getGuid();
+        food.shareUntil = stamp(now + ShareWalkTime);
     }
 
-    if (needsDrink && bestDrink != nullptr)
-        buy(bot, *bestDrink, worldConfig.bots.drinkCount - food.drinkHave);
-    if (needsFood && bestFood != nullptr)
-        buy(bot, *bestFood, worldConfig.bots.foodCount - food.foodHave);
+    // the few steps to it, as for a trade
+    if (bot.CalcDistance(taker) > TradeRange)
+    {
+        if (bot.movespline->Finalized() && !bot.isCastingSpell())
+            bot.getMovementManager()->movePoint(MoveIdShare, taker->GetPositionX(), taker->GetPositionY(), taker->GetPositionZ(), true);
+        return true;
+    }
 
+    give(bot, *taker, true);
+    give(bot, *taker, false);
+
+    food.shareGuid = 0;
     food.stockAt = 0;
-    refreshStock(bot, state);
+    return true;
 }
 
 FoodTotals BotFood::getTotals() const
@@ -591,5 +788,11 @@ FoodTotals BotFood::getTotals() const
     totals.conjured = m_conjured.load();
     totals.restsWithoutFood = m_restsWithoutFood.load();
     totals.freeRestSteps = m_freeRestSteps.load();
+    totals.shared = m_shared.load();
+    totals.trips = m_trips.load();
+    totals.noItem = m_noItem.load();
+    totals.noMoney = m_noMoney.load();
+    totals.onCooldown = m_onCooldown.load();
+    totals.notUsable = m_notUsable.load();
     return totals;
 }

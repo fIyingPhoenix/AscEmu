@@ -465,6 +465,7 @@ public:
         // block BotFood
         bool eatAndDrink;               // a resting bot uses food and drink from its bags
         uint32_t foodCount;             // food a bot carries when it has bought
+        uint32_t foodStartStocks;       // full stocks of food and drink a new bot has the money for
         uint32_t drinkCount;            // ... and drink
         uint32_t buyAtCount;            // below this many it buys again
         bool mageConjures;              // a mage makes its own food and water

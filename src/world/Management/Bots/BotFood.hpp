@@ -5,6 +5,8 @@ This file is released under the MIT license. See README-MIT for more information
 
 #pragma once
 
+#include "Utilities/LocationVector.hpp"
+
 #include <atomic>
 #include <cstdint>
 #include <unordered_map>
@@ -27,15 +29,19 @@ class Player;
 // items is kept in the code.
 //
 // A bot gets them like a player: it buys them from a vendor that sells them when it is in
-// a town, a mage conjures them, what it loots it keeps. A bot of a group has no trips to a
-// town: it pays the price of the vendors and has them, see stockStep().
+// a town, a mage conjures them, what it loots it keeps. Nothing appears in a bag without a
+// vendor next to the bot: a bot that hunts alone buys where it sells, every other bot rides
+// to the next town for it (see BotMgr::foodTrip()), and in an instance nobody buys. A mage
+// of a group makes more than it needs and hands it to the members that have none.
 //
-// Only the bot itself is touched, on the thread that updates it. The tables are built once
-// and only read afterwards, the counters are atomic.
+// Only the bot itself is touched, on the thread that updates it; a mage that hands something
+// over also puts it into the bags of a member on its own map, as a trade does. The tables
+// are built once and only read afterwards, the counters are atomic.
 
 namespace Bots
 {
     struct BotState;
+    struct TownSpot;
 
     /// the part of the state of a bot that belongs to its meals
     struct FoodState
@@ -50,6 +56,24 @@ namespace Bots
         uint32_t drinkHave = 0;         // ... and drink
         uint32_t shopAgainAt = 0;       // ms time before which a town is no place to buy for it, 0: none
         uint32_t conjureAt = 0;         // mage: ms time of its last try to conjure, 0: never
+        uint8_t causeCounted = 0;       // bits: why it had nothing is counted for this rest (1 food, 2 drink, 4 refused)
+
+        // a mage of a group
+        uint32_t shareAt = 0;           // ms time of its last look at what its members carry, 0: never
+        uint32_t shareUntil = 0;        // ms time at which it gives up walking to the member
+        uint64_t shareGuid = 0;         // the member it walks to with food or water, 0: none
+        bool shareWanted = false;       // a member has run out: it makes more than it needs itself
+
+        // the trip to a vendor of a bot that does not hunt alone, see BotMgr::foodTrip()
+        uint8_t tripStage = 0;          // 0: none, 1: to the town, 2: back
+        uint8_t tripTries = 0;          // places of the town it found nobody at who sells it
+        uint32_t tripLookAt = 0;        // ms time it last asked itself whether it has to go, 0: never
+        uint32_t tripUntil = 0;         // ms time at which the trip is given up
+        uint32_t tripMap = 0;           // the map of the trip
+        float tripDistance = 0.0f;      // the nearest it has been to where it goes
+        TownSpot const* tripTown = nullptr;
+        LocationVector tripTarget;      // where in the town
+        LocationVector tripBack;        // where it came from
     };
 
     struct FoodTotals
@@ -60,6 +84,14 @@ namespace Bots
         uint64_t conjured = 0;          // casts of a mage that made food or water
         uint64_t restsWithoutFood = 0;  // rests in which a bot had nothing to eat or to drink
         uint64_t freeRestSteps = 0;     // steps in which health and mana were given without food
+        uint64_t shared = 0;            // items a mage handed to a member of its group
+        uint64_t trips = 0;             // trips to a vendor of bots that do not hunt alone
+
+        // why a bot had nothing, once per rest for food and once for drink
+        uint64_t noItem = 0;            // nothing of it in its bags, and money for it
+        uint64_t noMoney = 0;           // nothing of it in its bags, and no money to go shopping
+        uint64_t onCooldown = 0;        // it has one and its cooldown runs
+        uint64_t notUsable = 0;         // it has one that it may not use, or the core refused the use
     };
 
     class BotFood
@@ -86,15 +118,23 @@ namespace Bots
         /// A mage that has run low makes its own. true: it casts, the step of the bot is used.
         bool conjureStep(Player& bot, BotState& state);
 
-        /// A bot without trips to a town that has run low pays for what it needs and has it.
-        /// Not in an instance.
-        void stockStep(Player& bot, BotState& state);
+        /// A mage of a group hands food and water to a member next to it that has none, and
+        /// walks the few steps to it. true: the step of the bot is used.
+        bool shareStep(Player& bot, BotState& state);
+
+        /// A bot that is seen for the first time has the money of a character of its level:
+        /// what BotFood.StartStocks full stocks cost. It is never given the items.
+        void giveStartMoney(Player& bot) const;
+
+        /// A bot that does not hunt alone sets out for a vendor (for the statistics).
+        void noteTrip();
 
         /// The bot has run low on what it eats or drinks and can pay for more: a reason to go to a town.
         [[nodiscard]] bool needsShopping(Player& bot, BotState& state);
 
-        /// In a town: bought from a vendor next to the bot that sells what it may use.
-        void buyNear(Player& bot, BotState& state);
+        /// In a town: bought from a vendor next to the bot that sells what it may use, the
+        /// best it can pay for in full, else the cheapest. false: nobody here sold it anything.
+        bool buyNear(Player& bot, BotState& state);
 
         /// The bot found no town: it does not ask for one again for a while.
         void noteNoTown(BotState& state) const;
@@ -132,7 +172,10 @@ namespace Bots
         [[nodiscard]] Item* pick(Player& bot, bool drink, FoodItem const*& info) const;
         bool use(Player& bot, Item& item, FoodItem const& info) const;
         void refreshStock(Player& bot, BotState& state) const;
-        uint32_t buy(Player& bot, FoodItem const& item, uint32_t wanted);
+        uint32_t buy(Player& bot, FoodItem const& item, uint32_t wanted, uint64_t budget);
+        void noteNothing(Player& bot, FoodState& food, bool drink);
+        [[nodiscard]] uint32_t spareFor(Player& bot, Player& taker, bool drink, uint32_t& entry) const;
+        uint32_t give(Player& bot, Player& taker, bool drink);
 
         std::unordered_map<uint32_t, FoodItem> m_items;
         std::vector<FoodItem> m_sold;           // what vendors sell, the highest level first
@@ -145,6 +188,12 @@ namespace Bots
         std::atomic<uint64_t> m_conjured = 0;
         std::atomic<uint64_t> m_restsWithoutFood = 0;
         std::atomic<uint64_t> m_freeRestSteps = 0;
+        std::atomic<uint64_t> m_shared = 0;
+        std::atomic<uint64_t> m_trips = 0;
+        std::atomic<uint64_t> m_noItem = 0;
+        std::atomic<uint64_t> m_noMoney = 0;
+        std::atomic<uint64_t> m_onCooldown = 0;
+        std::atomic<uint64_t> m_notUsable = 0;
     };
 }
 
