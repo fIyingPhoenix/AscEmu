@@ -499,24 +499,34 @@ bool BotFood::conjureStep(Player& bot, BotState& state)
     return false;
 }
 
-// `wanted` of them, or as many as `budget` copper pay for
-uint32_t BotFood::buy(Player& bot, FoodItem const& item, uint32_t wanted, uint64_t budget)
+// `wanted` of them, or as many as `budget` copper pay for. A vendor sells `lot` of them for
+// the price of the item. What counts is what is in the bags afterwards: full bags take a
+// part of it or nothing.
+uint32_t BotFood::buy(Player& bot, FoodItem const& item, uint32_t wanted, uint64_t budget, uint32_t lot)
 {
-    if (wanted == 0 || item.price == 0)
+    if (wanted == 0 || item.price == 0 || lot == 0)
         return 0;
 
     const uint64_t purse = std::min<uint64_t>(budget, bot.getCoinage());
-    const uint32_t count = static_cast<uint32_t>(std::min<uint64_t>(wanted, purse / item.price));
+    const uint32_t count = static_cast<uint32_t>(std::min<uint64_t>(wanted, purse * lot / item.price));
     if (count == 0)
         return 0;
 
     ItemInterface* items = bot.getItemInterface();
-    if (items == nullptr || !items->AddItemById(item.entry, count, 0))
+    if (items == nullptr)
         return 0;
 
-    bot.modCoinage(-static_cast<int64_t>(uint64_t{ item.price } * count));
-    m_bought += count;
-    return count;
+    const uint32_t before = items->GetItemCount(item.entry);
+    items->AddItemById(item.entry, count, 0);
+    const uint32_t after = items->GetItemCount(item.entry);
+    if (after <= before)
+        return 0;
+
+    const uint32_t added = after - before;
+    const uint64_t cost = (uint64_t{ item.price } * added + lot - 1) / lot;
+    bot.modCoinage(-static_cast<int64_t>(std::min<uint64_t>(cost, bot.getCoinage())));
+    m_bought += added;
+    return added;
 }
 
 bool BotFood::needsShopping(Player& bot, BotState& state)
@@ -550,6 +560,16 @@ void BotFood::noteNoTown(BotState& state) const
 void BotFood::noteTrip()
 {
     ++m_trips;
+}
+
+void BotFood::noteTripArrived()
+{
+    ++m_tripsArrived;
+}
+
+void BotFood::noteTripGivenUp()
+{
+    ++m_tripsGivenUp;
 }
 
 void BotFood::giveStartMoney(Player& bot) const
@@ -606,20 +626,30 @@ bool BotFood::buyNear(Player& bot, BotState& state)
 
     // What the vendors around the bot sell of it. For each kind the best one of which it can
     // pay all it wants, and the cheapest one for a bot that cannot pay for any in full.
+    // (A vendor sells a lot of some for the price of the item: `lot`.)
     struct Choice
     {
         FoodItem const* full = nullptr;
+        uint32_t fullLot = 1;
         FoodItem const* cheapest = nullptr;
+        uint32_t cheapestLot = 1;
     };
 
-    const auto consider = [budget](Choice& choice, FoodItem const& item, uint32_t wanted)
+    const auto consider = [budget](Choice& choice, FoodItem const& item, uint32_t wanted, uint32_t lot)
     {
-        if (uint64_t{ item.price } * wanted <= budget
-            && (choice.full == nullptr || item.level > choice.full->level || (item.level == choice.full->level && item.price < choice.full->price)))
+        if (uint64_t{ item.price } * wanted <= budget * lot
+            && (choice.full == nullptr || item.level > choice.full->level
+                || (item.level == choice.full->level && uint64_t{ item.price } * choice.fullLot < uint64_t{ choice.full->price } * lot)))
+        {
             choice.full = &item;
+            choice.fullLot = lot;
+        }
 
-        if (choice.cheapest == nullptr || item.price < choice.cheapest->price || (item.price == choice.cheapest->price && item.level > choice.cheapest->level))
+        if (choice.cheapest == nullptr || uint64_t{ item.price } * choice.cheapestLot < uint64_t{ choice.cheapest->price } * lot)
+        {
             choice.cheapest = &item;
+            choice.cheapestLot = lot;
+        }
     };
 
     thread_local std::vector<Creature*> s_vendors;
@@ -628,6 +658,7 @@ bool BotFood::buyNear(Player& bot, BotState& state)
 
     Choice foodChoice;
     Choice drinkChoice;
+    bool sawVendor = false;
 
     for (Creature* vendor : s_vendors)
     {
@@ -637,6 +668,8 @@ bool BotFood::buyNear(Player& bot, BotState& state)
         std::vector<CreatureItem>* sold = vendor->getSellItems();
         if (sold == nullptr)
             continue;
+
+        sawVendor = true;
 
         for (CreatureItem const& offer : *sold)
         {
@@ -649,20 +682,48 @@ bool BotFood::buyNear(Player& bot, BotState& state)
                 continue;
 
             FoodItem const& item = itr->second;
+            const uint32_t lot = std::max<uint32_t>(offer.amount, 1);
             if (item.food && wantFood != 0)
-                consider(foodChoice, item, wantFood);
+                consider(foodChoice, item, wantFood, lot);
             if (item.drink && wantDrink != 0)
-                consider(drinkChoice, item, wantDrink);
+                consider(drinkChoice, item, wantDrink, lot);
         }
     }
 
     uint32_t bought = 0;
-    if (FoodItem const* drink = drinkChoice.full != nullptr ? drinkChoice.full : drinkChoice.cheapest)
-        bought += buy(bot, *drink, wantDrink, budget);
-    if (FoodItem const* meal = foodChoice.full != nullptr ? foodChoice.full : foodChoice.cheapest)
-        bought += buy(bot, *meal, wantFood, budget);
+    bool couldPay = false;
+    if (drinkChoice.cheapest != nullptr)
+    {
+        const bool full = drinkChoice.full != nullptr;
+        FoodItem const& drink = full ? *drinkChoice.full : *drinkChoice.cheapest;
+        const uint32_t lot = full ? drinkChoice.fullLot : drinkChoice.cheapestLot;
+        couldPay = couldPay || budget * lot >= drink.price;
+        bought += buy(bot, drink, wantDrink, budget, lot);
+    }
+
+    if (foodChoice.cheapest != nullptr)
+    {
+        const bool full = foodChoice.full != nullptr;
+        FoodItem const& meal = full ? *foodChoice.full : *foodChoice.cheapest;
+        const uint32_t lot = full ? foodChoice.fullLot : foodChoice.cheapestLot;
+        couldPay = couldPay || budget * lot >= meal.price;
+        bought += buy(bot, meal, wantFood, budget, lot);
+    }
 
     food.stockAt = 0;
+
+    // how the visit went, for the statistics
+    ++m_visits;
+    if (bought != 0)
+        ++m_visitsBought;
+    else if (!sawVendor)
+        ++m_visitNoVendor;
+    else if (drinkChoice.cheapest == nullptr && foodChoice.cheapest == nullptr)
+        ++m_visitNothing;
+    else if (!couldPay)
+        ++m_visitNoMoney;
+    else
+        ++m_visitBagsFull;
 
     // Not back at once: with what it has now it plays for a while, and where nobody sells
     // it or it cannot pay it does not come again for the same reason.
@@ -810,6 +871,14 @@ FoodTotals BotFood::getTotals() const
     totals.freeRestSteps = m_freeRestSteps.load();
     totals.shared = m_shared.load();
     totals.trips = m_trips.load();
+    totals.tripsArrived = m_tripsArrived.load();
+    totals.tripsGivenUp = m_tripsGivenUp.load();
+    totals.visits = m_visits.load();
+    totals.visitsBought = m_visitsBought.load();
+    totals.visitNoVendor = m_visitNoVendor.load();
+    totals.visitNothing = m_visitNothing.load();
+    totals.visitNoMoney = m_visitNoMoney.load();
+    totals.visitBagsFull = m_visitBagsFull.load();
     totals.noItem = m_noItem.load();
     totals.noMoney = m_noMoney.load();
     totals.onCooldown = m_onCooldown.load();

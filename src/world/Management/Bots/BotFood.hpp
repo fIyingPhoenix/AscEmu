@@ -66,6 +66,7 @@ namespace Bots
 
         // the trip to a vendor of a bot that does not hunt alone, see BotMgr::foodTrip()
         uint8_t tripStage = 0;          // 0: none, 1: to the town, 2: back
+        bool soloTrip = false;          // a bot that hunts alone is on its way to a town for food and drink
         uint8_t tripTries = 0;          // places of the town it found nobody at who sells it
         uint32_t tripLookAt = 0;        // ms time it last asked itself whether it has to go, 0: never
         uint32_t tripUntil = 0;         // ms time at which the trip is given up
@@ -85,7 +86,17 @@ namespace Bots
         uint64_t restsWithoutFood = 0;  // rests in which a bot had nothing to eat or to drink
         uint64_t freeRestSteps = 0;     // steps in which health and mana were given without food
         uint64_t shared = 0;            // items a mage handed to a member of its group
-        uint64_t trips = 0;             // trips to a vendor of bots that do not hunt alone
+        uint64_t trips = 0;             // trips to a vendor for food and drink that were begun
+        uint64_t tripsArrived = 0;      // ... that came to the vendor
+        uint64_t tripsGivenUp = 0;      // ... that ended on the road: called away, or too long
+
+        // what a bot that wanted food or drink did at the vendors around it
+        uint64_t visits = 0;
+        uint64_t visitsBought = 0;      // it bought
+        uint64_t visitNoVendor = 0;     // no vendor in reach
+        uint64_t visitNothing = 0;      // the vendors in reach sell nothing it may use
+        uint64_t visitNoMoney = 0;      // it cannot pay for one
+        uint64_t visitBagsFull = 0;     // nothing went into its bags
 
         // why a bot had nothing, once per rest for food and once for drink
         uint64_t noItem = 0;            // nothing of it in its bags, and money for it
@@ -128,6 +139,8 @@ namespace Bots
 
         /// A bot that does not hunt alone sets out for a vendor (for the statistics).
         void noteTrip();
+        void noteTripArrived();
+        void noteTripGivenUp();
 
         /// The bot has run low on what it eats or drinks and can pay for more: a reason to go to a town.
         [[nodiscard]] bool needsShopping(Player& bot, BotState& state);
@@ -175,7 +188,7 @@ namespace Bots
         [[nodiscard]] Item* pick(Player& bot, bool drink, FoodItem const*& info) const;
         bool use(Player& bot, Item& item, FoodItem const& info) const;
         void refreshStock(Player& bot, BotState& state) const;
-        uint32_t buy(Player& bot, FoodItem const& item, uint32_t wanted, uint64_t budget);
+        uint32_t buy(Player& bot, FoodItem const& item, uint32_t wanted, uint64_t budget, uint32_t lot);
         void noteNothing(Player& bot, FoodState& food, bool drink);
         [[nodiscard]] uint32_t spareFor(Player& bot, Player& taker, bool drink, uint32_t& entry) const;
         uint32_t give(Player& bot, Player& taker, bool drink);
@@ -193,6 +206,14 @@ namespace Bots
         std::atomic<uint64_t> m_freeRestSteps = 0;
         std::atomic<uint64_t> m_shared = 0;
         std::atomic<uint64_t> m_trips = 0;
+        std::atomic<uint64_t> m_tripsArrived = 0;
+        std::atomic<uint64_t> m_tripsGivenUp = 0;
+        std::atomic<uint64_t> m_visits = 0;
+        std::atomic<uint64_t> m_visitsBought = 0;
+        std::atomic<uint64_t> m_visitNoVendor = 0;
+        std::atomic<uint64_t> m_visitNothing = 0;
+        std::atomic<uint64_t> m_visitNoMoney = 0;
+        std::atomic<uint64_t> m_visitBagsFull = 0;
         std::atomic<uint64_t> m_noItem = 0;
         std::atomic<uint64_t> m_noMoney = 0;
         std::atomic<uint64_t> m_onCooldown = 0;

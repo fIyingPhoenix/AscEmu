@@ -297,6 +297,12 @@ namespace Bots
 
         // what it eats and drinks, see BotFood.hpp
         FoodState food;
+        bool restedNext = false;            // its group has wiped: the next fight is begun rested, the ones after it as always
+        uint8_t gatePhase = 0;              // leader in front of its dungeon: 0 the group forms, 1 it gathers at the door, 2 it hunts outside
+        uint8_t gateMissing = 0;            // ... members it waits for at the door
+        uint8_t censusMissing = 0;          // what of gateMissing is in the count of all bots
+        uint16_t censusMask = 0;            // what this bot is counted as in the counts of all bots, see updateCensus()
+        uint32_t censusAt = 0;              // ms time it was counted last, 0: never
         bool absentWaited = false;          // the one who goes first: it has waited for who is not in the dungeon, not again before every pack
 
         // its quests, see BotQuest.hpp
@@ -373,6 +379,8 @@ namespace Bots
         uint64_t leftBossKills = 0;         // the same for the visits that ended with bosses alive
         uint64_t leftBossKnown = 0;
         std::array<uint64_t, 10> groupTime{}; // ms of the groups in dungeons, by what they did: see TimeKind in BotMgr.cpp
+        std::array<int64_t, 16> census{};   // bots by what they are now, see updateCensus()
+        std::array<int64_t, 2> gateMissing{};   // members the leaders wait for at the door: dungeons, raids
         std::array<uint64_t, 3> bossFirstDeaths{}; // wipes at a boss by who died first: tank, healer, damage
         uint32_t finderQueued = 0;          // bots that wait in the queue of the dungeon finder right now
         uint64_t dungeonsFinished = 0;      // dungeons that a party of the bots finished
@@ -570,6 +578,9 @@ private:
     bool retreatToRest(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     void summonMembers(Player& bot, Bots::BotState& state);
     bool foodTrip(Player& bot, Bots::BotState& state);
+    bool startFoodErrand(Player& bot, Bots::BotState& state);
+    void updateCensus(Player& bot, Bots::BotState& state);
+    void applyCensus(Bots::BotState& state, uint16_t mask, uint8_t missing);
     void setSitting(Player& bot, Bots::BotState& state, bool sitting);
     void chatter(Player& bot, Bots::BotState& state);
     uint32_t usedBackpackSlots(Player& bot) const;
@@ -653,6 +664,8 @@ private:
     std::atomic<uint64_t> m_leftBossKills = 0;
     std::atomic<uint64_t> m_leftBossKnown = 0;
     std::array<std::atomic<uint64_t>, 10> m_groupTime{};         // index: what the group does, see BotMgr.cpp
+    std::array<std::atomic<int64_t>, 16> m_census{};            // index: the bit of BotState::censusMask
+    std::array<std::atomic<int64_t>, 2> m_gateMissing{};        // index: dungeons, raids
     std::array<std::atomic<uint64_t>, 3> m_bossFirstDeaths{};   // index: tank, healer, damage
     std::atomic<uint64_t> m_placesSkipped = 0;
     std::atomic<uint64_t> m_dungeonsFinished = 0;
