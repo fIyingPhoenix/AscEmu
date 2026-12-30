@@ -68,7 +68,7 @@ namespace AscEmu::Packets
                 packet.readByteSeq(guid[3]);
                 packet.readByteSeq(guid[4]);
             }
-            else if (m_protocol.isWoD() || m_protocol.isLegion())
+            else if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 WoWGuid128 objectGuid;
                 packet >> objectGuid;

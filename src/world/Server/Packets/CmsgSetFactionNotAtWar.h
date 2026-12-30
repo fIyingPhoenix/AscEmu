@@ -28,7 +28,7 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (!m_protocol.isMop() && !m_protocol.isWoD() && !m_protocol.isLegion())
+            if (!m_protocol.isMop() && !m_protocol.isWoD() && !(m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_Shadowlands)))
                 return false;
 
             packet >> factionIndex;

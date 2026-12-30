@@ -28,7 +28,7 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_BfA)))
             {
                 // 6.x and 7.x: count; per set (7.x: its kind first) guid, index, mask of ignored slots, the item of every
                 // slot (7.x: with an appearance), 7.x two enchantments and a flag for a specialisation, name and icon
@@ -47,7 +47,7 @@ namespace AscEmu::Packets
                     if (!set)
                         continue;
 
-                    if (m_protocol.isLegion())
+                    if ((m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_BfA)))
                         packet << int32_t(0);                           // equipment
 
                     packet << uint64_t(set->setGuid);
@@ -68,11 +68,11 @@ namespace AscEmu::Packets
                         else
                             packet << WoWGuid128();
 
-                        if (m_protocol.isLegion())
+                        if ((m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_BfA)))
                             packet << int32_t(0);                       // appearance
                     }
 
-                    if (m_protocol.isLegion())
+                    if ((m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_BfA)))
                     {
                         packet << int32_t(0) << int32_t(0);             // enchantments
                         packet.writeBit(false);                         // specialisation

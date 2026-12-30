@@ -21,7 +21,15 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (!m_protocol.isMop() && !m_protocol.isWoD() && !m_protocol.isLegion())
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight))
+            {
+                // a flag for the party index and the index when flagged
+                if (packet.readBit())
+                    packet >> partyIndex;
+                return !packet.hadReadFailure();
+            }
+
+            if (!m_protocol.isMop() && !m_protocol.isWoD() && !m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
                 return false;
 
             packet >> partyIndex;

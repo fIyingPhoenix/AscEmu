@@ -27,6 +27,9 @@ namespace AscEmu::Packets
         uint32_t zones[10];
         std::string names[4];
 
+        /// 8.x and later: the number of the request, the answer repeats it
+        uint32_t requestId = 0;
+
         CmsgWho() : CmsgWho(0, 0, 0, 0, 0, 0, "", "")
         {
         }
@@ -46,18 +49,90 @@ namespace AscEmu::Packets
         }
 
     private:
-        // 6.x and 7.x: zone count, level range, race and class filter, text lengths and flags, texts, words, zones.
-        // The race filter is 32 bit wide on 6.x and 64 bit wide on 7.x; 7.x sends the words before the texts.
+        // 12.x: level range, race filter in two parts, class filter, the lengths and flags with the zone count among them,
+        // the texts, the words, the zones, the block of the server, then the number of the request, its origin and a flag.
+        bool readMidnightLayout(WorldPacket& packet)
+        {
+            constexpr uint32_t maxZones = 10;
+            constexpr uint32_t maxNames = 4;
+
+            packet >> min_level;
+            packet >> max_level;
+            packet >> race_mask;
+            packet.readSkip<int32_t>();                 // second part of the race filter
+            packet >> class_mask;
+
+            packet.resetBitPos();
+            const uint32_t nameLen = packet.readBits(6);
+            const uint32_t surnameLen = packet.readBits(9);
+            const uint32_t realmLen = packet.readBits(9);
+            const uint32_t guildLen = packet.readBits(7);
+            const uint32_t guildRealmLen = packet.readBits(9);
+            const uint32_t sentNames = packet.readBits(3);
+            packet.readBit();                           // show enemies
+            packet.readBit();                           // show arena players
+            packet.readBit();                           // exact name
+            packet.readBit();                           // the name is compared with the first name only
+            const uint32_t sentZones = packet.readBits(6);
+            const bool hasServerInfo = packet.readBit();
+
+            player_name = packet.readString(nameLen);
+            packet.readString(surnameLen);
+            packet.readString(realmLen);
+            guild_name = packet.readString(guildLen);
+            packet.readString(guildRealmLen);
+
+            for (uint32_t i = 0; i < sentNames && !packet.hadReadFailure(); ++i)
+            {
+                packet.resetBitPos();
+                const uint32_t wordLen = packet.readBits(7);
+                std::string word = packet.readString(wordLen);
+                if (i < maxNames)
+                    names[i] = std::move(word);
+            }
+            name_count = sentNames < maxNames ? sentNames : maxNames;
+
+            for (uint32_t i = 0; i < sentZones && !packet.hadReadFailure(); ++i)
+            {
+                uint32_t zone = 0;
+                packet >> zone;
+                if (i < maxZones)
+                    zones[i] = zone;
+            }
+            zone_count = sentZones < maxZones ? sentZones : maxZones;
+
+            if (hasServerInfo)
+            {
+                WoWGuid128 requester;
+                packet.readSkip<int32_t>();             // faction group
+                packet.readSkip<int32_t>();             // locale
+                packet.readSkip<uint32_t>();            // realm of the requester
+                packet.readSkip<uint32_t>();            // most results
+                packet.readSkip(17);                    // district: four numbers and the faction
+                packet >> requester;
+            }
+
+            packet >> requestId;
+            packet.readSkip<uint8_t>();                 // origin
+            return !packet.hadReadFailure();
+        }
+
+        // 6.x to 11.x: zone count, level range, race and class filter, text lengths and flags, texts, words, zones.
+        // The race filter is 32 bit wide on 6.x and 64 bit wide later; from 7.x the words come before the texts.
+        // 8.x and later: the number of the request before the zones; 10.x and later: a flag after the zone count
+        // and the origin of the request after its number.
         bool readGuid128Layout(WorldPacket& packet)
         {
             constexpr uint32_t maxZones = 10;
             constexpr uint32_t maxNames = 4;
 
             const uint32_t sentZones = packet.readBits(4);
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight))
+                packet.readBit();                       // sent by an addon
 
             packet >> min_level;
             packet >> max_level;
-            if (m_protocol.isLegion())
+            if (!m_protocol.isWoD())
             {
                 uint64_t raceFilter = 0;
                 packet >> raceFilter;
@@ -100,7 +175,7 @@ namespace AscEmu::Packets
                 }
             };
 
-            if (m_protocol.isLegion())
+            if (!m_protocol.isWoD())
             {
                 readWords();
                 readTexts();
@@ -119,6 +194,11 @@ namespace AscEmu::Packets
                 packet.readSkip<uint32_t>();            // realm of the requester
             }
 
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_BfA))
+                packet >> requestId;
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight))
+                packet.readSkip<uint8_t>();             // origin
+
             for (uint32_t i = 0; i < sentZones && !packet.hadReadFailure(); ++i)
             {
                 uint32_t zone = 0;
@@ -134,7 +214,10 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isMidnight())
+                return readMidnightLayout(packet);
+
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
                 return readGuid128Layout(packet);
 
             if (m_protocol.expansion < WoW::Expansion::_Mop)

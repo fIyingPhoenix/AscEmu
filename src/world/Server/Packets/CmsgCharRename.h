@@ -33,14 +33,16 @@ namespace AscEmu::Packets
         bool internalDeserialise(WorldPacket& packet) override
         {
             size = packet.size();
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
-                // character, 6 bit length of the new name, the name
+                // character, 6 bit length of the new name, the name; 12.x adds a surname the same way
                 WoWGuid128 characterGuid;
                 packet >> characterGuid;
                 guid = WoWGuid::fromGuid128(characterGuid);
                 const uint32_t nameLen = packet.readBits(6);
+                const uint32_t surnameLen = m_protocol.isMidnight() ? packet.readBits(6) : 0;
                 name = packet.readString(nameLen);
+                packet.readString(surnameLen);
                 return !packet.hadReadFailure();
             }
 

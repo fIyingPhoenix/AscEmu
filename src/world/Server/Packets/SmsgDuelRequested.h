@@ -32,12 +32,17 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
-                // the duel flag, the challenger and the account of the challenger
+                // the duel flag, the challenger and the account of the challenger; 10.x and later add a flag for a duel to the death
                 packet << WoWGuid(gameobjectGuid).toGuid128(m_protocol.realmId, m_receiverMapId);
                 packet << WoWGuid(playerGuid).toGuid128(m_protocol.realmId, m_receiverMapId);
                 packet << WoWGuid128();
+                if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight))
+                {
+                    packet.writeBit(false);
+                    packet.flushBits();
+                }
                 return true;
             }
 

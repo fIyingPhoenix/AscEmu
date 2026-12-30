@@ -51,7 +51,7 @@ namespace AscEmu::Packets
 
         /// Writes the visible auras of the unit, each with its flags, its effects and no effect values.
         /// Returns their number, the caller places it.
-        static uint32_t writeAuras(WorldPacket& packet, Unit const* unit)
+        static uint32_t writeAuras(WorldPacket& packet, Unit const* unit, bool wideFlags = false)
         {
             uint32_t count = 0;
             for (uint8_t slot = 0; slot < 64; ++slot)
@@ -61,7 +61,10 @@ namespace AscEmu::Packets
                     continue;
 
                 packet << uint32_t(aura->getSpellId());
-                packet << modernAuraFlags(aura);
+                if (wideFlags)
+                    packet << uint16_t(modernAuraFlags(aura));
+                else
+                    packet << modernAuraFlags(aura);
                 packet << uint32_t(aura->getAuraFlags() & (AFLAG_EFFECT_1 | AFLAG_EFFECT_2 | AFLAG_EFFECT_3));
                 packet << uint32_t(0);
                 ++count;
@@ -72,7 +75,12 @@ namespace AscEmu::Packets
         /// 6.x and 7.x always list the whole state of the member.
         bool internalSerialiseGuid128(WorldPacket& packet, Player* player) const
         {
-            const bool isLegion = m_protocol.isLegion();
+            // 7.x and later: the guid after the state (12.x before it again) and a wider model of the pet.
+            // 9.x and later: wider aura flags, the timewalking options and an empty dungeon score. 11.x and later: a wider status
+            const bool isLegion = m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion);
+            const bool fromShadowlands = m_protocol.isMainlineAtLeast(WoW::Expansion::_Shadowlands);
+            const bool fromWarWithin = m_protocol.isMainlineAtLeast(WoW::Expansion::_TheWarWithin);
+            const bool guidFirst = !isLegion || m_protocol.isMidnight();
             const bool hidden = player->m_isGmInvisible;
             const auto memberGuid128 = memberGuid.toGuid128(m_protocol.realmId, m_receiverMapId);
             const auto powerType = player->getPowerType();
@@ -81,12 +89,15 @@ namespace AscEmu::Packets
             packet.writeBit(false);
             packet.flushBits();
 
-            if (!isLegion)
+            if (guidFirst)
                 packet << memberGuid128;
 
             // the member is of the home party
             packet << uint8_t(1) << uint8_t(0);
-            packet << uint16_t(hidden ? uint16_t(MEMBER_STATUS_OFFLINE) : player->getGroupStatus());
+            if (fromWarWithin)
+                packet << uint32_t(hidden ? uint32_t(MEMBER_STATUS_OFFLINE) : player->getGroupStatus());
+            else
+                packet << uint16_t(hidden ? uint16_t(MEMBER_STATUS_OFFLINE) : player->getGroupStatus());
             packet << uint8_t(powerType);
             packet << uint16_t(0);                  // display of an alternative power
             packet << uint32_t(player->getHealth());
@@ -110,11 +121,35 @@ namespace AscEmu::Packets
             // not phased, no personal phase, no listed phase
             packet << uint32_t(0x08) << uint32_t(0) << WoWGuid128();
 
-            packet.put<uint32_t>(countPos, hidden ? 0 : writeAuras(packet, player));
+            const auto writeDungeonScore = [&packet]()
+            {
+                // both scores and no listed run
+                packet << float(0.0f) << float(0.0f) << uint32_t(0);
+            };
+
+            // timewalking: no condition and every expansion open. 11.x and later name the faction groups of the member
+            // between the two: the group of all players and the group of the side
+            if (fromWarWithin)
+            {
+                constexpr int8_t playerGroup = 0x01;
+                constexpr int8_t allianceGroup = 0x02;
+                constexpr int8_t hordeGroup = 0x04;
+                packet << uint32_t(0) << static_cast<int8_t>(playerGroup | (player->isTeamHorde() ? hordeGroup : allianceGroup)) << uint32_t(0);
+            }
+            else if (fromShadowlands)
+                packet << uint32_t(0) << int32_t(0) << uint32_t(0);
+
+            if (m_protocol.isMidnight())
+                writeDungeonScore();
+
+            packet.put<uint32_t>(countPos, hidden ? 0 : writeAuras(packet, player, fromShadowlands));
 
             const Pet* pet = hidden ? nullptr : player->getPet();
             packet.writeBit(pet != nullptr);
             packet.flushBits();
+
+            if (fromShadowlands && !m_protocol.isMidnight())
+                writeDungeonScore();
 
             if (pet != nullptr)
             {
@@ -128,7 +163,7 @@ namespace AscEmu::Packets
 
                 const auto petCountPos = packet.wpos();
                 packet << uint32_t(0);
-                packet.put<uint32_t>(petCountPos, writeAuras(packet, pet));
+                packet.put<uint32_t>(petCountPos, writeAuras(packet, pet, fromShadowlands));
 
                 const std::string petName = pet->getName().substr(0, 255);
                 packet.writeBits(petName.size(), 8);
@@ -136,7 +171,7 @@ namespace AscEmu::Packets
                 packet.writeString(petName);
             }
 
-            if (isLegion)
+            if (!guidFirst)
                 packet << memberGuid128;
 
             return true;
@@ -257,7 +292,7 @@ namespace AscEmu::Packets
             if (player == nullptr)
                 return false;
 
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
                 return internalSerialiseGuid128(packet, player);
 
             if (m_protocol.isMop())

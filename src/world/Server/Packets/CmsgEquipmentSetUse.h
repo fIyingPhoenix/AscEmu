@@ -29,7 +29,7 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 // slots the client expects to change, then item, bag and slot of every equipment slot; 7.x: the set
                 skipInvUpdate(packet);
@@ -44,7 +44,7 @@ namespace AscEmu::Packets
                     srcSlot[i] = slot;
                 }
 
-                if (m_protocol.isLegion())
+                if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
                     packet >> setGuid;
 
                 return !packet.hadReadFailure();

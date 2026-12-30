@@ -268,6 +268,7 @@ void WorldSession::handleWhoOpcode(WorldPacket& recvPacket)
     sObjectMgr.m_playerLock.unlock();
 
     SmsgWho whoPacket(std::move(result));
+    whoPacket.requestId = srlPacket.requestId;
     sendManagedPacket(whoPacket);
 }
 
@@ -1200,7 +1201,7 @@ void WorldSession::handleBugOpcode(WorldPacket& recv_data)
         else
             sLogger.debugOpcode("Received CMSG_BUG [Suggestion].");
     }
-    else if (getClientProtocol().isWoD() || getClientProtocol().isLegion())
+    else if (getClientProtocol().isWoD() || getClientProtocol().isMainlineAtLeast(WoW::Expansion::_Legion))
     {
         // kind of the report, the lengths of the client details and of the text, then both
         suggestion = recv_data.readBit() ? 1 : 0;
@@ -2242,9 +2243,9 @@ void WorldSession::handleAddonRegisteredPrefixesOpcode(WorldPacket& recvPacket)
         return;
     }
 
-    if (getClientProtocol().isWoD() || getClientProtocol().isLegion())
+    if (getClientProtocol().isMainlineAtLeast(WoW::Expansion::_WoD))
     {
-        // 6.x and 7.x: the count, then every prefix with its own 5 bit length
+        // 6.x and later: the count, then every prefix with its own 5 bit length
         uint32_t prefixCount = 0;
         recvPacket >> prefixCount;
 

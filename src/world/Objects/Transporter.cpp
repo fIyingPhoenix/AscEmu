@@ -734,6 +734,7 @@ void Transporter::TeleportPlayers(float x, float y, float z, float o, uint32_t n
                 player->setTeleportTransport(GetNewGUID(), transPos);
 
                 SmsgTransferPending managedPacket(newMapId, true, getEntry(), oldMapId);
+                managedPacket.oldPosition = player->GetPosition();
                 player->getSession()->sendManagedPacket(managedPacket);
             }
 

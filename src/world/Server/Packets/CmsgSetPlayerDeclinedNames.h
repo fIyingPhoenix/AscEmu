@@ -30,7 +30,7 @@ namespace AscEmu::Packets
         bool internalDeserialise(WorldPacket& packet) override
         {
             declinedNames.clear();
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_TheWarWithin)))
             {
                 // character, five 7 bit lengths, then the five names
                 WoWGuid128 characterGuid;

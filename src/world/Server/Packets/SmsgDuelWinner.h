@@ -35,7 +35,31 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isMidnight())
+            {
+                // 12.x: the names end with a zero byte, their lengths count it and take 24 bits each
+                const auto beatenLength = static_cast<uint32_t>(enemyName.size());
+                const auto winnerLength = static_cast<uint32_t>(ourName.size());
+                packet.writeBits(beatenLength + 1, 24);
+                packet.writeBits(winnerLength + 1, 24);
+                packet.writeBit(winnerCondition != 0);
+                packet.flushBits();
+                packet << m_protocol.getVirtualRealmAddress();
+                packet << m_protocol.getVirtualRealmAddress();
+                if (beatenLength != 0)
+                {
+                    packet.append(reinterpret_cast<const uint8_t*>(enemyName.data()), beatenLength);
+                    packet << uint8_t(0);
+                }
+                if (winnerLength != 0)
+                {
+                    packet.append(reinterpret_cast<const uint8_t*>(ourName.data()), winnerLength);
+                    packet << uint8_t(0);
+                }
+                return true;
+            }
+
+            if (m_protocol.isWoD() || (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_TheWarWithin)))
             {
                 // lengths of the names of loser and winner, whether the loser fled, their realms, their names
                 const auto beatenLength = static_cast<uint32_t>(enemyName.size() > 63 ? 63 : enemyName.size());

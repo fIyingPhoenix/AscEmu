@@ -843,6 +843,7 @@ void WorldSession::handleMoveWorldportAckOpcode(WorldPacket& /*recvPacket*/)
                 _player->SetPosition(positionOnTransport);
 
                 SmsgNewWorld managedPacket(transporter->GetMapId(), positionOnTransport);
+                managedPacket.transferCounter = nextNewWorldCounter();
                 sendManagedPacket(managedPacket);
 
                 _player->resetTimeSync();

@@ -19,7 +19,14 @@ namespace AscEmu::Packets
     protected:
         size_t expectedSize() const override { return 0; }
 
-        bool internalSerialise(WorldPacket& /*packet*/) override { return m_protocol.expansion >= WoW::Expansion::_Cata; }
+        bool internalSerialise(WorldPacket& packet) override
+        {
+            // 6.x and 7.x know the empty notice under an own name
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
+                packet.setOpcode(SMSG_LF_GUILD_APPLICANT_LIST_CHANGED);
+
+            return m_protocol.expansion >= WoW::Expansion::_Cata;
+        }
 
         bool internalDeserialise(WorldPacket& /*packet*/) override { return false; }
     };

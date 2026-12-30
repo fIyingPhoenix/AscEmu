@@ -33,7 +33,7 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 // 6.x and 7.x: flag of a shared account, the status in 5 bits, then what the status needs
                 packet.writeBit(false);

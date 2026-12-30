@@ -43,9 +43,12 @@ namespace AscEmu::Packets
     protected:
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Shadowlands))
+                return internalSerialiseFromShadowlands(packet);
+
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
-                // 6.x and 7.x: five flags and the length of the name of the inviter; the realm, the guids and the roles
+                // 6.x to 8.x: five flags and the length of the name of the inviter; the realm, the guids and the roles
                 // follow in an order that differs between the two
                 std::string normalizedRealm;
                 for (const char c : realmName)
@@ -87,7 +90,7 @@ namespace AscEmu::Packets
                 packet.append(reinterpret_cast<const uint8_t*>(realmName.data()), realmLength);
                 packet.append(reinterpret_cast<const uint8_t*>(normalizedRealm.data()), normalizedLength);
 
-                if (m_protocol.isLegion())
+                if (!m_protocol.isWoD())
                 {
                     packet << inviterGuid.toGuid128(m_protocol.realmId, m_receiverMapId);
                     packet << WoWGuid128();                             // account of the inviter
@@ -198,5 +201,74 @@ namespace AscEmu::Packets
         }
 
         bool internalDeserialise(WorldPacket& /*packet*/) override { return true; }
+
+    private:
+        /// 9.x and later: six flags and the length of the name, the realm as one block, and the roles in one byte from 10.x.
+        /// 11.x adds a flag after the length of the name; 12.x a surname and a further flag, and moves the realm behind the guids.
+        bool internalSerialiseFromShadowlands(WorldPacket& packet)
+        {
+            const bool fromDragonflight = m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight);
+            const bool fromWarWithin = m_protocol.isMainlineAtLeast(WoW::Expansion::_TheWarWithin);
+            const bool midnight = m_protocol.isMidnight();
+
+            std::string normalizedRealm;
+            for (const char c : realmName)
+            {
+                if (c != ' ' && c != '\'')
+                    normalizedRealm += c;
+            }
+
+            const std::string inviterName = name.c_str();
+            const auto nameLength = static_cast<uint32_t>(inviterName.size() > 63 ? 63 : inviterName.size());
+            const auto realmLength = static_cast<uint32_t>(realmName.size() > 255 ? 255 : realmName.size());
+            const auto normalizedLength = static_cast<uint32_t>(normalizedRealm.size() > 255 ? 255 : normalizedRealm.size());
+
+            const auto writeRealm = [&]()
+            {
+                packet << m_protocol.getVirtualRealmAddress();
+                packet.writeBit(true);                                  // realm of this server
+                packet.writeBit(false);
+                packet.writeBits(realmLength, 8);
+                packet.writeBits(normalizedLength, 8);
+                packet.flushBits();
+                packet.append(reinterpret_cast<const uint8_t*>(realmName.data()), realmLength);
+                packet.append(reinterpret_cast<const uint8_t*>(normalizedRealm.data()), normalizedLength);
+            };
+
+            packet.writeBit(!inGroup);                                  // can accept
+            packet.writeBit(false);
+            packet.writeBit(false);
+            packet.writeBit(false);
+            packet.writeBit(false);                                     // several roles allowed
+            packet.writeBit(false);                                     // quest session
+            packet.writeBits(nameLength, 6);
+            if (midnight)
+                packet.writeBits(0, 9);                                 // surname
+            if (fromWarWithin)
+                packet.writeBit(false);                                 // inviter of the other faction
+            if (midnight)
+                packet.writeBit(false);
+            packet.flushBits();
+
+            if (!midnight)
+                writeRealm();
+
+            packet << inviterGuid.toGuid128(m_protocol.realmId, m_receiverMapId);
+            packet << WoWGuid128();                                     // account of the inviter
+            packet << uint16_t(0);
+
+            if (midnight)
+                writeRealm();
+
+            if (fromDragonflight)
+                packet << uint8_t(0);                                   // proposed roles
+            else
+                packet << uint32_t(0);
+
+            packet << uint32_t(0);                                      // dungeon slots
+            packet << uint32_t(0);                                      // completed dungeons
+            packet.append(reinterpret_cast<const uint8_t*>(inviterName.data()), nameLength);
+            return true;
+        }
     };
 }

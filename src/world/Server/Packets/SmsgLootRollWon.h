@@ -49,7 +49,27 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight))
+            {
+                // 10.x and later: the encounter after the roll type. 12.x: the item before the winner
+                const auto lootListId = static_cast<uint8_t>(slotId + 1);
+
+                packet << WoWGuid(itemGuid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                if (m_protocol.isMidnight())
+                    writeLootRollItem(packet, m_protocol, itemId, 1, lootListId, 0, 0);
+
+                packet << WoWGuid(winnerGuid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet << static_cast<int32_t>(highestRoll) << highestType;
+                packet << int32_t(0);                   // encounter
+                if (!m_protocol.isMidnight())
+                    writeLootRollItem(packet, m_protocol, itemId, 1, lootListId, 0, 0);
+
+                packet.writeBit(false);                 // won for the main specialisation
+                packet.flushBits();
+                return true;
+            }
+
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 const auto randomProperties = static_cast<int32_t>(randomPropertyId);
                 const auto propertySeed = static_cast<int32_t>(randomSuffix);

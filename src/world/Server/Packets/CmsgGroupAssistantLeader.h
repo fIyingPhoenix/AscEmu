@@ -47,7 +47,20 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight))
+            {
+                // a flag for the party index, whether the rank is given or taken, member, the index when flagged
+                WoWGuid128 targetGuid;
+                const bool hasPartyIndex = packet.readBit();
+                isActivated = packet.readBit() ? 1 : 0;
+                packet >> targetGuid;
+                if (hasPartyIndex)
+                    packet.readSkip<uint8_t>();
+                guid = WoWGuid::fromGuid128(targetGuid);
+                return !packet.hadReadFailure();
+            }
+
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 // party index, member, and whether the rank is given or taken
                 WoWGuid128 targetGuid;

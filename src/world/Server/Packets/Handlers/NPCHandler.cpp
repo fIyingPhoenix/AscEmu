@@ -165,7 +165,7 @@ void WorldSession::sendAuctionList(Creature* creature)
     if (auctionHouse == nullptr)
         return;
 
-    if (_socket->getClientProtocol().isMop() || _socket->getClientProtocol().isWoD() || _socket->getClientProtocol().isLegion())
+    if (_socket->getClientProtocol().isMop() || _socket->getClientProtocol().isMainlineAtLeast(WoW::Expansion::_WoD))
     {
         SmsgAuctionHello sendPacket(creature->getGuid(), auctionHouse->getId(), auctionHouse->isEnabled ? 1U : 0U);
         sendManagedPacket(sendPacket);

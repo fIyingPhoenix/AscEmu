@@ -41,7 +41,7 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_BfA)))
             {
                 // owner, time of the last change, size of the text, 3 bit id, then the text, always compressed
                 const uint32_t textSize = rawData != nullptr ? rawSize : 0;

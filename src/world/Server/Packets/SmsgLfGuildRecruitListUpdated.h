@@ -23,6 +23,7 @@ namespace AscEmu::Packets
         int32_t classRoles = 0;
         int32_t interests = 0;
         int32_t playerClass = 0;
+        int32_t gender = 0;
         time_t submitTime = 0;
         time_t expiryTime = 0;
     };
@@ -47,6 +48,38 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                const time_t now = ::time(nullptr);
+
+                packet << static_cast<uint32_t>(recruits.size());
+                packet << static_cast<uint32_t>(now);
+
+                for (const auto& recruit : recruits)
+                {
+                    const std::string recruitName = recruit.name.substr(0, 63);
+                    const std::string recruitComment = recruit.comment.substr(0, 1023);
+
+                    packet << recruit.playerGuid.toGuid128(m_protocol.realmId, m_receiverMapId);
+                    packet << m_protocol.getVirtualRealmAddress();
+                    packet << recruit.playerClass;
+                    packet << recruit.gender;
+                    packet << recruit.level;
+                    packet << recruit.classRoles;
+                    packet << recruit.interests;
+                    packet << recruit.availability;
+                    packet << static_cast<uint32_t>(now > recruit.submitTime ? now - recruit.submitTime : 0);
+                    packet << static_cast<uint32_t>(recruit.expiryTime > now ? recruit.expiryTime - now : 0);
+
+                    packet.writeBits(recruitName.size(), 6);
+                    packet.writeBits(recruitComment.size(), 10);
+                    packet.flushBits();
+                    packet.writeString(recruitName);
+                    packet.writeString(recruitComment);
+                }
+                return true;
+            }
+
             if (m_protocol.isCata() || m_protocol.isMop())
             {
                 ByteBuffer dataBuffer(53 * recruits.size());

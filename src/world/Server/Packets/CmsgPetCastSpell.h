@@ -49,7 +49,7 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise([[maybe_unused]] WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 // the pet, then the same cast request a player cast carries
                 WoWGuid128 pet;

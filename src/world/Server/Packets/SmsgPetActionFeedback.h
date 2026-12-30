@@ -30,8 +30,15 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            // 6.x and 7.x: the spell the feedback is about stands before it
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            // 11.x and later: the feedback in four bytes, then the spell it is about
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_TheWarWithin))
+            {
+                packet << int32_t(message) << int32_t(0);
+                return true;
+            }
+
+            // 6.x to 10.x: the spell the feedback is about stands before it
+            if (m_protocol.isWoD() || (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_Dragonflight)))
                 packet << int32_t(0);
 
             packet << message;

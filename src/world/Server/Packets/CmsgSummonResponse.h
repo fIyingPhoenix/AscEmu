@@ -30,7 +30,7 @@ namespace AscEmu::Packets
         bool deserialise(WorldPacket& packet) override
         {
             // 6.x and 7.x pack the guid, the message is shorter than the one of older versions
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
                 return internalDeserialise(packet);
 
             return ManagedPacket::deserialise(packet);
@@ -39,7 +39,7 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 // the summoner, then the answer as one bit
                 WoWGuid128 summonerGuid;

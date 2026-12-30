@@ -51,7 +51,28 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight))
+            {
+                // 10.x and later: per roll type a reason why it is not open, and the encounter, around the loot method.
+                // 12.x: the item before the roll time
+                constexpr uint8_t groupLootMethod = 3;
+                const auto lootListId = static_cast<uint8_t>(itemSlot + 1);
+
+                packet << guid.toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet << mapId;
+                if (m_protocol.isMidnight())
+                    writeLootRollItem(packet, m_protocol, itemId, itemCount, lootListId, 0, 0);
+
+                packet << countDown << rollVoteMask;
+                writeNoRollIneligibility(packet);
+                packet << groupLootMethod;
+                packet << int32_t(0);                   // encounter
+                if (!m_protocol.isMidnight())
+                    writeLootRollItem(packet, m_protocol, itemId, itemCount, lootListId, 0, 0);
+                return true;
+            }
+
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 constexpr uint8_t groupLootMethod = 3;
                 const auto randomProperties = static_cast<int32_t>(randomPropertyOrSuffixId);

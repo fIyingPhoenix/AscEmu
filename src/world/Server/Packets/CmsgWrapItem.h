@@ -34,7 +34,7 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 // 2 bit count of positions, then bag and slot of the wrapping paper and of the item
                 if (packet.readBits(2) != 2)

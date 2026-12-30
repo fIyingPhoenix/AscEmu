@@ -48,10 +48,10 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
                 // pet and pet number; 6.x: name length as a byte, then the flag of the declined names;
-                // 7.x: 8 bit name length and the flag; the declined names come before the name
+                // 7.x and later: 8 bit name length and the flag; the declined names come before the name
                 WoWGuid128 petGuid;
                 packet >> petGuid >> petNumber;
 

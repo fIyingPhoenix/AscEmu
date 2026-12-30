@@ -30,11 +30,11 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isWoD() || (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_BfA)))
             {
                 // 7.x: the kind of set first; then set guid, index, mask of ignored slots and the item of every slot
                 // (7.x: with an appearance), 7.x two enchantments and a flag for a specialisation; name and icon last
-                if (m_protocol.isLegion())
+                if ((m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_BfA)))
                 {
                     int32_t setType = 0;
                     packet >> setType;
@@ -51,13 +51,13 @@ namespace AscEmu::Packets
                 {
                     WoWGuid128 piece;
                     packet >> piece;
-                    if (m_protocol.isLegion())
+                    if ((m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_BfA)))
                         packet.readSkip<int32_t>();
                     itemGuid[i] = piece.isEmpty() ? WoWGuid() : WoWGuid::fromGuid128(piece);
                 }
 
                 bool hasSpecialisation = false;
-                if (m_protocol.isLegion())
+                if ((m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_BfA)))
                 {
                     packet.readSkip<int32_t>();
                     packet.readSkip<int32_t>();

@@ -37,10 +37,11 @@ namespace AscEmu::Packets
                 packet << name;
                 return true;
             }
-            else if (m_protocol.isMop() || m_protocol.isWoD() || m_protocol.isLegion())
+            else if (m_protocol.isMop() || m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
             {
+                // party index, then the name; its length takes 9 bits from 9.x and 6 before
                 packet << uint8_t(0);
-                packet.writeBits(uint8_t(name.size()), 6);
+                packet.writeBits(uint8_t(name.size()), m_protocol.isMainlineAtLeast(WoW::Expansion::_Shadowlands) ? size_t(9) : size_t(6));
                 packet.flushBits();
                 packet.writeString(name);
                 return true;

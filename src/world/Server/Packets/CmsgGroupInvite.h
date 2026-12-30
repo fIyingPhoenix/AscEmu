@@ -27,7 +27,50 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isMidnight())
+            {
+                // a flag for the party index; the target: lengths of name and surname, realm, guid, name, surname; the index when
+                // flagged. The 1.60 client always ends with one more byte, which is not used
+                WoWGuid128 targetGuid;
+                const bool hasPartyIndex = packet.readBit();
+                packet.resetBitPos();
+                const uint32_t nameLength = packet.readBits(6);
+                const uint32_t surnameLength = packet.readBits(9);
+                packet.readSkip<uint32_t>();
+                packet >> targetGuid;
+                name = packet.readString(nameLength);
+                packet.readString(surnameLength);
+                if (hasPartyIndex)
+                    packet.readSkip<uint8_t>();
+                if (m_protocol.isForever())
+                    packet.readSkip<uint8_t>();
+                return !packet.hadReadFailure();
+            }
+
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Shadowlands))
+            {
+                // 9.x: the party index; 10.x and 11.x: a flag for it and the index at the end.
+                // Between them the lengths of name and realm in 9 bits each, roles, target, name and realm
+                WoWGuid128 targetGuid;
+                bool hasPartyIndex = false;
+                if (m_protocol.isShadowlands())
+                    packet.readSkip<uint8_t>();
+                else
+                    hasPartyIndex = packet.readBit();
+
+                packet.resetBitPos();
+                const uint32_t nameLength = packet.readBits(9);
+                const uint32_t realmLength = packet.readBits(9);
+                packet.readSkip<uint32_t>();
+                packet >> targetGuid;
+                name = packet.readString(nameLength);
+                packet.readString(realmLength);
+                if (hasPartyIndex)
+                    packet.readSkip<uint8_t>();
+                return !packet.hadReadFailure();
+            }
+
+            if (m_protocol.isWoD() || (m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_BfA)))
             {
                 // party index, roles, target; 6.x: the realm of the target; lengths of name and realm in 9 bits each
                 WoWGuid128 targetGuid;

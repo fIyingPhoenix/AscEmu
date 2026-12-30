@@ -27,6 +27,16 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
+            {
+                packet >> guildInterests >> availability >> classRoles >> level;
+
+                listed = packet.readBit();
+                const uint32_t commentLength = packet.readBits(10);
+                comment = packet.readString(commentLength);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isCata())
             {
                 packet >> level;

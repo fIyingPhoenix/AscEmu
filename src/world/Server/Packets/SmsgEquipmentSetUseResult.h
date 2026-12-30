@@ -38,8 +38,15 @@ namespace AscEmu::Packets
             if (m_protocol.expansion <= WoW::Expansion::_TBC)
                 return false;
 
-            // 7.x names the set
-            if (m_protocol.isLegion())
+            // 11.x and later: the result in four bytes, then the set
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_TheWarWithin))
+            {
+                packet << int32_t(result) << setGuid;
+                return true;
+            }
+
+            // 7.x to 10.x name the set
+            if ((m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_Dragonflight)))
                 packet << setGuid;
 
             packet << result;

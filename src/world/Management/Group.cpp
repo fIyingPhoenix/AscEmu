@@ -285,6 +285,7 @@ void Group::Update()
                 managedPacket.requester.isOnline = true;
                 managedPacket.requester.subGroup = uint8_t(characterInfo->subGroup);
                 managedPacket.requester.playerClass = characterInfo->cl;
+                managedPacket.requester.isHorde = characterInfo->team == TEAM_HORDE;
 
                 uint8_t flags = 0;
                 if (characterInfo == m_assistantLeader)
@@ -343,6 +344,7 @@ void Group::Update()
 
                             member.flags = memberFlags;
                             member.playerClass = characterInfo2->cl;
+                            member.isHorde = characterInfo2->team == TEAM_HORDE;
                             member.roles = uint8_t(plr ? plr->retRoles() : 0);   // Player roles
 
                             managedPacket.members.push_back(std::move(member));
@@ -352,7 +354,10 @@ void Group::Update()
 
                 managedPacket.hasLeader = (m_Leader != nullptr);
                 if (m_Leader)
+                {
                     managedPacket.leaderGuid = uint64_t(m_Leader->guid);
+                    managedPacket.leaderIsHorde = m_Leader->team == TEAM_HORDE;
+                }
 
                 managedPacket.lootMethod = uint8_t(m_LootMethod);
 
