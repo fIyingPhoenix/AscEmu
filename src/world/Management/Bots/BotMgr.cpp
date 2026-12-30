@@ -117,6 +117,12 @@ namespace
     constexpr uint32_t BehindEvery = 3000;          // ms between two walks behind the victim
     constexpr float AheadHeight = 25.0f;            // ... and how far above or below
     constexpr size_t PullChoices = 5;               // nearest creatures whose company is counted
+    constexpr float PatrolRange = 45.0f;            // yards in which a creature that walks is waited for
+    constexpr uint32_t PatrolWaitLimit = 15000;     // ms
+    constexpr float NearestBand = 15.0f;            // yards a pack may be further away than the nearest one and still be chosen
+    constexpr float BigPack = 4.5f;                 // company of a pack that is too much for a group: more than four elites
+    constexpr size_t PackChainLimit = 24;
+    constexpr uint32_t MembersOutLimit = 150000;    // ms the leader waits for its party to come out before it resets the dungeon
     constexpr float PackRange = 12.0f;              // creatures this close to each other come together
     constexpr float PackPenalty = 6.0f;             // yards a pack counts as further away for each creature in it
     constexpr float GroupFightRange = 40.0f;        // yards in which a member helps against what fights the group
@@ -1143,6 +1149,9 @@ void BotMgr::update(uint32_t diff)
                 m_deathsByRole[6].load(), m_deathsOnTheWay.load());
 
         if (m_realistic)
+            sLogger.info("TestBots : sessions: on a break {}, logging in, between maps or not updated for 5 seconds {}", totals.onBreak, totals.notUpdated);
+
+        if (m_realistic)
             sLogger.info("TestBots : roles solo={} city={} party={} dungeon={} | journeys={} corpseRuns={} townVisits={} chats={} logins={} logouts={} parties={} dungeonEntries={}",
                 totals.solo, totals.city, totals.party, totals.dungeon, totals.journeys, totals.corpseRuns, totals.townVisits, totals.chats, totals.logins, totals.logouts,
                 totals.partiesFormed, totals.dungeonEntries);
@@ -1291,10 +1300,15 @@ Totals BotMgr::getTotals() const
         }
 
         if (record.session == nullptr)
+        {
+            ++totals.onBreak;
             continue;
+        }
 
         if (BotState const* state = record.session->getBotState(); state != nullptr && state->lastUpdate.load() + 5 >= now)
             ++totals.inWorld;
+        else
+            ++totals.notUpdated;
     }
 
     return totals;
@@ -2247,6 +2261,26 @@ void BotMgr::updateDungeonLeader(Player& bot, BotState& state, uint32_t thinkTim
             state.dungeonStage = 2;
             state.home = bot.GetPosition();
             ++m_dungeonEntries;
+
+            // The dungeon the party comes into has its last boss dead: it is an old one that
+            // the reset did not make new (the party was bound to it when the server started,
+            // a member was still inside, or it is a raid, which a leader cannot reset). Out
+            // again and once more. After a few times the party stays outside and hunts there.
+            if (isClassPlay())
+            {
+                if (isLastBossDead(bot))
+                {
+                    if (state.staleEntries < 255)
+                        ++state.staleEntries;
+
+                    state.dungeonClosed = state.staleEntries >= 3;
+                    state.dungeonQuit = true;
+                }
+                else
+                {
+                    state.staleEntries = 0;
+                }
+            }
         }
 
         // class play: the group plays the dungeon together
@@ -2361,9 +2395,44 @@ void BotMgr::updateDungeonLeader(Player& bot, BotState& state, uint32_t thinkTim
                 return;
             }
 
+            // Class play: a party always begins in a new dungeon. It is made new when nobody
+            // of the party is inside any more (the core does not reset a map with players),
+            // right before the leader goes in: also the first time, when the group can still
+            // be bound to the dungeon of an earlier run.
+            if (isClassPlay())
+            {
+                if (state.dungeonClosed)
+                {
+                    if (!grindStep(bot, state, true, false))
+                        wander(bot, state);
+                    return;
+                }
+
+                bool isSomebodyInside = false;
+                for (const uint64_t guid : state.partyGuids)
+                {
+                    Player* member = sObjectMgr.getPlayer(static_cast<uint32_t>(WoWGuid(guid).getCounter()));
+                    if (member != nullptr && member->IsInWorld() && member->GetMapId() == plan.dungeonMap)
+                        isSomebodyInside = true;
+                }
+
+                if (isSomebodyInside && state.dungeonTimer < MembersOutLimit)
+                {
+                    chatter(bot, state);
+                    return;
+                }
+            }
+
             // the last steps are made on foot, the party follows
             if (!walkToDoor(bot, state, thinkTime))
                 return;
+
+            if (isClassPlay())
+            {
+                // what the leader of a party does in the menu of its portrait
+                WorldPacket noData;
+                bot.getSession()->handleResetInstanceOpcode(noData);
+            }
 
             state.doorTimer = 0;
             ++state.dungeonTries;
@@ -2471,6 +2540,8 @@ void BotMgr::clearDungeonVisit(BotState& state)
     state.pullAt = 0;
     state.pullBoss = false;
     state.progressTimer = 0;
+    state.patrolNear = false;
+    state.patrolWait = 0;
     state.routeMissing.fill(0);
     state.bossWait = 0;
     state.hasPulled = false;
@@ -2811,6 +2882,9 @@ Creature* BotMgr::findPull(Player& bot, BotState& state, Creature*& walkTo)
     thread_local std::vector<Pack> s_packs;
     s_packs.clear();
 
+    state.patrolNear = false;
+    bool isPatrolNear = false;
+
     // (what is further away is found on the way through the instance, see walkRoute())
     {
         s_ahead.clear();
@@ -2858,6 +2932,10 @@ Creature* BotMgr::findPull(Player& bot, BotState& state, Creature*& walkTo)
 
             const float distance = bot.CalcDistance(creature);
             s_packs.push_back({ creature, distance, distance });
+
+            // one that walks: where it is in a moment is not where it is now
+            if (distance < PatrolRange && !creature->isInCombat() && !creature->movespline->Finalized())
+                isPatrolNear = true;
         }
     }
 
@@ -2870,28 +2948,57 @@ Creature* BotMgr::findPull(Player& bot, BotState& state, Creature*& walkTo)
     const auto nearestEnd = s_packs.begin() + static_cast<std::ptrdiff_t>(looked);
     std::partial_sort(s_packs.begin(), nearestEnd, s_packs.end(), [](Pack const& left, Pack const& right) { return left.distance < right.distance; });
 
+    // (the core: a creature that is attacked calls what stands within 8 to 10 yards of it, and
+    // each of those calls again. So a pack is a chain, not a circle around one creature.)
+    const float nearestDistance = s_packs.front().distance;
+
+    thread_local std::vector<uint8_t> s_inPack;
+    thread_local std::vector<size_t> s_chain;
+
     for (size_t i = 0; i < looked; ++i)
     {
         Pack& pack = s_packs[i];
-        const auto* formation = pack.creature->getFormation();
+
+        s_inPack.assign(s_packs.size(), 0);
+        s_chain.clear();
+        s_chain.push_back(i);
+        s_inPack[i] = 1;
 
         float company = 0.0f;
-        for (const Pack& other : s_packs)
+        for (size_t at = 0; at < s_chain.size() && s_chain.size() < PackChainLimit; ++at)
         {
-            if (other.creature == pack.creature)
-                continue;
+            Creature* link = s_packs[s_chain[at]].creature;
+            const auto* formation = link->getFormation();
 
-            const bool isTogether = (formation != nullptr && other.creature->getFormation() == formation)
-                || pack.creature->CalcDistance(other.creature) < PackRange;
-            if (!isTogether)
-                continue;
+            for (size_t j = 0; j < s_packs.size(); ++j)
+            {
+                if (s_inPack[j] != 0)
+                    continue;
 
-            // an elite counts for more than a normal creature
-            company += other.creature->GetCreatureProperties()->Rank != 0 ? 1.5f : 1.0f;
+                Creature* other = s_packs[j].creature;
+                const bool isTogether = (formation != nullptr && other->getFormation() == formation) || link->CalcDistance(other) < PackRange;
+                if (!isTogether)
+                    continue;
+
+                s_inPack[j] = 1;
+                s_chain.push_back(j);
+
+                // an elite counts for more than a normal creature
+                company += other->GetCreatureProperties()->Rank != 0 ? 1.5f : 1.0f;
+            }
         }
 
         // (after a wipe the smaller pack counts for more: the group tries another one first)
         pack.score = pack.distance + PackPenalty * static_cast<float>(1 + std::min<uint8_t>(state.wipes, 3)) * company;
+
+        // more than the group can take: only when nothing smaller is there
+        if (company > BigPack)
+            pack.score += 500.0f;
+
+        // Not past the nearest pack to one behind it: on the way there the nearest one comes
+        // anyway, into a group that walks.
+        if (pack.distance > nearestDistance + NearestBand)
+            pack.score += 1000.0f;
     }
 
     std::sort(s_packs.begin(), nearestEnd, [](Pack const& left, Pack const& right) { return left.score < right.score; });
@@ -2903,6 +3010,9 @@ Creature* BotMgr::findPull(Player& bot, BotState& state, Creature*& walkTo)
         if (pack.distance <= worldConfig.bots.searchRange && !pack.creature->isInEvadeMode() && bot.IsWithinLOSInMap(pack.creature))
             return pack.creature;
     }
+
+    // nothing to pull yet and something walks around here: it is waited for, see leadDungeon()
+    state.patrolNear = isPatrolNear;
 
     walkTo = s_packs.front().creature;
     return nullptr;
@@ -3108,10 +3218,10 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         {
             // (a dungeon that was finished before the party came in is not finished again:
             // only a boss the party has killed itself makes it one)
+            // The other case is no give-up: the leader makes the dungeon new and the party
+            // comes again, see updateDungeonLeader().
             if (state.bossKills != 0)
                 ++m_dungeonsFinished;
-            else
-                countGiveUp(GiveUp::Other);
 
             state.dungeonQuit = true;
         }
@@ -3140,6 +3250,7 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         state.pullAt = Util::getMSTime();
         state.pullBoss = isBossPull;
         state.progressTimer = 0;
+        state.patrolWait = 0;
 
         state.targetGuid = pull->getGuid();
         state.groupWait = 0;
@@ -3152,6 +3263,21 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         ++m_pulls;
         return;
     }
+
+    // A creature that walks is near: the group does not walk into its way. It is pulled when
+    // it comes, or it has gone by in a moment.
+    if (state.patrolNear && state.patrolWait < PatrolWaitLimit)
+    {
+        state.patrolWait += GroupLookTime;
+        state.clearTimer = 0;
+        state.finderIdle = 0;
+        if (!bot.movespline->Finalized())
+            bot.stopMoving();
+        return;
+    }
+
+    if (!state.patrolNear)
+        state.patrolWait = 0;
 
     if (walkTo != nullptr)
     {

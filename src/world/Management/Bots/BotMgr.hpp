@@ -220,6 +220,10 @@ namespace Bots
         uint32_t pullAt = 0;                // ms time of the last pull the group chose, 0: none
         bool pullBoss = false;              // ... and it was a boss
         uint32_t progressTimer = 0;         // ms without a pull and without a step forward on its way
+        bool patrolNear = false;            // a creature that walks is near and cannot be pulled yet
+        uint32_t patrolWait = 0;            // ms it has waited for that one
+        uint8_t staleEntries = 0;           // leader: times in a row the party came into a dungeon that was done already
+        bool dungeonClosed = false;         // leader: the dungeon cannot be made new, the party stays outside
         std::array<uint64_t, 4> routeSeen{}; // the places of a boss it has been to and found no boss to fight
         std::array<uint64_t, 4> routeMissing{}; // ... twice: this boss is not there for the group
         bool hasPulled = false;             // it pulled something in this visit
@@ -269,6 +273,8 @@ namespace Bots
     {
         uint32_t bots = 0;
         uint32_t inWorld = 0;
+        uint32_t onBreak = 0;               // between two play sessions
+        uint32_t notUpdated = 0;            // have a session and were not updated lately: logging in, between two maps, or on a map that is behind
         uint32_t solo = 0;
         uint32_t city = 0;
         uint32_t party = 0;
