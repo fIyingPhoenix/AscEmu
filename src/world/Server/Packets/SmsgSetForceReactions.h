@@ -48,6 +48,24 @@ namespace AscEmu::Packets
 
                 return true;
             }
+            else if (m_protocol.isWoD())
+            {
+                packet.writeBits(mapSize, 6);
+                packet.flushBits();
+
+                for (const auto& reactions : reactionMap)
+                    packet << reactions.first << static_cast<uint32_t>(reactions.second);
+
+                return true;
+            }
+            else if (m_protocol.isLegion())
+            {
+                packet << mapSize;
+                for (const auto& reactions : reactionMap)
+                    packet << reactions.first << static_cast<uint32_t>(reactions.second);
+
+                return true;
+            }
 
             return false;
         }

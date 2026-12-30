@@ -80,6 +80,38 @@ using namespace AscEmu::Packets;
 
 namespace
 {
+    constexpr uint32_t barberStyleHair = 0;
+    constexpr uint32_t barberStyleFacialHair = 2;
+
+    /// True when the client data lists the style for the race and gender. A race without a list of the
+    /// kind, or a client version without the data, is not restricted.
+    bool isListedStyle(uint32_t kind, uint8_t race, uint8_t gender, uint8_t style)
+    {
+        bool hasList = false;
+        for (uint32_t i = 0; i < sBarberShopStyleStore.getNumRows(); ++i)
+        {
+            const auto entry = sBarberShopStyleStore.lookupEntry(i);
+            if (entry == nullptr || entry->type != kind || entry->race != race || entry->gender != gender)
+                continue;
+
+            if (entry->hairId == style)
+                return true;
+
+            hasList = true;
+        }
+        return !hasList;
+    }
+
+    /// Checks the look a client sends for an existing character of the race.
+    bool isValidLook(uint8_t race, CharCreate const& look)
+    {
+        if (look.gender > 1)
+            return false;
+
+        return isListedStyle(barberStyleHair, race, look.gender, look.hairStyle)
+            && isListedStyle(barberStyleFacialHair, race, look.gender, look.facialHair);
+    }
+
     bool isCyrillicCharacter(char32_t character)
     {
         return (character >= U'\u0410' && character <= U'\u044F')
@@ -261,20 +293,34 @@ void WorldSession::handleCharFactionOrRaceChange(WorldPacket& recvPacket)
     const uint32_t used_loginFlag = ((opcode == CMSG_CHAR_RACE_CHANGE) ? LOGIN_CUSTOMIZE_RACE : LOGIN_CUSTOMIZE_FACTION);
     uint32_t newflags = 0;
 
+    // the character has to wait for exactly this change
     const auto loginFlagsQuery = CharacterDatabase.query("SELECT login_flags FROM characters WHERE guid = %u", srlPacket.guid.getLowGuid());
-    if (loginFlagsQuery)
+    if (!loginFlagsQuery)
     {
-        uint16_t loginFlags = loginFlagsQuery->fetch()[0].asUint16();
-        if (!(loginFlags & used_loginFlag))
-        {
-            SmsgCharFactionChange managedPacket(E_CHAR_CREATE_ERROR);
-            sendManagedPacket(managedPacket);
-            return;
-        }
-        newflags = loginFlags - used_loginFlag;
+        SmsgCharFactionChange managedPacket(E_CHAR_CREATE_ERROR);
+        sendManagedPacket(managedPacket);
+        return;
     }
 
+    const uint32_t loginFlags = loginFlagsQuery->fetch()[0].asUint32();
+    if (!(loginFlags & used_loginFlag))
+    {
+        SmsgCharFactionChange managedPacket(E_CHAR_CREATE_ERROR);
+        sendManagedPacket(managedPacket);
+        return;
+    }
+    newflags = loginFlags & ~used_loginFlag;
+
     if (!sMySQLStore.getPlayerCreateInfo(srlPacket.charCreate._race, playerInfoPacket->cl))
+    {
+        SmsgCharFactionChange managedPacket(E_CHAR_CREATE_ERROR);
+        sendManagedPacket(managedPacket);
+        return;
+    }
+
+    // a race change stays on the side of the character, a faction change leaves it
+    const bool sameSide = getSideByRace(srlPacket.charCreate._race) == getSideByRace(playerInfoPacket->race);
+    if (sameSide != (used_loginFlag == LOGIN_CUSTOMIZE_RACE) || !isValidLook(srlPacket.charCreate._race, srlPacket.charCreate))
     {
         SmsgCharFactionChange managedPacket(E_CHAR_CREATE_ERROR);
         sendManagedPacket(managedPacket);
@@ -285,6 +331,13 @@ void WorldSession::handleCharFactionOrRaceChange(WorldPacket& recvPacket)
     if (loginErrorCode != E_CHAR_NAME_SUCCESS)
     {
         SmsgCharFactionChange managedPacket(loginErrorCode);
+        sendManagedPacket(managedPacket);
+        return;
+    }
+
+    if (!sMySQLStore.isCharacterNameAllowed(srlPacket.charCreate.name))
+    {
+        SmsgCharFactionChange managedPacket(E_CHAR_NAME_PROFANE);
         sendManagedPacket(managedPacket);
         return;
     }
@@ -317,16 +370,20 @@ void WorldSession::handleCharFactionOrRaceChange(WorldPacket& recvPacket)
 
     std::string newname = srlPacket.charCreate.name;
     AscEmu::Util::Strings::capitalize(newname);
-    std::string oldName = playerInfoPacket->name;
 
+    const bool isRenamed = playerInfoPacket->name != newname;
     sObjectMgr.updateCachedCharacterInfoName(playerInfoPacket, newname);
+    playerInfoPacket->race = srlPacket.charCreate._race;
+    playerInfoPacket->gender = srlPacket.charCreate.gender;
+    playerInfoPacket->team = getSideByRace(srlPacket.charCreate._race);
 
-    _player->setName(newname);
-    if (newname != oldName)
-        _player->saveDeclinedNames(DeclinedNamesArray{}, DeclinedNamesArray{});
+    // the change happens at the character list: no character of the session is in the world
+    if (isRenamed)
+        CharacterDatabase.waitExecute("DELETE FROM character_declinedname WHERE guid = %u", srlPacket.guid.getLowGuid());
 
     CharacterDatabase.execute("UPDATE `characters` set name = '%s', login_flags = %u, race = %u WHERE guid = %u",
-        newname.c_str(), newflags, static_cast<uint32_t>(srlPacket.charCreate._race), srlPacket.guid.getLowGuid());
+        CharacterDatabase.escapeString(newname).c_str(), newflags, static_cast<uint32_t>(srlPacket.charCreate._race),
+        srlPacket.guid.getLowGuid());
 
     SmsgCharFactionChange managedPacket(0, srlPacket.guid, srlPacket.charCreate);
     sendManagedPacket(managedPacket);
@@ -489,8 +546,10 @@ void WorldSession::handleCharRenameOpcode(WorldPacket& recvPacket)
     std::string oldName = playerInfo->name;
     sObjectMgr.updateCachedCharacterInfoName(playerInfo, newName);
 
-    _player->setName(newName);
-    _player->saveDeclinedNames(DeclinedNamesArray{}, DeclinedNamesArray{});
+    // the rename comes from the character list, no character is in the world then
+    if (_player != nullptr)
+        _player->setName(newName);
+    CharacterDatabase.waitExecute("DELETE FROM character_declinedname WHERE guid = %u", playerInfo->guid);
 
     sPlrLog.writefromsession(this, "Renamed character {}, {} (guid), to {}.", oldName, playerInfo->guid, newName);
 
@@ -849,50 +908,91 @@ void WorldSession::handleCharCustomizeLooksOpcode(WorldPacket& recvPacket)
     if (!parsePacket(recvPacket, srlPacket))
         return;
 
-    const auto loginErrorCode = VerifyName(srlPacket.createStruct.name);
-    if (loginErrorCode != E_CHAR_NAME_SUCCESS)
+    const uint32_t guidLow = srlPacket.guid.getLowGuid();
+    const auto sendFailure = [this, &srlPacket](uint8_t errorCode)
     {
-        SmsgCharCustomize managedPacket(loginErrorCode);
+        SmsgCharCustomize managedPacket(errorCode, srlPacket.guid.getRawGuid());
         sendManagedPacket(managedPacket);
+    };
+
+    // only a character of the own account may be changed
+    const auto characterInfo = sObjectMgr.getCachedCharacterInfo(guidLow);
+    if (characterInfo == nullptr || characterInfo->acct != _accountId)
+    {
+        sendFailure(E_CHAR_CREATE_ERROR);
         return;
     }
 
-    auto result = CharacterDatabase.query("SELECT COUNT(*) FROM `banned_names` WHERE name = '%s'",
-        CharacterDatabase.escapeString(srlPacket.createStruct.name).c_str());
-    if (result)
+    // the character has to wait for a customization
+    const auto loginFlagsQuery = CharacterDatabase.query("SELECT login_flags FROM characters WHERE guid = %u", guidLow);
+    if (!loginFlagsQuery)
     {
-        if (result->fetch()[0].asUint32() > 0)
+        sendFailure(E_CHAR_CREATE_ERROR);
+        return;
+    }
+
+    const uint32_t loginFlags = loginFlagsQuery->fetch()[0].asUint32();
+    if (!(loginFlags & LOGIN_CUSTOMIZE_LOOKS))
+    {
+        sendFailure(E_CHAR_CREATE_ERROR);
+        return;
+    }
+
+    if (!isValidLook(characterInfo->race, srlPacket.createStruct))
+    {
+        sendFailure(E_CHAR_CREATE_ERROR);
+        return;
+    }
+
+    const auto loginErrorCode = VerifyName(srlPacket.createStruct.name);
+    if (loginErrorCode != E_CHAR_NAME_SUCCESS)
+    {
+        sendFailure(loginErrorCode);
+        return;
+    }
+
+    if (!sMySQLStore.isCharacterNameAllowed(srlPacket.createStruct.name))
+    {
+        sendFailure(E_CHAR_NAME_PROFANE);
+        return;
+    }
+
+    if (!HasGMPermissions())
+    {
+        const auto bannedNamesQuery = CharacterDatabase.query("SELECT COUNT(*) FROM `banned_names` WHERE name = '%s'",
+            CharacterDatabase.escapeString(srlPacket.createStruct.name).c_str());
+        if (bannedNamesQuery && bannedNamesQuery->fetch()[0].asUint32() > 0)
         {
-            SmsgCharCustomize managedPacket(E_CHAR_NAME_PROFANE);
-            sendManagedPacket(managedPacket);
+            sendFailure(E_CHAR_NAME_RESERVED);
             return;
         }
     }
 
-    const auto playerInfo = sObjectMgr.getCachedCharacterInfoByName(srlPacket.createStruct.name);
-    if (playerInfo != nullptr && playerInfo->guid != srlPacket.guid.getLowGuid())
+    const auto nameOwner = sObjectMgr.getCachedCharacterInfoByName(srlPacket.createStruct.name);
+    if (nameOwner != nullptr && nameOwner->guid != guidLow)
     {
-        SmsgCharCustomize managedPacket(E_CHAR_CREATE_NAME_IN_USE);
-        sendManagedPacket(managedPacket);
+        sendFailure(E_CHAR_CREATE_NAME_IN_USE);
         return;
     }
 
     AscEmu::Util::Strings::capitalize(srlPacket.createStruct.name);
 
-    const auto currentPlayerInfo = sObjectMgr.getCachedCharacterInfo(srlPacket.guid.getLowGuid());
-    if (currentPlayerInfo != nullptr && currentPlayerInfo->name != srlPacket.createStruct.name)
-        CharacterDatabase.waitExecute("DELETE FROM character_declinedname WHERE guid = %u", srlPacket.guid.getLowGuid());
+    if (characterInfo->name != srlPacket.createStruct.name)
+        CharacterDatabase.waitExecute("DELETE FROM character_declinedname WHERE guid = %u", guidLow);
 
-    CharacterDatabase.waitExecute("UPDATE `characters` set name = '%s' WHERE guid = %u",
-        srlPacket.createStruct.name.c_str(), srlPacket.guid.getLowGuid());
-    CharacterDatabase.waitExecute("UPDATE `characters` SET login_flags = %u WHERE guid = %u",
-        static_cast<uint32_t>(LOGIN_NO_FLAG), srlPacket.guid.getLowGuid());
+    // only the used flag goes, a pending rename or race change stays
+    CharacterDatabase.waitExecute("UPDATE `characters` SET name = '%s', login_flags = %u WHERE guid = %u",
+        CharacterDatabase.escapeString(srlPacket.createStruct.name).c_str(),
+        loginFlags & ~static_cast<uint32_t>(LOGIN_CUSTOMIZE_LOOKS), guidLow);
+
+    sObjectMgr.updateCachedCharacterInfoName(characterInfo, srlPacket.createStruct.name);
+    characterInfo->gender = srlPacket.createStruct.gender;
 
     Player::changeLooks(srlPacket.guid, srlPacket.createStruct.gender, srlPacket.createStruct.skin,
         srlPacket.createStruct.face, srlPacket.createStruct.hairStyle, srlPacket.createStruct.hairColor,
         srlPacket.createStruct.facialHair);
 
-    SmsgCharCustomize managedPacket(E_RESPONSE_SUCCESS, srlPacket.guid, srlPacket.createStruct);
+    SmsgCharCustomize managedPacket(E_RESPONSE_SUCCESS, srlPacket.guid.getRawGuid(), srlPacket.createStruct);
     sendManagedPacket(managedPacket);
 }
 
@@ -1001,8 +1101,8 @@ void WorldSession::fullLogin(Player* player)
 
     //////////////////////////////////////////////////////////////////////////////////////////
     // Send Equipment set list - not sure what the intent was here.
-    // sent here up to 3.x
-    if (!WoW::isServerExpansionAtLeast(WoW::Expansion::_Cata))
+    // sent here up to 3.x, and to 6.x and 7.x clients
+    if (!WoW::isServerExpansionAtLeast(WoW::Expansion::_Cata) || getClientProtocol().isWoD() || getClientProtocol().isLegion())
         player->sendEquipmentSetList();
     //////////////////////////////////////////////////////////////////////////////////////////
 

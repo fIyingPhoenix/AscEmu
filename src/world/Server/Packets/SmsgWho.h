@@ -23,6 +23,9 @@ namespace AscEmu::Packets
         uint32_t raceId = 0;
         uint8_t gender = 0;
         uint32_t zoneId = 0;
+        uint32_t accountId = 0;
+        uint32_t guildId = 0;
+        bool isGameMaster = false;
     };
 
     class SmsgWho : public ManagedPacket
@@ -48,6 +51,51 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // 6 bit count; per player the name block of the name query, guild, guild realm, zone, guild name and the GM flag
+                constexpr size_t maxEntries = 63;
+                const size_t count = players.size() < maxEntries ? players.size() : maxEntries;
+
+                packet.writeBits(static_cast<uint32_t>(count), 6);
+                packet.flushBits();
+
+                for (size_t i = 0; i < count; ++i)
+                {
+                    const WhoPlayerEntry& player = players[i];
+
+                    packet.writeBit(false);             // deleted
+                    packet.writeBits(static_cast<uint32_t>(player.name.length()), 6);
+                    for (uint8_t declined = 0; declined < 5; ++declined)
+                        packet.writeBits(0, 7);
+                    packet.flushBits();
+
+                    packet << WoWGuid128::global(HighGuid128::WowAccount, player.accountId);
+                    packet << WoWGuid128::global(HighGuid128::BNetAccount, player.accountId);
+                    packet << WoWGuid(player.guid).toGuid128(m_protocol.realmId, 0);
+                    packet << uint32_t(m_protocol.getVirtualRealmAddress());
+                    packet << static_cast<uint8_t>(player.raceId);
+                    packet << player.gender;
+                    packet << static_cast<uint8_t>(player.classId);
+                    packet << static_cast<uint8_t>(player.level);
+                    packet.writeString(player.name);
+
+                    if (player.guildId != 0)
+                        packet << WoWGuid128::realmSpecific(HighGuid128::Guild, m_protocol.realmId, player.guildId);
+                    else
+                        packet << WoWGuid128();
+                    packet << uint32_t(m_protocol.getVirtualRealmAddress());
+                    packet << player.zoneId;
+
+                    packet.writeBits(static_cast<uint32_t>(player.guildName.length()), 7);
+                    packet.writeBit(player.isGameMaster);
+                    packet.flushBits();
+                    packet.writeString(player.guildName);
+                }
+
+                return true;
+            }
+
             if (m_protocol.isMop())
             {
                 const uint32_t count = static_cast<uint32_t>(players.size());

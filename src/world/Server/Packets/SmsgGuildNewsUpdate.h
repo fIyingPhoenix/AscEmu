@@ -5,6 +5,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #pragma once
 
+#include "ItemInstanceHelpers.h"
 #include "ManagedPacket.h"
 #include <cstdint>
 #include <ctime>
@@ -42,6 +43,34 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // count; per entry id, date, type, flags, two values, the member, a list of more members and,
+                // for news about an item, the item
+                constexpr uint32_t newsItemLooted = 3;
+                constexpr uint32_t newsItemPurchased = 5;
+
+                packet << static_cast<uint32_t>(entries.size());
+                for (const auto& entry : entries)
+                {
+                    const bool hasItem = entry.type >= newsItemLooted && entry.type <= newsItemPurchased;
+
+                    packet << int32_t(entry.guid);
+                    packet.appendPackedTime(entry.timestamp);
+                    packet << int32_t(entry.type);
+                    packet << int32_t(entry.flags);
+                    packet << int32_t(hasItem ? 0 : entry.value);
+                    packet << int32_t(0);
+                    packet << WoWGuid(entry.playerGuid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                    packet << uint32_t(0);                              // more members
+                    packet.writeBit(hasItem);
+                    packet.flushBits();
+                    if (hasItem)
+                        writeItemInstance(packet, m_protocol, entry.value);
+                }
+                return true;
+            }
+
             if (m_protocol.expansion < WoW::Expansion::_Cata)
             {
                 return false;

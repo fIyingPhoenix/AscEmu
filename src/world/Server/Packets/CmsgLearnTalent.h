@@ -53,6 +53,28 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // the talents the player chose: 6.x counts them in 32 bits, 7.x in 6 bits
+                uint32_t talentCount = 0;
+                if (m_protocol.isWoD())
+                    packet >> talentCount;
+                else
+                    talentCount = packet.readBits(6);
+
+                if (talentCount > 63)
+                    return false;
+
+                talentIds.reserve(talentCount);
+                for (uint32_t i = 0; i < talentCount && !packet.hadReadFailure(); ++i)
+                {
+                    uint16_t id = 0;
+                    packet >> id;
+                    talentIds.push_back(id);
+                }
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMop())
             {
                 const auto talentCount = packet.readBits(23);

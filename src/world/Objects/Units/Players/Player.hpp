@@ -1911,7 +1911,7 @@ public:
     void sendSetProficiencyPacket(uint8_t itemClass, uint32_t proficiency);
     void sendPartyKillLogPacket(uint64_t killedGuid);
     void sendDestroyObjectPacket(uint64_t destroyedGuid);
-    void sendEquipmentSetUseResultPacket(uint8_t result);
+    void sendEquipmentSetUseResultPacket(uint8_t result, uint64_t setGuid = 0);
     void sendTotemCreatedPacket(uint8_t slot, uint64_t guid, uint32_t duration, uint32_t spellId);
     void sendPetTameFailure(uint8_t result) const;
 

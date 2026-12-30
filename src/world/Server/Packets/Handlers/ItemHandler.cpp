@@ -2721,7 +2721,7 @@ void WorldSession::handleEquipmentSetUse(WorldPacket& data)
         }
     }
 
-    _player->sendEquipmentSetUseResultPacket(result);
+    _player->sendEquipmentSetUseResultPacket(result, srlPacket.setGuid);
 }
 
 void WorldSession::handleEquipmentSetSave(WorldPacket& data)

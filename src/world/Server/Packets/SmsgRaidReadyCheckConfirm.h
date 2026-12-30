@@ -33,6 +33,15 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                packet << groupGuid.toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet << playerGuid.toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet.writeBit(status);
+                packet.flushBits();
+                return true;
+            }
+
             if (!m_protocol.isMop())
                 return false;
 

@@ -15,6 +15,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/Packets/SmsgLootAllPassed.h"
 #include "Server/Packets/SmsgLootRoll.h"
 #include "Server/Packets/SmsgLootRollWon.h"
+#include "Server/Packets/SmsgLootRollsComplete.h"
 #include "Server/Script/CreatureAIScript.hpp"
 #include "Server/Script/GameObjectAIScript.hpp"
 #include "Server/WorldSession.h"
@@ -122,12 +123,19 @@ void LootRoll::finalize()
 
         if (_player != nullptr)
         {
-            SmsgLootAllPassed managedPacket(_guid, _groupcount, _itemid, _randomsuffixid, _randompropertyid);
+            SmsgLootAllPassed managedPacket(_guid, _groupcount, _itemid, _randomsuffixid, _randompropertyid, _slotid);
+            SmsgLootRollsComplete completePacket(_guid, _slotid);
 
             if (_player->isInGroup())
+            {
                 PacketBroadcast::sendFromGroup(*_player->getGroup(), managedPacket);
+                PacketBroadcast::sendFromGroup(*_player->getGroup(), completePacket);
+            }
             else
+            {
                 _player->getSession()->sendManagedPacket(managedPacket);
+                _player->getSession()->sendManagedPacket(completePacket);
+            }
         }
 
         /* item can now be looted by anyone :) */
@@ -138,11 +146,18 @@ void LootRoll::finalize()
     }
 
     SmsgLootRollWon managedPacket(_guid, _slotid, _itemid, _randomsuffixid, _randompropertyid, _player->getGuid(), highest, hightype);
+    SmsgLootRollsComplete rollsCompletePacket(_guid, _slotid);
 
     if (_player->isInGroup())
+    {
         PacketBroadcast::sendFromGroup(*_player->getGroup(), managedPacket);
+        PacketBroadcast::sendFromGroup(*_player->getGroup(), rollsCompletePacket);
+    }
     else
+    {
         _player->getSession()->sendManagedPacket(managedPacket);
+        _player->getSession()->sendManagedPacket(rollsCompletePacket);
+    }
 
     LootItem const& item = _slotid >= pLoot->items.size() ? pLoot->quest_items[_slotid - pLoot->items.size()] : pLoot->items[_slotid];
 

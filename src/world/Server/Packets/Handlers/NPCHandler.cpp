@@ -7,6 +7,8 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Logging/Logger.hpp"
 #include "Management/AuctionHouse.h"
 #include "Storage/WDB/WDBStores.hpp"
+#include "Server/Packets/CmsgBlackMarketOpen.h"
+#include "Server/Packets/SmsgBlackMarketOpenResult.h"
 #include "Server/Packets/ManagedPacket.h"
 #include "Server/WorldSession.h"
 #include "Server/Packets/MsgTabardvendorActivate.h"
@@ -108,6 +110,21 @@ void WorldSession::sendBankerList(Creature* creature)
     sendManagedPacket(managedPacket);
 }
 
+void WorldSession::handleBlackMarketOpenOpcode(WorldPacket& recvPacket)
+{
+    CmsgBlackMarketOpen srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    const auto creature = _player->getWorldMapCreature(srlPacket.guid.getRawGuid());
+    if (creature == nullptr)
+        return;
+
+    // the server runs no black market: the keeper tells that it is closed
+    SmsgBlackMarketOpenResult managedPacket(creature->getGuid(), false);
+    sendManagedPacket(managedPacket);
+}
+
 void WorldSession::handleAuctionHelloOpcode(WorldPacket& recvPacket)
 {
     MsgAuctionHello srlPacket;
@@ -148,7 +165,7 @@ void WorldSession::sendAuctionList(Creature* creature)
     if (auctionHouse == nullptr)
         return;
 
-    if (_socket->getClientProtocol().isMop())
+    if (_socket->getClientProtocol().isMop() || _socket->getClientProtocol().isWoD() || _socket->getClientProtocol().isLegion())
     {
         SmsgAuctionHello sendPacket(creature->getGuid(), auctionHouse->getId(), auctionHouse->isEnabled ? 1U : 0U);
         sendManagedPacket(sendPacket);

@@ -179,7 +179,7 @@ namespace AscEmu::Packets
 
             packet.writeBits(static_cast<uint32_t>(legionSenderName.length()), 11);
             packet.writeBits(static_cast<uint32_t>(targetName.length()), 11);
-            packet.writeBits(0, 5);                                     // addon prefix
+            packet.writeBits(static_cast<uint32_t>(addonPrefix.length()), 5);
             packet.writeBits(static_cast<uint32_t>(channelName.length()), 7);
             packet.writeBits(static_cast<uint32_t>(message.length()), 12);
             if (!m_protocol.isDragonflight() && !m_protocol.isTheWarWithinOrLater())
@@ -196,6 +196,7 @@ namespace AscEmu::Packets
 
             packet.writeString(legionSenderName);
             packet.writeString(targetName);
+            packet.writeString(addonPrefix);
             packet.writeString(channelName);
             packet.writeString(message);
             return true;

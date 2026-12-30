@@ -30,6 +30,50 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // 7.x: the kind of set first; then set guid, index, mask of ignored slots and the item of every slot
+                // (7.x: with an appearance), 7.x two enchantments and a flag for a specialisation; name and icon last
+                if (m_protocol.isLegion())
+                {
+                    int32_t setType = 0;
+                    packet >> setType;
+                    if (setType != 0)
+                        return false;
+                }
+
+                uint64_t rawSetGuid = 0;
+                packet >> rawSetGuid >> index;
+                packet.readSkip<uint32_t>();
+                setGuid.init(rawSetGuid);
+
+                for (uint32_t i = 0; i < EQUIPMENT_SLOT_END; ++i)
+                {
+                    WoWGuid128 piece;
+                    packet >> piece;
+                    if (m_protocol.isLegion())
+                        packet.readSkip<int32_t>();
+                    itemGuid[i] = piece.isEmpty() ? WoWGuid() : WoWGuid::fromGuid128(piece);
+                }
+
+                bool hasSpecialisation = false;
+                if (m_protocol.isLegion())
+                {
+                    packet.readSkip<int32_t>();
+                    packet.readSkip<int32_t>();
+                    hasSpecialisation = packet.readBit();
+                }
+
+                const uint32_t setNameLength = packet.readBits(8);
+                const uint32_t iconNameLength = packet.readBits(9);
+                if (hasSpecialisation)
+                    packet.readSkip<int32_t>();
+
+                setName = packet.readString(setNameLength);
+                iconName = packet.readString(iconNameLength);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMop())
             {
                 packet >> index;

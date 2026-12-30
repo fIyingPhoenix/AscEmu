@@ -43,6 +43,64 @@ namespace AscEmu::Packets
     protected:
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // 6.x and 7.x: five flags and the length of the name of the inviter; the realm, the guids and the roles
+                // follow in an order that differs between the two
+                std::string normalizedRealm;
+                for (const char c : realmName)
+                {
+                    if (c != ' ' && c != '\'')
+                        normalizedRealm += c;
+                }
+
+                const std::string inviterName = name.c_str();
+                const auto nameLength = static_cast<uint32_t>(inviterName.size() > 63 ? 63 : inviterName.size());
+                const auto realmLength = static_cast<uint32_t>(realmName.size() > 255 ? 255 : realmName.size());
+                const auto normalizedLength = static_cast<uint32_t>(normalizedRealm.size() > 255 ? 255 : normalizedRealm.size());
+
+                packet.writeBit(!inGroup);                              // can accept
+                packet.writeBit(false);                                 // may move the player to another realm
+                packet.writeBit(false);
+                packet.writeBit(false);
+                packet.writeBit(false);
+                packet.writeBits(nameLength, 6);
+                packet.flushBits();
+
+                if (m_protocol.isWoD())
+                {
+                    packet << inviterGuid.toGuid128(m_protocol.realmId, m_receiverMapId);
+                    packet << WoWGuid128();                             // account of the inviter
+                    packet << m_protocol.getVirtualRealmAddress();
+                    packet << int16_t(0);
+                }
+                else
+                {
+                    packet << m_protocol.getVirtualRealmAddress();
+                }
+
+                packet.writeBit(true);                                  // realm of this server
+                packet.writeBit(false);
+                packet.writeBits(realmLength, 8);
+                packet.writeBits(normalizedLength, 8);
+                packet.flushBits();
+                packet.append(reinterpret_cast<const uint8_t*>(realmName.data()), realmLength);
+                packet.append(reinterpret_cast<const uint8_t*>(normalizedRealm.data()), normalizedLength);
+
+                if (m_protocol.isLegion())
+                {
+                    packet << inviterGuid.toGuid128(m_protocol.realmId, m_receiverMapId);
+                    packet << WoWGuid128();                             // account of the inviter
+                    packet << uint16_t(0);
+                }
+
+                packet << uint32_t(0);                                  // proposed roles
+                packet << uint32_t(0);                                  // dungeon slots
+                packet << uint32_t(0);                                  // completed dungeons
+                packet.append(reinterpret_cast<const uint8_t*>(inviterName.data()), nameLength);
+                return true;
+            }
+
             if (m_protocol.isMop())
             {
                 packet.writeBits(static_cast<uint32_t>(realmName.size()), 8);

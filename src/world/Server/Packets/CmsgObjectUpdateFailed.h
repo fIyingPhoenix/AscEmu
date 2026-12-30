@@ -68,6 +68,12 @@ namespace AscEmu::Packets
                 packet.readByteSeq(guid[3]);
                 packet.readByteSeq(guid[4]);
             }
+            else if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                WoWGuid128 objectGuid;
+                packet >> objectGuid;
+                guid = WoWGuid::fromGuid128(objectGuid);
+            }
             return true;
         }
     };

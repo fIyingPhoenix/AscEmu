@@ -12825,6 +12825,9 @@ static std::span<MovementStep const> getGuid128MovementDescriptor(uint32_t opcod
         case CMSG_MOVE_SET_FLY:
         case CMSG_MOVE_CHNG_TRANSPORT:
         case CMSG_MOVE_FALL_RESET:
+        case CMSG_MOVE_DOUBLE_JUMP:
+        case CMSG_MOVE_REMOVE_MOVEMENT_FORCES:
+        case CMSG_MOVE_SPLINE_DONE:                             // the spline id follows
         case SMSG_PLAYER_MOVE:
         case SMSG_MOVE_UPDATE_TELEPORT:
             return LegionMovementInfoDescriptor;
@@ -12903,7 +12906,14 @@ static std::span<MovementStep const> getGuid128MovementDescriptor(uint32_t opcod
         case CMSG_MOVE_HOVER_ACK:
         case CMSG_MOVE_GRAVITY_DISABLE_ACK:
         case CMSG_MOVE_GRAVITY_ENABLE_ACK:
-        case CMSG_MOVE_SET_COLLISION_HEIGHT_ACK:
+        case CMSG_MOVE_SET_COLLISION_HEIGHT_ACK:               // height, mount display and reason follow
+        case CMSG_MOVE_ENABLE_SWIM_TO_FLY_TRANS_ACK:
+        case CMSG_MOVE_SET_CAN_TURN_WHILE_FALLING_ACK:
+        case CMSG_MOVE_SET_IGNORE_MOVEMENT_FORCES_ACK:
+        case CMSG_MOVE_ENABLE_DOUBLE_JUMP_ACK:
+        case CMSG_MOVE_APPLY_MOVEMENT_FORCE_ACK:               // the force follows
+        case CMSG_MOVE_REMOVE_MOVEMENT_FORCE_ACK:              // the id of the force follows
+        case CMSG_MOVE_SET_VEHICLE_REC_ID_ACK:                 // the vehicle id follows
             return LegionAckDescriptor;
 
         case CMSG_FORCE_WALK_SPEED_CHANGE_ACK:

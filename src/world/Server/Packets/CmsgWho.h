@@ -7,6 +7,8 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "ManagedPacket.h"
 #include <cstdint>
+#include <string>
+#include <utility>
 
 namespace AscEmu::Packets
 {
@@ -43,9 +45,98 @@ namespace AscEmu::Packets
         {
         }
 
+    private:
+        // 6.x and 7.x: zone count, level range, race and class filter, text lengths and flags, texts, words, zones.
+        // The race filter is 32 bit wide on 6.x and 64 bit wide on 7.x; 7.x sends the words before the texts.
+        bool readGuid128Layout(WorldPacket& packet)
+        {
+            constexpr uint32_t maxZones = 10;
+            constexpr uint32_t maxNames = 4;
+
+            const uint32_t sentZones = packet.readBits(4);
+
+            packet >> min_level;
+            packet >> max_level;
+            if (m_protocol.isLegion())
+            {
+                uint64_t raceFilter = 0;
+                packet >> raceFilter;
+                race_mask = static_cast<uint32_t>(raceFilter & 0xFFFFFFFF);
+            }
+            else
+            {
+                packet >> race_mask;
+            }
+            packet >> class_mask;
+
+            packet.resetBitPos();
+            const uint32_t nameLen = packet.readBits(6);
+            const uint32_t realmLen = packet.readBits(9);
+            const uint32_t guildLen = packet.readBits(7);
+            const uint32_t guildRealmLen = packet.readBits(9);
+            const uint32_t sentNames = packet.readBits(3);
+            packet.readBit();                           // show enemies
+            packet.readBit();                           // show arena players
+            packet.readBit();                           // exact name
+            const bool hasServerInfo = packet.readBit();
+
+            const auto readTexts = [&]()
+            {
+                player_name = packet.readString(nameLen);
+                packet.readString(realmLen);
+                guild_name = packet.readString(guildLen);
+                packet.readString(guildRealmLen);
+            };
+
+            const auto readWords = [&]()
+            {
+                for (uint32_t i = 0; i < sentNames && !packet.hadReadFailure(); ++i)
+                {
+                    packet.resetBitPos();
+                    const uint32_t wordLen = packet.readBits(7);
+                    std::string word = packet.readString(wordLen);
+                    if (i < maxNames)
+                        names[i] = std::move(word);
+                }
+            };
+
+            if (m_protocol.isLegion())
+            {
+                readWords();
+                readTexts();
+            }
+            else
+            {
+                readTexts();
+                readWords();
+            }
+            name_count = sentNames < maxNames ? sentNames : maxNames;
+
+            if (hasServerInfo)
+            {
+                packet.readSkip<int32_t>();             // faction group
+                packet.readSkip<int32_t>();             // locale
+                packet.readSkip<uint32_t>();            // realm of the requester
+            }
+
+            for (uint32_t i = 0; i < sentZones && !packet.hadReadFailure(); ++i)
+            {
+                uint32_t zone = 0;
+                packet >> zone;
+                if (i < maxZones)
+                    zones[i] = zone;
+            }
+            zone_count = sentZones < maxZones ? sentZones : maxZones;
+
+            return !packet.hadReadFailure();
+        }
+
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+                return readGuid128Layout(packet);
+
             if (m_protocol.expansion < WoW::Expansion::_Mop)
             {
                 packet >> min_level;

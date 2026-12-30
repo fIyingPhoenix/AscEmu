@@ -254,6 +254,9 @@ void WorldSession::handleWhoOpcode(WorldPacket& recvPacket)
         entry.raceId = static_cast<uint32_t>(player->getRace());
         entry.gender = player->getGender();
         entry.zoneId = player->getZoneId();
+        entry.accountId = player->getSession() != nullptr ? player->getSession()->GetAccountId() : 0;
+        entry.guildId = player->getGuildId();
+        entry.isGameMaster = player->isGMFlagSet();
         result.push_back(entry);
 
         if (result.size() >= 49)
@@ -1172,7 +1175,7 @@ void WorldSession::handleRequestAccountData(WorldPacket& recvPacket)
                                  : nullptr;
     const uint32_t rawSize = rawData ? accountDataEntry->sz : 0;
 
-    SmsgUpdateAccountData updatePacket(accountDataId, rawData, rawSize);
+    SmsgUpdateAccountData updatePacket(accountDataId, rawData, rawSize, _player != nullptr ? _player->getGuid() : 0);
     sendManagedPacket(updatePacket);
 }
 
@@ -1196,6 +1199,19 @@ void WorldSession::handleBugOpcode(WorldPacket& recv_data)
             sLogger.debugOpcode("Received CMSG_BUG [Bug Report].");
         else
             sLogger.debugOpcode("Received CMSG_BUG [Suggestion].");
+    }
+    else if (getClientProtocol().isWoD() || getClientProtocol().isLegion())
+    {
+        // kind of the report, the lengths of the client details and of the text, then both
+        suggestion = recv_data.readBit() ? 1 : 0;
+        const uint32_t detailLength = recv_data.readBits(12);
+        const uint32_t textLength = recv_data.readBits(10);
+        recv_data.readSkip(detailLength);
+        content = recv_data.readString(textLength);
+        if (recv_data.hadReadFailure())
+            return;
+
+        sLogger.debugOpcode("Received CMSG_BUG_REPORT length: {} message: {}.", textLength, content);
     }
     else
     {
@@ -1233,17 +1249,35 @@ void WorldSession::handleSuggestionOpcode(WorldPacket& recvPacket)
     if (!getClientProtocol().isMainlineAtLeast(WoW::Expansion::_Cata))
         return;
 
-    if (recvPacket.size() < 2)
-        return;
+    uint32_t length = 0;
+    std::string suggestionMessage;
+    if (getClientProtocol().isWoD() || getClientProtocol().isLegion())
+    {
+        // map, position and facing of the player come first
+        constexpr uint32_t locationSize = 4 + 3 * 4 + 4;
+        if (recvPacket.size() < locationSize + 2)
+            return;
 
-    uint8_t unk1;
-    uint8_t unk2;
+        recvPacket.readSkip(locationSize);
+        length = recvPacket.readBits(10);
+        suggestionMessage = recvPacket.readString(length);
+        if (recvPacket.hadReadFailure())
+            return;
+    }
+    else
+    {
+        if (recvPacket.size() < 2)
+            return;
 
-    recvPacket >> unk1;
-    recvPacket >> unk2;
+        uint8_t unk1;
+        uint8_t unk2;
 
-    const uint32_t length = (static_cast<uint32_t>(unk1) << 4) | (unk2 >> 4);
-    const std::string suggestionMessage = recvPacket.readString(length);
+        recvPacket >> unk1;
+        recvPacket >> unk2;
+
+        length = (static_cast<uint32_t>(unk1) << 4) | (unk2 >> 4);
+        suggestionMessage = recvPacket.readString(length);
+    }
 
     sLogger.debugOpcode("Received CMSG_SUGGESTIONS [Suggestion] length: {} message: {}.", length, suggestionMessage);
 
@@ -1772,7 +1806,7 @@ void WorldSession::handleWhoIsOpcode(WorldPacket& recvPacket)
         return;
     }
 
-    auto resultAcctId = CharacterDatabase.query("SELECT acct FROM characters WHERE name = '%s'", srlPacket.characterName.c_str());
+    auto resultAcctId = CharacterDatabase.query("SELECT acct FROM characters WHERE name = '%s'", CharacterDatabase.escapeString(srlPacket.characterName).c_str());
     if (!resultAcctId)
     {
         sendNotification("{} does not exist!", srlPacket.characterName);
@@ -2205,6 +2239,30 @@ void WorldSession::handleAddonRegisteredPrefixesOpcode(WorldPacket& recvPacket)
     if (!getClientProtocol().isMainlineAtLeast(WoW::Expansion::_Cata))
     {
         recvPacket.rfinish();
+        return;
+    }
+
+    if (getClientProtocol().isWoD() || getClientProtocol().isLegion())
+    {
+        // 6.x and 7.x: the count, then every prefix with its own 5 bit length
+        uint32_t prefixCount = 0;
+        recvPacket >> prefixCount;
+
+        if (prefixCount > 64 || mRegisteredAddonPrefixesVector.size() + prefixCount > 64)
+        {
+            isAddonMessageFiltered = false;
+            recvPacket.rfinish();
+            return;
+        }
+
+        for (uint32_t i = 0; i < prefixCount && !recvPacket.hadReadFailure(); ++i)
+        {
+            recvPacket.resetBitPos();
+            const uint32_t prefixLength = recvPacket.readBits(5);
+            mRegisteredAddonPrefixesVector.push_back(recvPacket.readString(prefixLength));
+        }
+
+        isAddonMessageFiltered = true;
         return;
     }
 

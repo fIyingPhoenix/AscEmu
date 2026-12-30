@@ -28,6 +28,13 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // one bit: the answer is shown in the chat frame
+                displayInChatFrame = packet.readBit() ? 1 : 0;
+                return true;
+            }
+
             if (m_protocol.expansion > WoW::Expansion::_TBC)
             {
                 packet >> displayInChatFrame;

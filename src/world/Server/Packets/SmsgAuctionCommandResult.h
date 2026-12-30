@@ -52,6 +52,15 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // auction, command, result, inventory result, a bidder, the smallest next bid and the highest bid
+                packet << auctionId << command << error << bidError;
+                packet << (highestBidderGuid != 0 ? WoWGuid(highestBidderGuid).toGuid128(m_protocol.realmId, m_receiverMapId) : WoWGuid128());
+                packet << outBid << highestBid;
+                return true;
+            }
+
             packet << auctionId << command << error;
 
             const auto writeBidAmount = [this, &packet](uint64_t amount)

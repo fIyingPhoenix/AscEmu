@@ -28,6 +28,14 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                WoWGuid128 passengerGuid;
+                packet >> passengerGuid;
+                guid = WoWGuid::fromGuid128(passengerGuid).getRawGuid();
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMop())
             {
                 // one byte holding the guid bits

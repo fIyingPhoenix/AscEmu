@@ -36,6 +36,13 @@ namespace AscEmu::Packets
 
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                WoWGuid128 guildGuid;
+                packet >> guildGuid;
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isCata())
             {
                 packet.readSkip<uint32_t>();

@@ -30,6 +30,15 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // the player whose message was dropped, then the reason
+                WoWGuid128 ignoredGuid;
+                packet >> ignoredGuid >> unk1;
+                guid = WoWGuid::fromGuid128(ignoredGuid);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.expansion <= WoW::Expansion::_WotLK)
             {
                 uint64_t unpacked_guid;

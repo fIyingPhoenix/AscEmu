@@ -24,6 +24,7 @@ namespace AscEmu::Packets
         uint8_t subGroup = 0;
         uint8_t flags = 0;
         uint8_t roles = 0;
+        uint8_t playerClass = 0;
     };
 
     class SmsgGroupList : public ManagedPacket
@@ -59,6 +60,9 @@ namespace AscEmu::Packets
         // (used for client-side party frame layout; not meaningful pre-Mop).
         uint32_t groupPosition = 0;
 
+        // 6.x and 7.x list every member of the group, the receiver included
+        SmsgGroupListMember requester;
+
         SmsgGroupList(bool sendEmptyList = true) :
             ManagedPacket(SMSG_GROUP_LIST, 28),
             sendEmptyList(sendEmptyList)
@@ -76,7 +80,11 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (m_protocol.isMop())
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                return internalSerialiseGuid128(packet);
+            }
+            else if (m_protocol.isMop())
             {
                 return internalSerialiseMop(packet);
             }
@@ -190,6 +198,108 @@ namespace AscEmu::Packets
         bool internalDeserialise(WorldPacket& /*packet*/) override { return false; }
 
     private:
+        void writeGuid128Member(WorldPacket& packet, const SmsgGroupListMember& member) const
+        {
+            // name length, 7.x a flag for a member from the social queue, guid, status, subgroup, flags, roles, class, name
+            constexpr uint8_t statusOnline = 0x01;
+            constexpr uint8_t statusPvp = 0x02;
+
+            const auto nameLength = static_cast<uint32_t>(member.name.size() > 63 ? 63 : member.name.size());
+            packet.writeBits(nameLength, 6);
+            if (m_protocol.isLegion())
+                packet.writeBit(false);
+            packet.flushBits();
+
+            packet << WoWGuid128::realmSpecific(HighGuid128::Player, m_protocol.realmId, WoWGuid(member.guid).getLowGuid());
+            packet << static_cast<uint8_t>(member.isOnline ? (statusOnline | (isBattlegroundGroup ? statusPvp : 0)) : 0);
+            packet << member.subGroup;
+            packet << member.flags;
+            packet << member.roles;
+            packet << member.playerClass;
+            packet.append(reinterpret_cast<const uint8_t*>(member.name.data()), nameLength);
+        }
+
+        bool internalSerialiseGuid128(WorldPacket& packet)
+        {
+            // the group type flags and the mark of a formed group change places and width between 6.x and 7.x;
+            // then the index of the receiver in the list, group, update counter, leader and the members.
+            // 6.x: members, three flags, group finder, loot and difficulty; 7.x: three flags, members, loot, difficulty, group finder
+            const bool hasGroup = !sendEmptyList;
+            const bool hasLfg = hasGroup && isLfgGroup;
+
+            if (m_protocol.isWoD())
+            {
+                packet << groupType;
+                packet << uint8_t(0);                                   // party index
+                packet << uint8_t(hasGroup ? 1 : 0);
+            }
+            else
+            {
+                packet << uint16_t(groupType);
+                packet << uint8_t(0);                                   // party index
+                packet << uint8_t(hasGroup ? 1 : 0);
+            }
+
+            packet << int32_t(hasGroup ? 0 : -1);                       // the receiver is the first member
+            packet << (hasGroup ? WoWGuid128::global(HighGuid128::Party, groupGuid) : WoWGuid128());
+            packet << updateCounter;
+            packet << (hasGroup && hasLeader ? WoWGuid128::realmSpecific(HighGuid128::Player, m_protocol.realmId, WoWGuid(leaderGuid).getLowGuid()) : WoWGuid128());
+            packet << static_cast<uint32_t>(hasGroup ? members.size() + 1 : 0);
+
+            if (m_protocol.isWoD() && hasGroup)
+            {
+                writeGuid128Member(packet, requester);
+                for (const auto& member : members)
+                    writeGuid128Member(packet, member);
+            }
+
+            packet.writeBit(hasLfg);
+            packet.writeBit(hasGroup);                                  // loot settings
+            packet.writeBit(hasGroup);                                  // difficulty settings
+            packet.flushBits();
+
+            if (m_protocol.isLegion() && hasGroup)
+            {
+                writeGuid128Member(packet, requester);
+                for (const auto& member : members)
+                    writeGuid128Member(packet, member);
+            }
+
+            if (m_protocol.isWoD() && hasLfg)
+                writeGuid128LfgInfo(packet);
+
+            if (hasGroup)
+            {
+                packet << lootMethod;
+                packet << (hasLooter ? WoWGuid128::realmSpecific(HighGuid128::Player, m_protocol.realmId, WoWGuid(looterGuid).getLowGuid()) : WoWGuid128());
+                packet << lootThreshold;
+
+                packet << uint32_t(difficulty);
+                packet << uint32_t(raidDifficulty);
+                packet << uint32_t(0);                                  // difficulty of an old raid
+            }
+
+            if (m_protocol.isLegion() && hasLfg)
+                writeGuid128LfgInfo(packet);
+
+            return true;
+        }
+
+        void writeGuid128LfgInfo(WorldPacket& packet) const
+        {
+            packet << lfgState;
+            packet << lfgDungeon;
+            packet << uint32_t(0);                                      // random dungeon
+            packet << uint8_t(0);                                       // partly cleared
+            packet << float(0.0f);                                      // gear difference
+            packet << uint8_t(0);                                       // strangers
+            packet << uint8_t(0);                                       // kick votes
+            packet << uint8_t(0);                                       // kicks
+            packet.writeBit(false);                                     // aborted
+            packet.writeBit(false);                                     // first reward
+            packet.flushBits();
+        }
+
         // Mirrors the reference Mop packet layout call-for-call, including its constant
         // true/false flags for the dungeon/raid-difficulty, loot-mode and isLFG bit fields -
         // the reference itself never varies those per-packet, so this does not either.

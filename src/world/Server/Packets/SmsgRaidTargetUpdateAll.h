@@ -32,6 +32,35 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // party index, count, then target and symbol of every symbol in use
+                uint32_t count = 0;
+                if (group != nullptr)
+                {
+                    for (uint8_t i = 0; i < iconCount; ++i)
+                    {
+                        if (group->m_targetIcons[i] != 0)
+                            ++count;
+                    }
+                }
+
+                packet << uint8_t(0);
+                packet << count;
+                if (group != nullptr)
+                {
+                    for (uint8_t i = 0; i < iconCount; ++i)
+                    {
+                        if (group->m_targetIcons[i] == 0)
+                            continue;
+
+                        packet << WoWGuid(group->m_targetIcons[i]).toGuid128(m_protocol.realmId, m_receiverMapId);
+                        packet << i;
+                    }
+                }
+                return true;
+            }
+
             if (!m_protocol.isMop())
                 return false;
 

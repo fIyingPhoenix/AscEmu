@@ -38,6 +38,19 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // result, guid flag, 6 bit name length, then the guid and the name
+                packet.setOpcode(SMSG_CHARACTER_RENAME_RESULT);
+                packet << toClientCharacterErrorCode(result, m_protocol);
+                packet.writeBit(true);
+                packet.writeBits(static_cast<uint32_t>(name.length()), 6);
+                packet.flushBits();
+                packet << WoWGuid(guid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet.writeString(name);
+                return true;
+            }
+
             packet << toClientCharacterErrorCode(result, m_protocol) << guid << name;
             return true;
         }

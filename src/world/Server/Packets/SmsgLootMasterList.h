@@ -17,14 +17,16 @@ namespace AscEmu::Packets
     {
     public:
         std::vector<uint64_t> onlineGroupMembers;
+        uint64_t lootObjectGuid = 0;
 
         SmsgLootMasterList() : SmsgLootMasterList({ 0 })
         {
         }
 
-        SmsgLootMasterList(std::vector<uint64_t> onlineGroupMembers) :
+        SmsgLootMasterList(std::vector<uint64_t> onlineGroupMembers, uint64_t lootObjectGuid = 0) :
             ManagedPacket(SMSG_LOOT_MASTER_LIST, 0),
-            onlineGroupMembers(onlineGroupMembers)
+            onlineGroupMembers(onlineGroupMembers),
+            lootObjectGuid(lootObjectGuid)
         {
         }
 
@@ -33,6 +35,20 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isLegion())
+            {
+                // 7.x: the looted object, then the players the master looter can choose
+                packet << WoWGuid(lootObjectGuid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet << static_cast<uint32_t>(onlineGroupMembers.size());
+                for (const auto memberGuid : onlineGroupMembers)
+                    packet << WoWGuid(memberGuid).toGuid128(m_protocol.realmId, m_receiverMapId);
+
+                return true;
+            }
+
+            if (m_protocol.expansion >= WoW::Expansion::_WoD)
+                return false;
+
             if (m_protocol.expansion >= WoW::Expansion::_Vanilla)
             {
                 packet << static_cast<uint8_t>(onlineGroupMembers.size());

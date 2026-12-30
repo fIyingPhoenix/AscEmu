@@ -5,6 +5,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #pragma once
 
+#include "ItemInstanceHelpers.h"
 #include "ManagedPacket.h"
 #include "Management/Guild/GuildMgr.hpp"
 #include "Management/ItemInterface.h"
@@ -36,6 +37,120 @@ namespace AscEmu::Packets
         {
         }
 
+    private:
+        // 6.x and 7.x: the player, the counts, class, specialisation and gender, then the equipped items, glyphs,
+        // talents and the guild; 7.x sends the items after the talents and has no glyph slots
+        bool internalSerialiseGuid128(WorldPacket& packet)
+        {
+            if (inspectedPlayer == nullptr)
+                return false;
+
+            packet.setOpcode(SMSG_INSPECT_RESULT);
+
+            const auto itemInterface = inspectedPlayer->getItemInterface();
+            uint32_t itemCount = 0;
+            for (uint32_t itemSlot = EQUIPMENT_SLOT_START; itemSlot < EQUIPMENT_SLOT_END; ++itemSlot)
+            {
+                if (itemInterface->GetInventoryItem(static_cast<uint16_t>(itemSlot)) != nullptr)
+                    ++itemCount;
+            }
+
+            const bool isLegion = m_protocol.isLegion();
+            const Guild* const guild = sGuildMgr.getGuildById(inspectedPlayer->getGuildId());
+
+            const auto writeItems = [&]()
+            {
+                for (uint32_t itemSlot = EQUIPMENT_SLOT_START; itemSlot < EQUIPMENT_SLOT_END; ++itemSlot)
+                {
+                    const auto item = itemInterface->GetInventoryItem(static_cast<uint16_t>(itemSlot));
+                    if (item == nullptr)
+                        continue;
+
+                    constexpr uint32_t maxEnchantments = 15;
+                    uint32_t enchantmentCount = 0;
+                    for (uint8_t enchantSlot = 0; enchantSlot < MAX_ENCHANTMENT_SLOT; ++enchantSlot)
+                    {
+                        if (item->getEnchantmentId(enchantSlot) != 0 && enchantmentCount < maxEnchantments)
+                            ++enchantmentCount;
+                    }
+
+                    const auto writeEnchantments = [&]()
+                    {
+                        uint32_t written = 0;
+                        for (uint8_t enchantSlot = 0; enchantSlot < MAX_ENCHANTMENT_SLOT && written < enchantmentCount; ++enchantSlot)
+                        {
+                            const uint32_t enchantmentId = item->getEnchantmentId(enchantSlot);
+                            if (enchantmentId == 0)
+                                continue;
+
+                            packet << enchantmentId << enchantSlot;
+                            ++written;
+                        }
+                    };
+
+                    const uint32_t itemId = item->getItemProperties()->ItemId;
+                    const auto randomProperties = static_cast<int32_t>(item->getRandomPropertiesId());
+                    const auto propertySeed = static_cast<int32_t>(item->getPropertySeed());
+
+                    packet << WoWGuid(item->getCreatorGuid()).toGuid128(m_protocol.realmId, m_receiverMapId);
+                    if (isLegion)
+                    {
+                        packet << static_cast<uint8_t>(itemSlot);
+                        writeItemInstance(packet, m_protocol, itemId, randomProperties, propertySeed);
+                        packet.writeBit(true);                          // usable
+                        packet.writeBits(enchantmentCount, 4);
+                        packet.writeBits(0, 2);                         // gems
+                        packet.flushBits();
+                        writeEnchantments();
+                    }
+                    else
+                    {
+                        writeItemInstance(packet, m_protocol, itemId, randomProperties, propertySeed);
+                        packet << static_cast<uint8_t>(itemSlot);
+                        packet << enchantmentCount;
+                        writeEnchantments();
+                        packet.writeBit(true);                          // usable
+                        packet.flushBits();
+                    }
+                }
+            };
+
+            packet << WoWGuid(inspectedPlayer->getGuid()).toGuid128(m_protocol.realmId, m_receiverMapId);
+            packet << itemCount;
+            packet << static_cast<uint32_t>(isLegion ? 0 : glyphs.size());
+            packet << static_cast<uint32_t>(talentIds.size());
+            if (isLegion)
+                packet << uint32_t(0);                                  // honor talents
+            packet << int32_t(inspectedPlayer->getClass());
+            packet << int32_t(specializationId);
+            packet << int32_t(inspectedPlayer->getGender());
+
+            if (!isLegion)
+            {
+                writeItems();
+                for (const auto glyph : glyphs)
+                    packet << glyph;
+            }
+
+            for (const auto talentId : talentIds)
+                packet << static_cast<uint16_t>(talentId);
+
+            packet.writeBit(guild != nullptr);
+            packet.flushBits();
+
+            if (isLegion)
+                writeItems();
+
+            if (guild != nullptr)
+            {
+                packet << WoWGuid(guild->getGUID()).toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet << int32_t(guild->getMembersCount());
+                packet << int32_t(0);                                   // achievement points of the guild
+            }
+
+            return true;
+        }
+
     protected:
         size_t expectedSize() const override
         {
@@ -50,6 +165,9 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+                return internalSerialiseGuid128(packet);
+
             if (inspectedPlayer == nullptr)
                 return false;
 

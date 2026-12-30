@@ -121,6 +121,32 @@ namespace AscEmu::Packets
         packet.flushBits();
     }
 
+    // an item of a loot roll for 6.x and 7.x clients: type, ui type and trade flag, then quantity, item type, loot list id
+    // and the item instance; 7.x sends the instance before the quantity
+    inline void writeLootRollItem(WorldPacket& packet, WoW::ClientProtocol const& protocol, uint32_t itemId, uint32_t quantity,
+        uint8_t lootListId, int32_t randomProperties, int32_t propertySeed)
+    {
+        packet.writeBits(0, 2);                     // type: item
+        packet.writeBits(0, 3);                     // ui type: can be looted
+        packet.writeBit(false);                     // tradable to the tap list
+        packet.flushBits();
+
+        if (protocol.isLegion())
+        {
+            writeItemInstance(packet, protocol, itemId, randomProperties, propertySeed);
+            packet << quantity;
+            packet << uint8_t(0);                   // loot item type
+            packet << lootListId;
+        }
+        else
+        {
+            packet << quantity;
+            packet << uint8_t(0);                   // loot item type
+            packet << lootListId;
+            writeItemInstance(packet, protocol, itemId, randomProperties, propertySeed);
+        }
+    }
+
     // a guid of a 6.x+ client: packed on 6.x, 128 bit from 7.x
     inline WoWGuid readClientGuid(WorldPacket& packet, WoW::ClientProtocol const& protocol)
     {

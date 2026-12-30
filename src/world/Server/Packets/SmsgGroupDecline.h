@@ -26,6 +26,15 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                const auto nameLength = static_cast<uint32_t>(name.size() > 511 ? 511 : name.size());
+                packet.writeBits(nameLength, 9);
+                packet.flushBits();
+                packet.append(reinterpret_cast<const uint8_t*>(name.data()), nameLength);
+                return true;
+            }
+
             if (m_protocol.expansion >= WoW::Expansion::_Vanilla)
             {
                 packet << name;

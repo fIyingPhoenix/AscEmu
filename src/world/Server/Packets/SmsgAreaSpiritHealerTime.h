@@ -33,6 +33,14 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // the spirit healer and the time until the next resurrection
+                packet << WoWGuid(guid).toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet << int32_t(restTime);
+                return true;
+            }
+
             if (m_protocol.isMop())
             {
                 WoWGuid healerGuid = guid;

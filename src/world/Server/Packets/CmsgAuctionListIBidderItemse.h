@@ -32,6 +32,18 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // auctioneer, offset, then the auctions the client already knows
+                WoWGuid128 auctioneerGuid;
+                packet >> auctioneerGuid >> listForm;
+                outbiddedCount = packet.readBits(7);
+                packet.resetBitPos();
+                packet.readSkip(outbiddedCount * 4);
+                guid = WoWGuid::fromGuid128(auctioneerGuid);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.expansion < WoW::Expansion::_Mop)
             {
                 uint64_t unpacked_guid;

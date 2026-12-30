@@ -36,6 +36,23 @@ namespace AscEmu::Packets
         {
             declinedNames.clear();
             declinedSurnames.clear();
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // character, five 7 bit lengths, then the five names
+                WoWGuid128 characterGuid;
+                packet >> characterGuid;
+                guid = WoWGuid::fromGuid128(characterGuid).getRawGuid();
+
+                uint32_t nameLength[5];
+                for (int i = 0; i < 5; ++i)
+                    nameLength[i] = packet.readBits(7);
+
+                for (int i = 0; i < 5; ++i)
+                    declinedNames.push_back(packet.readString(nameLength[i]));
+
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMainlineAtLeast(WoW::Expansion::_WoD))
             {
                 WoWGuid128 clientGuid;

@@ -32,6 +32,20 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // the looted object, the loot list id (slot plus one) and the choice
+                WoWGuid128 lootObject;
+                uint8_t lootListId = 0;
+                packet >> lootObject >> lootListId >> choice;
+                if (lootListId == 0)
+                    return false;
+
+                objectGuid = WoWGuid::fromGuid128(lootObject);
+                slot = static_cast<uint32_t>(lootListId - 1);
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMop())
             {
                 uint8_t itemSlot = 0;

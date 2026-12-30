@@ -86,6 +86,36 @@ size_t expectedSize() const override
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // 6.x and 7.x: pet, family, specialisation, time limit, mode and orders, the ten buttons, then the counts
+                // of spells, cooldowns and charges and the spells. A bar is taken away with an empty guid and no content.
+                packet << (resetSpells ? WoWGuid128() : WoWGuid(guid).toGuid128(m_protocol.realmId, m_receiverMapId));
+                packet << family;
+                packet << uint16_t(0);                                  // specialisation
+                packet << expireDuration;
+                if (m_protocol.isWoD())
+                {
+                    packet << static_cast<uint32_t>(reactState + (static_cast<uint32_t>(petAction) << 8) + (static_cast<uint32_t>(flags) << 16));
+                }
+                else
+                {
+                    packet << static_cast<uint16_t>(petAction);
+                    packet << reactState;
+                }
+
+                for (const auto slot : actions)
+                    packet << slot;
+
+                packet << static_cast<uint32_t>(spells.size());
+                packet << uint32_t(0);                                  // cooldowns
+                packet << uint32_t(0);                                  // charges
+                for (const auto spell : spells)
+                    packet << spell;
+
+                return true;
+            }
+
             if (resetSpells)
             {
                 packet << guid;

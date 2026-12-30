@@ -625,6 +625,18 @@ void WorldSession::handleAcknowledgementOpcodes(WorldPacket& recvPacket)
             MovementInfo movementInfo;
             movementInfo.read(recvPacket, getClientProtocol());
         } break;
+        case CMSG_MOVE_ENABLE_SWIM_TO_FLY_TRANS_ACK:
+        case CMSG_MOVE_SET_CAN_TURN_WHILE_FALLING_ACK:
+        case CMSG_MOVE_SET_IGNORE_MOVEMENT_FORCES_ACK:
+        case CMSG_MOVE_ENABLE_DOUBLE_JUMP_ACK:
+        case CMSG_MOVE_APPLY_MOVEMENT_FORCE_ACK:
+        case CMSG_MOVE_REMOVE_MOVEMENT_FORCE_ACK:
+        {
+            // 6.x and 7.x: the movement state and the counter are read, what follows them is not used
+            MovementInfo movementInfo;
+            movementInfo.read(recvPacket, getClientProtocol());
+            recvPacket.rfinish();
+        } break;
         case CMSG_MOVE_WATER_WALK_ACK:
         case CMSG_FORCE_MOVE_ROOT_ACK:
         case CMSG_FORCE_MOVE_UNROOT_ACK:

@@ -24,7 +24,7 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (!m_protocol.isCata())
+            if (!m_protocol.isCata() && !m_protocol.isWoD() && !m_protocol.isLegion())
                 return false;
 
             packet >> race >> gender;

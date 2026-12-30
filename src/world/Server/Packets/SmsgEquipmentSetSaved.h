@@ -32,6 +32,16 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // set guid, 7.x the kind of set, then the index
+                packet << uint64_t(setGuid);
+                if (m_protocol.isLegion())
+                    packet << int32_t(0);
+                packet << setId;
+                return true;
+            }
+
             if (m_protocol.isMop())
             {
                 // 5.x: the set guid with the set index between its bits and bytes

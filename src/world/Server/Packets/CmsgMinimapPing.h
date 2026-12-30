@@ -22,6 +22,14 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // position, then the party index
+                packet >> posX >> posY;
+                packet.readSkip<uint8_t>();
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isMop())
             {
                 packet >> posY >> posX;

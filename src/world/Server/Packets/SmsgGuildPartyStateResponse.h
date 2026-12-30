@@ -36,7 +36,17 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            // the layout is known for 5.x only
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // flag of a guild group, members in the group, members needed, experience multiplier
+                packet.writeBit(isGuildGroup);
+                packet.flushBits();
+                packet << int32_t(currentGuildMembers);
+                packet << int32_t(neededGuildMembers);
+                packet << float(xpMultiplier);
+                return true;
+            }
+
             if (!m_protocol.isMop())
                 return false;
 

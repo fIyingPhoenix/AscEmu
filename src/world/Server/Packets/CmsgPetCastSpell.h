@@ -5,6 +5,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #pragma once
 
+#include "CmsgCastSpell.h"
 #include "ManagedPacket.h"
 #include <cstdint>
 
@@ -48,6 +49,30 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise([[maybe_unused]] WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // the pet, then the same cast request a player cast carries
+                WoWGuid128 pet;
+                packet >> pet;
+                petGuid = WoWGuid::fromGuid128(pet);
+
+                CmsgCastSpell castRequest;
+                if (!castRequest.readCastRequest(packet, m_protocol))
+                    return false;
+
+                spellId = castRequest.spellId;
+                castCount = castRequest.castCount;
+                castFlags = castRequest.castFlags;
+                targets = castRequest.targets;
+                hasAdditionalData = castRequest.hasAdditionalData;
+                projectilePitch = castRequest.projectilePitch;
+                projectileSpeed = castRequest.projectileSpeed;
+                hasMovementData = castRequest.hasMovementData;
+                hasSrcLocation = castRequest.hasSrcLocation;
+                hasDestLocation = castRequest.hasDestLocation;
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.expansion < WoW::Expansion::_Mop)
             {
                 uint64_t rawGuid = 0;

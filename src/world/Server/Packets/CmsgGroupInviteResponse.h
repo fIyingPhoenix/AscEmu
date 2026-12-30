@@ -27,6 +27,16 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // party index, answer, and the roles when the flag is set
+                packet.readSkip<uint8_t>();
+                isAccepted = packet.readBit();
+                if (packet.readBit())
+                    packet.readSkip<int32_t>();
+                return !packet.hadReadFailure();
+            }
+
             if (m_protocol.isCata())
             {
                 packet.readBit();   // unk

@@ -30,6 +30,10 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            // 6.x and 7.x: the spell the feedback is about stands before it
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+                packet << int32_t(0);
+
             packet << message;
 
             return true;

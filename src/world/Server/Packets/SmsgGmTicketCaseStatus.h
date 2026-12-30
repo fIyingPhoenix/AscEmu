@@ -33,6 +33,13 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            if (m_protocol.isWoD() || m_protocol.isLegion())
+            {
+                // the server keeps no cases a client could list
+                packet << int32_t(0);
+                return true;
+            }
+
             if (m_protocol.isMop())
             {
                 packet.writeBits(0, 20); // case count, always empty - client only reads the timestamps
