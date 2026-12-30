@@ -5,14 +5,17 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "Logging/Logger.hpp"
 #include "Management/Group.h"
+#include "Management/MeetingStone/MeetingStoneGroupQueue.hpp"
 #include "Management/MeetingStone/MeetingStoneMgr.hpp"
 #include "Management/ObjectMgr.hpp"
+#include "Map/Maps/WorldMap.hpp"
+#include "Objects/GameObject.h"
+#include "Objects/GameObjectProperties.hpp"
 #include "Objects/Units/Players/Player.hpp"
 #include "Server/WorldSession.h"
 #include "Server/Packets/CmsgSetLookingForGroup.h"
 #include "Server/Packets/MsgLookingForGroup.h"
 #include "Server/Packets/SmsgMeetingstoneJoinfailed.h"
-#include "Server/Packets/SmsgMeetingstoneSetQueue.h"
 
 using namespace AscEmu::Packets;
 
@@ -70,6 +73,61 @@ namespace
             }
         }
     }
+
+    constexpr float STONE_USE_DISTANCE = 10.0f;
+
+    MeetingstoneJoinFailReason checkGroup(Player& player)
+    {
+        auto* const group = player.getGroup();
+        if (group == nullptr)
+            return MeetingstoneJoinFailReason::None;
+
+        if (group->isRaidGroup() || group->isBGGroup())
+            return MeetingstoneJoinFailReason::RaidGroup;
+
+        if (group->GetLeader() != player.getPlayerInfo())
+            return MeetingstoneJoinFailReason::PartyLeader;
+
+        return group->IsFull() ? MeetingstoneJoinFailReason::FullGroup : MeetingstoneJoinFailReason::None;
+    }
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////
+// Meeting stones, 1.x
+
+void WorldSession::handleMeetingStoneJoinOpcode(WorldPacket& recvPacket)
+{
+    uint64_t stoneGuid = 0;
+    recvPacket >> stoneGuid;
+
+    auto* const stone = _player->getWorldMapGameObject(stoneGuid);
+    if (stone == nullptr || stone->getGoType() != GAMEOBJECT_TYPE_MEETINGSTONE)
+        return;
+
+    if (!_player->isInRange(stone->GetPosition(), STONE_USE_DISTANCE * STONE_USE_DISTANCE))
+        return;
+
+    if (const auto reason = checkGroup(*_player); reason != MeetingstoneJoinFailReason::None)
+    {
+        SmsgMeetingstoneJoinfailed managedPacket(reason);
+        sendManagedPacket(managedPacket);
+        return;
+    }
+
+    if (auto const* properties = stone->GetGameObjectProperties())
+        sMeetingStoneGroupQueue.join(*_player, properties->meetingstone.areaId);
+}
+
+void WorldSession::handleMeetingStoneLeaveOpcode(WorldPacket& /*recvPacket*/)
+{
+    sMeetingStoneGroupQueue.leave(*_player);
+}
+
+void WorldSession::handleMeetingstoneInfoOpcode(WorldPacket& /*recvPacket*/)
+{
+    // 1.x asks for its state in the queue when it enters the world, 2.x expects no answer
+    if (getClientProtocol().isClassic())
+        sMeetingStoneGroupQueue.sendStatus(*_player);
 }
 
 void WorldSession::handleSetLookingForGroupOpcode(WorldPacket& recvPacket)
@@ -181,33 +239,6 @@ void WorldSession::handleLfmClearAutoFillOpcode(WorldPacket& /*recvPacket*/)
 {
     m_meetingStoneAutoFill = false;
     sMeetingStoneQueue.setAutoFill(_player->getGuid(), false);
-}
-
-void WorldSession::handleMeetingStoneLeaveOpcode(WorldPacket& /*recvPacket*/)
-{
-    // 1.x: the group queue of the meeting stones is not kept by the server, so nobody waits in it.
-    // The client is told the state it is in: no queue.
-    SmsgMeetingstoneSetQueue managedPacket(0, 0);
-    sendManagedPacket(managedPacket);
-}
-
-void WorldSession::handleMeetingstoneInfoOpcode(WorldPacket& /*recvPacket*/)
-{
-    if (getClientProtocol().isClassic())
-    {
-        // 1.x asks for its place in the queue of the meeting stones when it enters the world.
-        // That queue is not kept by the server, the answer is the state without a queue.
-        SmsgMeetingstoneSetQueue managedPacket(0, 0);
-        sendManagedPacket(managedPacket);
-        return;
-    }
-
-    // Verified against the real TBC server behavior: the response to this opcode is an empty stub
-    // that only logs - the physical meeting-stone summon-queue flow this opcode served in Classic
-    // (CMSG_MEETINGSTONE_JOIN/LEAVE/INFO with a group+area-id queue) was replaced by the LFG/LFM
-    // slot system below and TBC never wired this opcode to anything. Kept registered only so it
-    // doesn't log as unhandled.
-    sLogger.debugOpcode("Received CMSG_MEETINGSTONE_INFO from {}.", _player->getGuid());
 }
 
 void WorldSession::handleAcceptLfgMatchOpcode(WorldPacket& /*recvPacket*/)

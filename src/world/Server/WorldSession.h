@@ -694,10 +694,8 @@ protected:
 
         //////////////////////////////////////////////////////////////////////////////////////////
         // MeetingStoneHandler.cpp
-        // TBC-only "Looking For Group" matchmaking (predates the WotLK+ Dungeon Finder above -
-        // do not confuse the two, they are unrelated systems using unrelated opcodes). Classic's
-        // own meeting-stone mechanic is a different, simpler group+area-id queue that is not
-        // implemented here (see MeetingStoneMgr.hpp).
+        // The group search before the dungeon finder: the queue of the meeting stones in 1.x
+        // (MeetingStoneGroupQueue.hpp) and "Looking For Group" in 2.x (MeetingStoneMgr.hpp).
     protected:
         bool m_meetingStoneAutoJoin = false;
         bool m_meetingStoneAutoFill = false;
@@ -711,6 +709,7 @@ protected:
         void handleLfmSetAutoFillOpcode(WorldPacket& recvPacket);
         void handleLfmClearAutoFillOpcode(WorldPacket& recvPacket);
         void handleMeetingstoneInfoOpcode(WorldPacket& recvPacket);
+        void handleMeetingStoneJoinOpcode(WorldPacket& recvPacket); // Classic
         void handleMeetingStoneLeaveOpcode(WorldPacket& recvPacket); // Classic
         void handleAcceptLfgMatchOpcode(WorldPacket& recvPacket);
         void handleDeclineLfgMatchOpcode(WorldPacket& recvPacket);

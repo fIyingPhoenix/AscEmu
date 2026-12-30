@@ -10,11 +10,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 namespace AscEmu::Packets
 {
-    // TBC-only. Broadcast to a group when a new member is auto-matched into it via the
-    // meeting-stone LFG/LFM queue. Classic never sends this opcode - see SmsgMeetingstoneComplete.h.
-    //
-    // The guid here is RAW (a plain 8-byte value), not the packed mask+bytes encoding AscEmu's
-    // WoWGuid `operator<<` normally produces - verified against the real client protocol.
+    // Tells a group that the queue has added a member. The guid is not packed.
     class SmsgMeetingstoneMemberAdded : public ManagedPacket
     {
     public:
@@ -35,7 +31,7 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (!m_protocol.isTbc())
+            if (!m_protocol.isTbc() && !m_protocol.isClassic())
                 return false;
 
             packet << guid;

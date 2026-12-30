@@ -240,6 +240,12 @@ struct GameObjectProperties
             uint32_t large;                       // parameter_4
         }spell_caster;
         // 23 GAMEOBJECT_TYPE_MEETINGSTONE
+        struct
+        {
+            uint32_t minLevel;                    // parameter_0
+            uint32_t maxLevel;                    // parameter_1
+            uint32_t areaId;                      // parameter_2
+        } meetingstone;
         // 24 GAMEOBJECT_TYPE_FLAGSTAND
         struct
         {

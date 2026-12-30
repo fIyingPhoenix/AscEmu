@@ -9,9 +9,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 namespace AscEmu::Packets
 {
-    // TBC-only, opcode-only packet: a match attempt was made but the party could not be completed
-    // (e.g. target group filled up in the meantime). Classic has no equivalent - see
-    // SmsgMeetingstoneComplete.h.
+    // The queue is still looking for members, no content.
     class SmsgMeetingstoneInProgress : public ManagedPacket
     {
     public:
@@ -22,7 +20,7 @@ namespace AscEmu::Packets
     protected:
         bool internalSerialise(WorldPacket& /*packet*/) override
         {
-            return m_protocol.isTbc();
+            return m_protocol.isTbc() || m_protocol.isClassic();
         }
     };
 }
