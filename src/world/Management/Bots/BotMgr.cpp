@@ -164,6 +164,10 @@ namespace
     constexpr float RangedTankDistance = 12.0f;
     constexpr float AvoidRange = 60.0f;             // yards around a place the group leaves out
     constexpr float BossPlaceRange = 60.0f;         // yards from where a boss stands to where it may die
+    constexpr uint32_t RestedPackSize = 4;                 // a pack of this many is begun rested, like a boss
+    constexpr uint32_t SelfRiseEvery = 1800000;     // ms between two times a shaman comes back to life by itself
+    constexpr uint32_t SelfRiseWait = 10000;        // ms the dead of a group wait for the one that comes back by itself
+    constexpr uint32_t SelfRiseSpell = 20608;       // what a shaman knows that lets it
     constexpr uint32_t BossRestLimit = 45000;       // ms the group is waited for to be rested before a boss
     constexpr uint32_t ProgressLimit = 180000;      // ms without a pull and a step forward after which a group is stuck
     constexpr float DoorUseRange = 20.0f;           // yards in which a door or a lever in the way is used
@@ -221,6 +225,8 @@ namespace
         TimeWaitAbsent,     // ... that is not in the dungeon
         TimeWalkRoute,      // walks to the next place of the dungeon (TimeWalk: to a pack it sees)
         TimeWaitPatrol,     // waits for a creature that walks by (TimeWait: for a member in a fight)
+        TimeWalkBack,       // walks after a wipe, until its next fight: the way back from the entrance
+        TimeWalkPlace,      // walks to a place that is not the one of a boss (TimeWalkRoute: to a boss)
         TimeKinds
     };
 
@@ -341,6 +347,67 @@ namespace
         WorldSession* session = leader.getSession();
         BotState const* leaderState = session != nullptr ? session->getBotState() : nullptr;
         return leaderState != nullptr && leaderState->food.tripStage != 0;
+    }
+
+    // The one who goes first waits for a rested group, before a boss or a big pack. Only read,
+    // and only of a guide on the map of the bot, which the same thread updates.
+    bool waitsForRested(Player& guide)
+    {
+        WorldSession* session = guide.getSession();
+        BotState const* guideState = session != nullptr ? session->getBotState() : nullptr;
+        return guideState != nullptr && guideState->restedPull;
+    }
+
+    // This member comes back to life by itself where it lies, as a shaman can now and then.
+    // (read as above)
+    bool canRiseItself(Player& player)
+    {
+        if (player.getClass() != SHAMAN || !player.hasSpell(SelfRiseSpell))
+            return false;
+
+        WorldSession* session = player.getSession();
+        BotState const* own = session != nullptr ? session->getBotState() : nullptr;
+        return own != nullptr && (own->selfRiseAt == 0 || Util::getMSTime() - own->selfRiseAt >= SelfRiseEvery);
+    }
+
+    // Has the group a boss to go to? The nearest place of a boss that it has not killed and has
+    // not been at, as walkRoute() takes it. Asked at every look, before the group chooses what
+    // it fights: a group that only got its aim when nothing was left around it cleared
+    // everything on its way. `isBossLeft`: a boss it knows of is still to kill.
+    bool hasBossAim(LocationVector const& own, BotState const& state, Bots::DungeonRoute const& route, bool& isBossLeft)
+    {
+        isBossLeft = false;
+
+        const size_t count = std::min(route.points.size(), Bots::DungeonRoute::Limit);
+        size_t aim = count;
+        float aimMeasure = 0.0f;
+        for (size_t i = 0; i < count; ++i)
+        {
+            Bots::RoutePoint const& point = route.points[i];
+            const uint64_t bit = uint64_t{ 1 } << (i % 64);
+            if (!point.boss || ((state.routeKilled[i / 64] | state.routeMissing[i / 64]) & bit) != 0)
+                continue;
+
+            isBossLeft = true;
+            if (((state.routeDone[i / 64] | state.routeSeen[i / 64]) & bit) != 0)
+                continue;
+
+            const float dx = point.x - own.x;
+            const float dy = point.y - own.y;
+            const float flat = std::sqrt(dx * dx + dy * dy);
+            const float height = std::fabs(point.z - own.z);
+            if (flat < RouteReach && height < RouteReachHeight)
+                continue;
+
+            const float measure = flat + 3.0f * height;
+            if (aim == count || measure < aimMeasure)
+            {
+                aim = i;
+                aimMeasure = measure;
+            }
+        }
+
+        return aim != count && aim != state.aimBlocked;
     }
 
     // The creature fights the group of the bot: one of its members, or the pet of one.
@@ -1520,11 +1587,13 @@ void BotMgr::update(uint32_t diff)
                 const auto percent = [&totals, groupTime](size_t kind) { return totals.groupTime[kind] * 100 / groupTime; };
                 const uint64_t waiting = totals.groupTime[TimeWaitPatrol] + totals.groupTime[TimeWait] + totals.groupTime[TimeWaitEating] + totals.groupTime[TimeWaitDead] + totals.groupTime[TimeWaitBehind] + totals.groupTime[TimeWaitAbsent];
                 sLogger.info("TestBots : group time in dungeons: fighting {} %, pulling {} %, walking {} %, resting {} %, waiting for members {} %, other {} % of {} minutes (the time the one who goes first is dead is not in it)",
-                    percent(TimeFight), percent(TimePull), (totals.groupTime[TimeWalk] + totals.groupTime[TimeWalkRoute]) * 100 / groupTime, percent(TimeRest), waiting * 100 / groupTime, percent(TimeOther), groupTime / 60000);
+                    percent(TimeFight), percent(TimePull), (totals.groupTime[TimeWalk] + totals.groupTime[TimeWalkRoute] + totals.groupTime[TimeWalkBack] + totals.groupTime[TimeWalkPlace]) * 100 / groupTime, percent(TimeRest), waiting * 100 / groupTime, percent(TimeOther), groupTime / 60000);
                 sLogger.info("TestBots : way to the bosses: taken {}, no path {}, not nearer while standing {}, not nearer while walking {}, boss given up with no place left {} | pulls on the way to a boss {}, pulls while everything is cleared {}, pulls that became a fight {}",
                     totals.aimStats[0], totals.aimStats[1], totals.aimStats[2], totals.aimStats[3], totals.aimStats[4], totals.pullStats[0], totals.pullStats[1], totals.pullStats[2]);
-                sLogger.info("TestBots : walking in dungeons: to a pack in sight {} %, to the next place {} % of the group time, ways to a pack given up {}",
-                    percent(TimeWalk), percent(TimeWalkRoute), totals.walkSkips);
+                sLogger.info("TestBots : walking in dungeons: toward a boss {} %, back after a wipe {} %, to a pack in sight {} %, to another place {} % of the group time (nobody walks to a member: the one who goes first waits), ways to a pack given up {}",
+                    percent(TimeWalkRoute), percent(TimeWalkBack), percent(TimeWalk), percent(TimeWalkPlace), totals.walkSkips);
+                sLogger.info("TestBots : wipes after which a member came back to life by itself and nobody ran back: {}, not done as enemies stood too near: {}",
+                    totals.selfRises[0], totals.selfRises[1]);
                 sLogger.info("TestBots : waiting for members: eating {} %, dead {} %, behind {} %, not in the dungeon {} %, in a fight elsewhere {} %, for a creature that walks by {} % of the group time (resting is the one who goes first itself)",
                     percent(TimeWaitEating), percent(TimeWaitDead), percent(TimeWaitBehind), percent(TimeWaitAbsent), percent(TimeWait), percent(TimeWaitPatrol));
             }
@@ -1642,6 +1711,8 @@ Totals BotMgr::getTotals() const
     totals.attackerStanding = m_attackerStanding.load();
     totals.membersSummoned = m_membersSummoned.load();
     totals.walkSkips = m_walkSkips.load();
+    totals.selfRises[0] = m_selfRises[0].load();
+    totals.selfRises[1] = m_selfRises[1].load();
     for (size_t i = 0; i < totals.aimStats.size(); ++i)
         totals.aimStats[i] = m_aimStats[i].load();
     for (size_t i = 0; i < totals.pullStats.size(); ++i)
@@ -2030,6 +2101,9 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
     if (state.restedNext && bot.isInCombat())
         state.restedNext = false;
 
+    if (state.wipeNoted && bot.isAlive())
+        state.wipeNoted = false;
+
     uint8_t restHealth = 60;
     uint8_t restMana = 30;
     if (inGroup)
@@ -2045,6 +2119,25 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
         {
             restHealth = std::max<uint8_t>(restHealth, 95);
             restMana = std::max<uint8_t>(restMana, 90);
+        }
+        else if (!bot.isInCombat() && (bot.getHealthPct() < 90 || (bot.getPowerType() == POWER_TYPE_MANA && bot.getPowerPct(POWER_TYPE_MANA) < 85)))
+        {
+            // A boss, a big pack or the place of the last wipe is next: the one who goes first
+            // waits for everybody to be rested, whatever its role, and so everybody rests.
+            // (asked only by one that is below that)
+            bool isRestedPull = state.restedPull;
+            if (!state.leadsNow)
+            {
+                bool leads = false;
+                Player* guide = dungeonGuide(bot, state, leads);
+                isRestedPull = guide != nullptr && waitsForRested(*guide);
+            }
+
+            if (isRestedPull)
+            {
+                restHealth = std::max<uint8_t>(restHealth, 90);
+                restMana = std::max<uint8_t>(restMana, 85);
+            }
         }
     }
 
@@ -2070,7 +2163,7 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
             // (in a group until it is over what the group pulls with, with a little to spare:
             // a meal that is eaten to its end costs the group half a minute per pack)
             const uint32_t fullHealth = inGroup ? std::min<uint32_t>(100, restHealth + 8u) : std::max<uint32_t>(90, restHealth);
-            const uint32_t fullMana = inGroup ? std::min<uint32_t>(100, restMana + 15u) : std::max<uint32_t>(85, restMana);
+            const uint32_t fullMana = inGroup ? std::min<uint32_t>(100, restMana + (restMana >= 85 ? 5u : 15u)) : std::max<uint32_t>(85, restMana);
             const bool wantsHealth = bot.getHealthPct() < fullHealth;
             const bool wantsMana = usesMana && bot.getPowerPct(POWER_TYPE_MANA) < fullMana;
 
@@ -3172,6 +3265,7 @@ void BotMgr::clearDungeonVisit(BotState& state)
     state.routeTimer = 0;
     state.routeBest = 0.0f;
     state.routeAims = false;
+    state.restedPull = false;
     state.aimBlocked = 0xFFFF;
     state.healWait = 0;
     state.visitPulls = 0;
@@ -3393,7 +3487,7 @@ BotMgr::GroupNeed BotMgr::checkGroup(Player& bot, BotState const& state, bool re
 
     if (bot.getHealthPct() < pullHealth)
         need = GroupNeed::Rest;
-    else if (state.combatRole == CombatRole::Healer && bot.getPowerType() == POWER_TYPE_MANA && bot.getPowerPct(POWER_TYPE_MANA) < pullMana)
+    else if ((isRested || state.combatRole == CombatRole::Healer) && bot.getPowerType() == POWER_TYPE_MANA && bot.getPowerPct(POWER_TYPE_MANA) < pullMana)
         need = GroupNeed::Rest;
 
     // what the wait is counted as: the one who goes first rests itself, or it waits for a member
@@ -3424,7 +3518,7 @@ BotMgr::GroupNeed BotMgr::checkGroup(Player& bot, BotState const& state, bool re
             memberNeed = GroupNeed::Apart;      // (a few yards behind on the same way it catches up while the pack is pulled)
         else if (member->getHealthPct() < pullHealth)
             memberNeed = GroupNeed::Rest;
-        else if (member->getPowerType() == POWER_TYPE_MANA && member->getPowerPct(POWER_TYPE_MANA) < pullMana && containsGuid(state.healerGuids, guid))
+        else if (member->getPowerType() == POWER_TYPE_MANA && member->getPowerPct(POWER_TYPE_MANA) < pullMana && (isRested || containsGuid(state.healerGuids, guid)))
             memberNeed = GroupNeed::Rest;
 
         if (memberNeed == GroupNeed::Apart)
@@ -4214,6 +4308,19 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         }
     }
 
+    // Where the group goes: to a boss, as long as one it knows of lives and it has a way there.
+    // Then it fights only what stands in that way, see findPull(). With every boss it knows
+    // of dead its visit is done, as with the last one of the dungeon.
+    state.restedPull = false;
+    state.routeAims = false;
+    if (Bots::DungeonRoute const* route = s_world.routeOf(bot.GetMapId()))
+    {
+        bool isBossLeft = false;
+        state.routeAims = hasBossAim(bot.GetPosition(), state, *route, isBossLeft);
+        if (!isBossLeft && route->bosses != 0 && state.bossKills != 0)
+            state.lastBossKilled = true;
+    }
+
     // the last boss is dead: a moment for the loot, then out
     if (isParty && (state.lastBossKilled || isLastBossDead(bot)))
     {
@@ -4243,9 +4350,12 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         const uint32_t pullPlace = Bots::BotMemory::placeKey(pull->GetSpawnX(), pull->GetSpawnY());
 
         // ... and neither is a pack at a place where the groups before wiped again and again
-        const bool needsRest = isBossPull || (!state.visitExplores && sBotMemory.isDeadlyPlace(bot.GetMapId(), pullPlace));
+        // ... nor a big pack, nor what stands where the group wiped last
+        const bool isWipePlace = state.hasWipeSpot && distance2d(pull->GetPosition(), state.wipeSpot) < WipeSpotRange;
+        const bool needsRest = isBossPull || state.pullSize >= RestedPackSize || isWipePlace || (!state.visitExplores && sBotMemory.isDeadlyPlace(bot.GetMapId(), pullPlace));
         if (needsRest && state.bossWait < BossRestLimit && checkGroup(bot, state, true) != GroupNeed::Ready)
         {
+            state.restedPull = true;
             state.bossWait += GroupLookTime;
             state.timeKind = TimeRest;
             state.clearTimer = 0;
@@ -4257,7 +4367,23 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
 
         state.bossWait = 0;
         if (isBossPull)
+        {
             noteBossPull(state, pull->getGuid());
+
+            // The boss is at its place: should the group lose, that place is where it goes
+            // again, not one it has been at and comes back to last.
+            if (Bots::DungeonRoute const* route = s_world.routeOf(bot.GetMapId()))
+            {
+                const LocationVector stands(pull->GetSpawnX(), pull->GetSpawnY(), pull->GetPositionZ(), 0.0f);
+                const size_t count = std::min(route->points.size(), Bots::DungeonRoute::Limit);
+                for (size_t i = 0; i < count; ++i)
+                {
+                    Bots::RoutePoint const& point = route->points[i];
+                    if (point.boss && distance2d(LocationVector(point.x, point.y, point.z, 0.0f), stands) < BossPlaceRange)
+                        state.routeSeen[i / 64] &= ~(uint64_t{ 1 } << (i % 64));
+                }
+            }
+        }
 
         state.pullAt = Util::getMSTime();
         state.pullBoss = isBossPull;
@@ -4339,7 +4465,7 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         // On the way a player would walk and not in a straight line: the next pack can stand
         // behind a wall. The look above stops the walk as soon as the group is not together.
         state.leadWalking = true;
-        state.timeKind = TimeWalk;
+        state.timeKind = state.restedNext ? TimeWalkBack : TimeWalk;
         if (bot.movespline->Finalized() && !bot.isCastingSpell())
         {
             const LocationVector there = walkTo->GetPosition();
@@ -4353,7 +4479,7 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
     if (Bots::DungeonRoute const* route = s_world.routeOf(bot.GetMapId()); route != nullptr && walkRoute(bot, state, *route))
     {
         state.leadWalking = true;
-        state.timeKind = TimeWalkRoute;
+        state.timeKind = state.restedNext ? TimeWalkBack : state.routeAims ? TimeWalkRoute : TimeWalkPlace;
         state.clearTimer = 0;
         state.stuckTimer = 0;
         state.finderIdle = 0;
@@ -4806,8 +4932,11 @@ bool BotMgr::handleDungeonDeath(Player& bot, BotState& state, uint32_t thinkTime
         return true;
 
     // (a bot that died in the dungeon before anybody else came in has not wiped a group)
-    if (!isAlone)
+    // (counted once: the dead may lie here a little longer, see below)
+    if (!isAlone && !state.wipeNoted)
     {
+        state.wipeNoted = true;
+
         if (state.diedFirstAtBoss)
         {
             state.diedFirstAtBoss = false;
@@ -4936,6 +5065,52 @@ bool BotMgr::handleDungeonDeath(Player& bot, BotState& state, uint32_t thinkTime
                 countGiveUp(GiveUp::MaxWipes);
                 noteDungeonOutcome(bot, state, state.bossKills != 0 ? DungeonOutcome::BossesLeft : DungeonOutcome::GivenUp);
                 state.dungeonQuit = true;
+            }
+        }
+    }
+
+    // One of the group comes back to life by itself where it lies and raises the others, so
+    // nobody runs back. Not when what killed the group stands where it would get up.
+    if (!isAlone && !state.dungeonQuit)
+    {
+        if (canRiseItself(bot))
+        {
+            state.selfRiseAt = std::max<uint32_t>(Util::getMSTime(), 1);
+
+            thread_local std::vector<Creature*> s_around;
+            s_around.clear();
+            bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Creature>(bot.GetPosition(), GroupFightRange, s_around);
+
+            bool isEnemyNear = false;
+            for (Creature* creature : s_around)
+            {
+                if (creature == nullptr || !creature->IsInWorld() || !creature->isAlive() || creature->isPet())
+                    continue;
+
+                const float aggro = aggroRangeOf(*creature, bot);
+                if (aggro > 0.0f && bot.CalcDistance(creature) < aggro + 10.0f)
+                    isEnemyNear = true;
+            }
+
+            ++m_selfRises[isEnemyNear ? 1 : 0];
+            if (!isEnemyNear)
+            {
+                state.wipeSeen = 0;
+                bot.resurrect();
+                bot.setHealth(bot.getMaxHealth() / 5 + 1);
+                if (bot.getPowerType() == POWER_TYPE_MANA)
+                    bot.setPower(POWER_TYPE_MANA, bot.getMaxPower(POWER_TYPE_MANA) / 5);
+                return true;
+            }
+        }
+        else if (state.wipeSeen < WipeDelay + SelfRiseWait)
+        {
+            // (it looks at its next step, or has just got up and is seen at the next one)
+            for (const uint64_t guid : state.partyGuids)
+            {
+                Player* member = bot.getWorldMapPlayer(guid);
+                if (member != nullptr && member->IsInWorld() && !member->isAlive() && bot.CalcDistance(member) < DeadNearRange && canRiseItself(*member))
+                    return true;
             }
         }
     }

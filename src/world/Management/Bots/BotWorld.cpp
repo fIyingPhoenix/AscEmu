@@ -438,6 +438,8 @@ namespace Bots
         }
 
         uint32_t tooHard = 0;
+        uint32_t noBossCount = 0;
+        std::string noBossMaps;
 
         // dungeons: the level is the one of the creatures inside
         for (const auto& [mapId, info] : *sMySQLStore.getWorldMapInfoStore())
@@ -507,6 +509,55 @@ namespace Bots
                 {
                     if (point.boss)
                         ++route.bosses;
+                }
+
+                // No boss is known for this instance: its strongest elite is taken for one. A
+                // group has somewhere to go then, and with that one dead its visit is done.
+                if (route.bosses == 0 && !route.points.empty())
+                {
+                    uint32_t strongestEntry = 0;
+                    uint32_t strongestHealth = 0;
+                    LocationVector strongestAt;
+                    for (const auto* spawn : sMySQLStore._creatureSpawnsStore[mapId])
+                    {
+                        if (spawn == nullptr)
+                            continue;
+
+                        CreatureProperties const* properties = sMySQLStore.getCreatureProperties(spawn->entry);
+                        if (properties == nullptr || properties->Type == UNIT_TYPE_CRITTER || properties->isTriggerNpc || properties->MinLevel <= 1)
+                            continue;
+
+                        const bool isElite = properties->Rank == static_cast<uint32_t>(ELITE_ELITE) || properties->Rank == static_cast<uint32_t>(ELITE_RAREELITE);
+                        if (!isElite || properties->MaxHealth <= strongestHealth)
+                            continue;
+
+                        strongestEntry = spawn->entry;
+                        strongestHealth = properties->MaxHealth;
+                        strongestAt = spawn->spawnPoint;
+                    }
+
+                    if (strongestEntry != 0)
+                    {
+                        size_t nearest = 0;
+                        float nearestDistance = 0.0f;
+                        for (size_t i = 0; i < route.points.size(); ++i)
+                        {
+                            RoutePoint const& point = route.points[i];
+                            const float distance = std::fabs(point.x - strongestAt.x) + std::fabs(point.y - strongestAt.y) + std::fabs(point.z - strongestAt.z);
+                            if (i == 0 || distance < nearestDistance)
+                            {
+                                nearest = i;
+                                nearestDistance = distance;
+                            }
+                        }
+
+                        route.points[nearest] = { strongestAt.x, strongestAt.y, strongestAt.z, true };
+                        route.bosses = 1;
+                        s_encounterBosses.insert(strongestEntry);
+                    }
+
+                    ++noBossCount;
+                    noBossMaps += std::to_string(mapId) + ' ';
                 }
 
                 if (!route.points.empty())
@@ -627,6 +678,7 @@ namespace Bots
 
             sLogger.info("TestBots : dungeons of the bots: {}", dungeonMaps);
             sLogger.info("TestBots : raids of the bots: {}", raidMaps);
+            sLogger.info("TestBots : instances whose map has no boss known: {} (their strongest elite is the aim of a group): {}", noBossCount, noBossMaps);
         }
 
         // what the class trainers teach
