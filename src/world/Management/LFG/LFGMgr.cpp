@@ -625,7 +625,8 @@ void LfgMgr::Join(Player* player, uint8_t roles, const LfgDungeonSet& selectedDu
         return;
     }
 
-    // \todo Raid browser not supported yet
+    // The raid browser has taken its requests before, see RaidBrowser::join(). What comes here is from
+    // a client whose raid browser is not supported.
     if (isRaid)
     {
         sLogger.debug("{} trying to join raid browser and it's disabled.", guid);

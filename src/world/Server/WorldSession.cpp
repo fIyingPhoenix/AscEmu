@@ -27,6 +27,7 @@
 #include "Exceptions/PlayerExceptions.hpp"
 #include "Management/MeetingStone/MeetingStoneGroupQueue.hpp"
 #include "Management/MeetingStone/MeetingStoneMgr.hpp"
+#include "Management/LFG/RaidBrowser.hpp"
 #include "Management/ItemInterface.h"
 #include "Management/Battleground/Battleground.hpp"
 #include "Storage/MySQLDataStore.hpp"
@@ -297,6 +298,7 @@ void WorldSession::LogoutPlayer(bool Save)
         _player->setFaction(_player->getInitialFactionId());
 
         sObjectMgr.removePlayer(_player);
+        sRaidBrowser.removePlayer(_player->getGuid());
         _player->m_isReadyToBeRemoved = true;
 
         sHookInterface.OnLogout(pPlayer);

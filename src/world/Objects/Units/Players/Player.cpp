@@ -17,6 +17,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Chat/Channel.hpp"
 #include "Chat/ChannelMgr.hpp"
 #include "Macros/CorpseMacros.hpp"
+#include "Management/LFG/RaidBrowser.hpp"
 #include "Management/ArenaTeam.hpp"
 #include "Management/CUFProfileMgr.h"
 #include "Management/AuctionHouse.h"
@@ -586,6 +587,7 @@ void Player::Update(unsigned long time_passed)
     uint32_t mstime = Util::getMSTime();
 
     m_achievementMgr->updateCriteriaTimers(static_cast<uint32_t>(time_passed));
+    sRaidBrowser.updatePlayer(*this, static_cast<uint32_t>(time_passed));
 
     if (m_attacking)
     {

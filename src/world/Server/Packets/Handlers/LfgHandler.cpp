@@ -9,6 +9,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Storage/WDB/WDBStores.hpp"
 #include "Server/Packets/SmsgLfgListSearchResults.h"
 #include "Management/LFG/LFGMgr.hpp" 
+#include "Management/LFG/RaidBrowser.hpp"
 #include "Map/Maps/WorldMap.hpp"
 #include "Objects/Units/Players/Player.hpp"
 #include "Server/WorldSession.h"
@@ -160,6 +161,7 @@ void WorldSession::sendLfgUpdatePlayer(const LfgUpdateData& updateData)
             extrainfo = true;
             break;
             //case LFG_UPDATETYPE_CLEAR_LOCK_LIST: // TODO: Sometimes has extrainfo - Check ocurrences...
+        case LFG_UPDATETYPE_JOIN_RAIDBROWSER:
         case LFG_UPDATETYPE_PROPOSAL_BEGIN:
             extrainfo = true;
             break;
@@ -215,6 +217,7 @@ void WorldSession::sendLfgUpdateParty(const LfgUpdateData& updateData)
             // join = true;  // todo: Sometimes queued and hasExtraInfo - Check ocurrences...
             isQueued = true;
             break;
+        case LFG_UPDATETYPE_JOIN_RAIDBROWSER:
         case LFG_UPDATETYPE_PROPOSAL_BEGIN:
             hasExtraInfo = true;
             isJoining = true;
@@ -450,6 +453,7 @@ void WorldSession::handleLfgSetCommentOpcode(WorldPacket& recvPacket)
     sLogger.debugOpcode("Received CMSG_SET_LFG_COMMENT playerGuid: {}, comment: {}.", _player->getGuid(), srlPacket.comment);
 
     sLfgMgr.SetComment(_player->getGuid(), srlPacket.comment);
+    sRaidBrowser.setComment(*_player, srlPacket.comment);
 }
 
 void WorldSession::handleLfgLockInfoOpcode(WorldPacket& recvPacket)
@@ -469,6 +473,9 @@ void WorldSession::handleLfgLockInfoOpcode(WorldPacket& recvPacket)
 void WorldSession::handleLfgGetStatusOpcode(WorldPacket& /*recvPacket*/)
 {
     sLogger.debugOpcode("Received CMSG_LFG_GET_STATUS from {}.", _player->getGuid());
+
+    if (sRaidBrowser.sendStatus(*_player))
+        return;
 
     const uint64_t guid = _player->getGuid();
     if (sLfgMgr.GetState(guid) == LFG_STATE_NONE)
@@ -514,6 +521,12 @@ void WorldSession::handleLfgJoinOpcode(WorldPacket& recvPacket)
     }
 
     sLogger.debug("CMSG_LFG_JOIN: {}, roles: {}, Dungeons: {}, Comment: {}", _player->getName(), srlPacket.roles, uint8_t(srlPacket.dungeons.size()), srlPacket.comment);
+
+    if (sRaidBrowser.join(*_player, uint8_t(srlPacket.roles), srlPacket.dungeons, srlPacket.comment))
+        return;
+
+    // one search at a time
+    sRaidBrowser.leave(*_player);
     sLfgMgr.Join(_player, uint8_t(srlPacket.roles), srlPacket.dungeons, srlPacket.comment);
 }
 
@@ -527,6 +540,9 @@ void WorldSession::handleLfgLeaveOpcode(WorldPacket& recvPacket)
 
     sLogger.debugOpcode("Received CMSG_LFG_LEAVE {} in group: {}.", _player->getGuid(), group ? 1 : 0);
 
+    if (sRaidBrowser.leave(*_player))
+        return;
+
     // Check cheating - only leader can leave the queue
     if (!group || group->GetLeader()->guid == _player->getGuid())
         sLfgMgr.Leave(_player, group);
@@ -539,6 +555,9 @@ void WorldSession::handleLfgSearchOpcode(WorldPacket& recvPacket)
         return;
 
     sLogger.debugOpcode("Received CMSG_SEARCH_LFG_JOIN for guid {} dungeon entry: {}.", _player->getGuid(), srlPacket.entry);
+
+    // the type is in the highest byte
+    sRaidBrowser.startSearch(*_player, srlPacket.entry & 0x00FFFFFF);
 }
 
 void WorldSession::handleLfgSearchLeaveOpcode(WorldPacket& recvPacket)
@@ -548,6 +567,8 @@ void WorldSession::handleLfgSearchLeaveOpcode(WorldPacket& recvPacket)
         return;
 
     sLogger.debugOpcode("Received CMSG_SEARCH_LFG_LEAVE for guid {} dungeonId: {}.", _player->getGuid(), srlPacket.entry);
+
+    sRaidBrowser.stopSearch(*_player);
 }
 
 void WorldSession::handleLfgProposalResultOpcode(WorldPacket& recvPacket)
