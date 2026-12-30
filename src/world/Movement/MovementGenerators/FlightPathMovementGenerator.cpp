@@ -73,6 +73,47 @@ void FlightPathMovementGenerator::loadPath(Player* player)
     }
 }
 
+bool FlightPathMovementGenerator::landAtNextNode(Player* player)
+{
+    if (player == nullptr || hasArrived() || _pointsForPathSwitch.size() < 2)
+        return false;
+
+    TaxiPath* const taxi = player->getTaxiData();
+    if (taxi == nullptr || taxi->getPath().size() <= 2)
+        return false;
+
+    // the path of the part of the route that is flown now
+    uint32_t pathId = 0;
+    uint32_t cost = 0;
+    sTaxiMgr.getTaxiPath(taxi->getTaxiSource(), taxi->getTaxiDestination(), pathId, cost);
+    if (pathId >= sTaxiPathNodesByPath.size())
+        return false;
+
+    const auto* const currentNode = _path[_currentNode];
+    if (currentNode->pathId != pathId)
+        return false;
+
+    if (!taxi->keepOnlyNextTaxiDestination())
+        return false;
+
+    // Between two parts of a route the points near the node are left out, a flight that ends there needs them:
+    // the points behind the player go, the rest of this part comes in full.
+    _path.resize(_currentNode + 1);
+    for (const auto* const node : sTaxiPathNodesByPath[pathId])
+    {
+        if (node->nodeIndex > currentNode->nodeIndex)
+            _path.push_back(node);
+    }
+
+    // this part is paid, nothing more is charged at its end
+    _pointsForPathSwitch.clear();
+    _pointsForPathSwitch.push_back({ static_cast<uint32_t>(_path.size() - 1), 0 });
+
+    doReset(player);
+    initEndGridInfo();
+    return true;
+}
+
 void FlightPathMovementGenerator::doInitialize(Player* player)
 {
     removeFlag(MOVEMENTGENERATOR_FLAG_INITIALIZATION_PENDING | MOVEMENTGENERATOR_FLAG_DEACTIVATED);

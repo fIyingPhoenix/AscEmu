@@ -60,6 +60,22 @@ namespace AscEmu::Packets
                 return !packet.hadReadFailure();
             }
 
+            if (m_protocol.isMop())
+            {
+                // 5.x: only the whisper is known: the lengths of target, text and prefix, then target, prefix and text
+                if (Version::opcodeIdForHex(packet.getOpcode(), m_protocol) != CMSG_MESSAGECHAT_ADDON_WHISPER)
+                    return false;
+
+                type = CHAT_MSG_WHISPER;
+                const uint32_t targetLength = packet.readBits(9);
+                const uint32_t messageLength = packet.readBits(8);
+                const uint32_t prefixLength = packet.readBits(5);
+                target = packet.readString(targetLength);
+                prefix = packet.readString(prefixLength);
+                message = packet.readString(messageLength);
+                return !packet.hadReadFailure();
+            }
+
             if (!m_protocol.isCata())
                 return false;
 

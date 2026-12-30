@@ -12,6 +12,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Objects/Units/Players/Player.hpp"
 
 #include <cstdint>
+#include <iterator>
 
 namespace AscEmu::Packets
 {
@@ -39,6 +40,53 @@ namespace AscEmu::Packets
                 return false;
 
             const WoWGuid guildGuid = caster->isInGuild() ? WoWGuid(caster->getGuild()->getGUID()) : WoWGuid(uint64_t(0));
+
+            const bool isChoiceListClient = m_protocol.isShadowlands() || m_protocol.isDragonflight();
+
+            if (isChoiceListClient || (m_protocol.isMainlineAtLeast(WoW::Expansion::_WoD) && m_protocol.isMainlineAtMost(WoW::Expansion::_BfA)))
+            {
+                // 6.x to 10.x: the image, the looks of its owner, the guild and the display ids of the visible items.
+                // 7.x and 8.x have three more bytes of looks, the server keeps none of them.
+                static const uint32_t shownItemSlots[] =
+                {
+                    EQUIPMENT_SLOT_HEAD, EQUIPMENT_SLOT_SHOULDERS, EQUIPMENT_SLOT_BODY, EQUIPMENT_SLOT_CHEST,
+                    EQUIPMENT_SLOT_WAIST, EQUIPMENT_SLOT_LEGS, EQUIPMENT_SLOT_FEET, EQUIPMENT_SLOT_WRISTS,
+                    EQUIPMENT_SLOT_HANDS, EQUIPMENT_SLOT_TABARD, EQUIPMENT_SLOT_BACK
+                };
+
+                packet << guid.toGuid128(m_protocol.realmId, m_receiverMapId);
+                packet << uint32_t(caster->getDisplayId());
+                if (isChoiceListClient)
+                    packet << int32_t(0);                               // visual kit
+                packet << uint8_t(caster->getRace());
+                packet << uint8_t(caster->getGender());
+                packet << uint8_t(caster->getClass());
+                if (isChoiceListClient)
+                {
+                    // 9.x and 10.x: a list of chosen looks takes the place of the fixed ones, the server keeps none
+                    packet << uint32_t(0);
+                }
+                else
+                {
+                    packet << uint8_t(caster->getSkinColor());
+                    packet << uint8_t(caster->getFace());
+                    packet << uint8_t(caster->getHairStyle());
+                    packet << uint8_t(caster->getHairColor());
+                    packet << uint8_t(caster->getFacialFeatures());
+                    if (!m_protocol.isWoD())
+                        packet << uint8_t(0) << uint8_t(0) << uint8_t(0);
+                }
+                packet << guildGuid.toGuid128(m_protocol.realmId, 0);
+                packet << uint32_t(std::size(shownItemSlots));
+
+                for (const auto slot : shownItemSlots)
+                {
+                    const Item* const item = caster->getItemInterface()->GetInventoryItem(static_cast<int16_t>(slot));
+                    packet << uint32_t(item != nullptr ? item->getItemProperties()->DisplayInfoID : 0);
+                }
+
+                return true;
+            }
 
             packet.writeBit(guid[4]);
             packet.writeBit(guildGuid[3]);

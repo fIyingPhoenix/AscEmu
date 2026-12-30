@@ -364,7 +364,7 @@ enum AuraEffect : uint32_t
     // Mop begins
     SPELL_AURA_371 = 371,
     SPELL_AURA_372 = 372,
-    SPELL_AURA_373 = 373,
+    SPELL_AURA_MOD_SPEED_NO_CONTROL = 373,                              // Mod Speed while the unit is not under its own control
     SPELL_AURA_374 = 374,                                               // SPELL_AURA_MODIFY_FALL_DAMAGE_PCT
     SPELL_AURA_375 = 375,
     SPELL_AURA_376 = 376,                                               // SPELL_AURA_MOD_CURRENCY_GAIN2

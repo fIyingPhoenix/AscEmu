@@ -2613,5 +2613,6 @@ namespace Version::Tables
         { "SMSG_IGNORE_LIST", OpcodeDevelopmentState::Unchecked },
         { "SMSG_ATTACKSWING_NOTSTANDING", OpcodeDevelopmentState::Unchecked },
         { "SMSG_GAMEOBJECT_SPAWN_ANIM", OpcodeDevelopmentState::Unchecked },
+        { "SMSG_PVP_MATCH_STATISTICS", OpcodeDevelopmentState::Unchecked },
     };
 }

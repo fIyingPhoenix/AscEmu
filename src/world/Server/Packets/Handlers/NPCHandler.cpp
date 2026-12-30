@@ -447,6 +447,11 @@ void WorldSession::handleStabledPetList(WorldPacket& recvPacket)
     if (!parsePacket(recvPacket, srlPacket))
         return;
 
+    // the stable is shown by a stable master in reach
+    const auto* const stableMaster = _player->getCreatureWhenICanInteract(srlPacket.guid, UNIT_NPC_FLAG_STABLEMASTER);
+    if (stableMaster == nullptr || !stableMaster->isStableMaster())
+        return;
+
     if (_player->getClass() != HUNTER)
     {
         GossipMenu::sendSimpleMenu(srlPacket.guid, 13584, _player);
@@ -467,6 +472,7 @@ void WorldSession::sendStabledPetList(uint64_t npcguid)
         stablePet.entry = cachedPet->entry;
         stablePet.level = cachedPet->level;
         stablePet.name.assign(cachedPet->name);
+        stablePet.displayId = cachedPet->model;
         stableList.emplace(cachedPet->slot, stablePet);
     }
 

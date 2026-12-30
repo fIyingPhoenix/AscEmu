@@ -42,7 +42,20 @@ namespace AscEmu::Packets
             if (m_protocol.expansion <= WoW::Expansion::_TBC)
                 return false;
 
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_TheWarWithin))
+            {
+                // 11.x and later: the flag for the raids of older expansions comes first and takes 32 bits,
+                // 12.x: the difficulty takes 16 bits
+                packet.initialize(SMSG_SET_RAID_DIFFICULTY, 8);
+                packet << int32_t(difficulty >= 3 && difficulty <= 6 ? 1 : 0);
+                if (m_protocol.isMidnight())
+                    packet << int16_t(difficulty);
+                else
+                    packet << int32_t(difficulty);
+                return true;
+            }
+
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_WoD))
             {
                 // the difficulty and whether it is one of the raids of older expansions (10 and 25 players)
                 packet.initialize(SMSG_SET_RAID_DIFFICULTY, 5);
@@ -71,10 +84,28 @@ namespace AscEmu::Packets
             if (m_protocol.expansion <= WoW::Expansion::_TBC)
                 return false;
 
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_TheWarWithin))
+            {
+                // 11.x and later: the flag for the raids of older expansions comes first and takes 32 bits,
+                // 12.x: the difficulty takes 16 bits
+                packet.readSkip<int32_t>();
+                if (m_protocol.isMidnight())
+                {
+                    int16_t shortDifficulty = 0;
+                    packet >> shortDifficulty;
+                    difficulty = shortDifficulty < 0 ? 0xFFFFFFFFu : static_cast<uint32_t>(shortDifficulty);
+                }
+                else
+                {
+                    packet >> difficulty;
+                }
+                return !packet.hadReadFailure();
+            }
+
             packet >> difficulty;
 
-            // 6.x and 7.x: a flag for the raids of older expansions follows, the difficulty already tells it
-            if (m_protocol.isWoD() || m_protocol.isLegion())
+            // 6.x to 10.x: a flag for the raids of older expansions follows, the difficulty already tells it
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_WoD))
                 packet.readSkip<uint8_t>();
 
             return true;

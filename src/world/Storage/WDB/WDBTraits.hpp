@@ -231,6 +231,17 @@ namespace WDB
     {};
 
     template <>
+    struct DbcTraits<Structures::CharSectionsEntry> :
+        DbcVersionLayouts<
+            UnsupportedVersion, // Classic
+            UnsupportedVersion, // TBC
+            Structures::Raw::CharSectionsEntryWotlkCata,
+            Structures::Raw::CharSectionsEntryWotlkCata,
+            UnsupportedVersion>, // Mop
+        StandardDbcFile<"CharSections">
+    {};
+
+    template <>
     struct DbcTraits<Structures::ChatChannelsEntry>
         : DbcVersionLayouts<
               Structures::Raw::ChatChannelsEntryClassic,

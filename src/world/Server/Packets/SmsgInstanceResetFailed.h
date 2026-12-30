@@ -47,6 +47,14 @@ namespace AscEmu::Packets
 
                 return true;
             }
+            else if (m_protocol.isMainlineAtLeast(WoW::Expansion::_WoD))
+            {
+                // 6.x and later: the map first, then the reason in 2 bits
+                packet << mapId;
+                packet.writeBits(reason, 2);
+                packet.flushBits();
+                return true;
+            }
 
             return false;
         }

@@ -128,8 +128,8 @@ void WorldSession::handleChangeSeatsOnControlledVehicle(WorldPacket& recvPacket)
 
     uint64_t accessory = srlPacket.destinationGuid; // accessory guid
 
-    // 5.x names the vehicle the seat is changed on as the mover
-    if (getClientProtocol().isMop() && vehicle_base->getGuid() != srlPacket.sourceGuid.getRawGuid())
+    // 5.x and later name the vehicle the seat is changed on as the mover
+    if ((getClientProtocol().isMop() || getClientProtocol().isMainlineAtLeast(WoW::Expansion::_WoD)) && vehicle_base->getGuid() != srlPacket.sourceGuid.getRawGuid())
         return;
 
     vehicle_base->obj_movement_info = srlPacket.movementInfo;

@@ -13,7 +13,7 @@ namespace AscEmu::Packets
     class CmsgSetFactionNotAtWar : public ManagedPacket
     {
     public:
-        uint8_t factionIndex;
+        uint16_t factionIndex;
 
         CmsgSetFactionNotAtWar() : CmsgSetFactionNotAtWar(0)
         {
@@ -28,10 +28,19 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
-            if (!m_protocol.isMop() && !m_protocol.isWoD() && !(m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion) && m_protocol.isMainlineAtMost(WoW::Expansion::_Shadowlands)))
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight))
+            {
+                // 10.x and later: the faction index takes 16 bits
+                packet >> factionIndex;
+                return !packet.hadReadFailure();
+            }
+
+            if (!m_protocol.isMop() && !m_protocol.isMainlineAtLeast(WoW::Expansion::_WoD))
                 return false;
 
-            packet >> factionIndex;
+            uint8_t shortIndex = 0;
+            packet >> shortIndex;
+            factionIndex = shortIndex;
             return true;
         }
     };

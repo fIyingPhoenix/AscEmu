@@ -110,6 +110,16 @@ public:
 
     uint32_t nextTaxiDestination();
 
+    /// Ends the flight at the node the player flies to now. False when that node already is the last one.
+    bool keepOnlyNextTaxiDestination()
+    {
+        if (m_TaxiDestinations.size() <= 2)
+            return false;
+
+        m_TaxiDestinations.resize(2);
+        return true;
+    }
+
     std::deque<uint32_t> const& getPath() const { return m_TaxiDestinations; }
     bool empty() const { return m_TaxiDestinations.empty(); }
 

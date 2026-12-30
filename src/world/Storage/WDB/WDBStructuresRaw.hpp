@@ -263,6 +263,17 @@ namespace WDB::Structures::Raw
         uint32_t hairId;
     };
 
+    struct CharSectionsEntryWotlkCata
+    {
+        uint32_t id;
+        uint32_t race;
+        uint32_t gender;
+        uint32_t baseSection;
+        uint32_t flags;
+        uint32_t variationIndex;
+        uint32_t colorIndex;
+    };
+
     struct ChatChannelsEntryClassic
     {
         uint32_t id;

@@ -29,6 +29,9 @@ public:
 
     uint8_t getId() const;
 
+    /// Gives the rank another place in the list of its guild; the caller moves the rows of the database
+    void setId(uint8_t rankId);
+
     std::string const& getName() const;
     void setName(std::string const& name);
 

@@ -274,6 +274,18 @@ namespace WDB::Structures
         uint32_t hairId{0};
     };
 
+    /// One part of the look of a race and gender: a skin, a face, a facial hair or a hair, by variation and colour
+    struct CharSectionsEntry
+    {
+        uint32_t id{0};
+        uint32_t race{0};
+        uint32_t gender{0};
+        uint32_t baseSection{0};
+        uint32_t flags{0};
+        uint32_t variationIndex{0};
+        uint32_t colorIndex{0};
+    };
+
     struct ChatChannelsEntry
     {
         uint32_t id{0};

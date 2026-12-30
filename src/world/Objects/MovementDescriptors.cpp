@@ -12826,6 +12826,8 @@ static std::span<MovementStep const> getGuid128MovementDescriptor(uint32_t opcod
         case CMSG_MOVE_CHNG_TRANSPORT:
         case CMSG_MOVE_FALL_RESET:
         case CMSG_MOVE_DOUBLE_JUMP:
+        case CMSG_MOVE_DISMISS_VEHICLE:
+        case CMSG_MOVE_CHANGE_VEHICLE_SEATS:                    // the other vehicle and the seat follow
         case CMSG_MOVE_REMOVE_MOVEMENT_FORCES:
         case CMSG_MOVE_SPLINE_DONE:                             // the spline id follows
         case SMSG_PLAYER_MOVE:
@@ -13185,6 +13187,8 @@ static std::span<MovementStep const> getShadowlandsGuid128MovementDescriptor(uin
         case CMSG_MOVE_CHNG_TRANSPORT:
         case CMSG_MOVE_FALL_RESET:
         case CMSG_MOVE_DOUBLE_JUMP:
+        case CMSG_MOVE_DISMISS_VEHICLE:
+        case CMSG_MOVE_CHANGE_VEHICLE_SEATS:                    // the other vehicle and the seat follow
         case CMSG_MOVE_SPLINE_DONE:                             // the spline id follows
         case SMSG_PLAYER_MOVE:
         case SMSG_MOVE_UPDATE_TELEPORT:
@@ -13549,6 +13553,8 @@ static std::span<MovementStep const> getDragonflightGuid128MovementDescriptor(ui
         case CMSG_MOVE_CHNG_TRANSPORT:
         case CMSG_MOVE_FALL_RESET:
         case CMSG_MOVE_DOUBLE_JUMP:
+        case CMSG_MOVE_DISMISS_VEHICLE:
+        case CMSG_MOVE_CHANGE_VEHICLE_SEATS:                    // the other vehicle and the seat follow
         case CMSG_MOVE_SPLINE_DONE:                             // the spline id follows
         case SMSG_PLAYER_MOVE:
         case SMSG_MOVE_UPDATE_TELEPORT:
@@ -13921,6 +13927,8 @@ static std::span<MovementStep const> getTheWarWithinGuid128MovementDescriptor(ui
         case CMSG_MOVE_CHNG_TRANSPORT:
         case CMSG_MOVE_FALL_RESET:
         case CMSG_MOVE_DOUBLE_JUMP:
+        case CMSG_MOVE_DISMISS_VEHICLE:
+        case CMSG_MOVE_CHANGE_VEHICLE_SEATS:                    // the other vehicle and the seat follow
         case CMSG_MOVE_SPLINE_DONE:                             // the spline id follows
         case SMSG_PLAYER_MOVE:
         case SMSG_MOVE_UPDATE_TELEPORT:
@@ -14289,6 +14297,8 @@ static std::span<MovementStep const> getMidnightGuid128MovementDescriptor(uint32
         case CMSG_MOVE_CHNG_TRANSPORT:
         case CMSG_MOVE_FALL_RESET:
         case CMSG_MOVE_DOUBLE_JUMP:
+        case CMSG_MOVE_DISMISS_VEHICLE:
+        case CMSG_MOVE_CHANGE_VEHICLE_SEATS:                    // the other vehicle and the seat follow
         case CMSG_MOVE_SPLINE_DONE:                             // the spline id follows
         case SMSG_PLAYER_MOVE:
         case SMSG_MOVE_UPDATE_TELEPORT:

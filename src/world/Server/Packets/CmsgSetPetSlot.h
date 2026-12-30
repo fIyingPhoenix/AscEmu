@@ -26,6 +26,18 @@ namespace AscEmu::Packets
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
+            if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Shadowlands))
+            {
+                // 9.x and later: the pet, the slot it goes to, the stable master
+                WoWGuid128 stableMaster;
+                packet >> petNumber >> slot >> stableMaster;
+                if (packet.hadReadFailure())
+                    return false;
+
+                stableMasterGuid.init(WoWGuid::fromGuid128(stableMaster).getRawGuid());
+                return true;
+            }
+
             if (!m_protocol.isCata())
                 return false;
 

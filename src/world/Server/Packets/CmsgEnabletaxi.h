@@ -50,6 +50,32 @@ namespace AscEmu::Packets
 
                 return true;
             }
+            else if (m_protocol.isMop())
+            {
+                // the guid of the flight master, its bytes masked and in the order of this message
+                WoWGuid unit;
+                unit[7] = packet.readBit();
+                unit[1] = packet.readBit();
+                unit[0] = packet.readBit();
+                unit[4] = packet.readBit();
+                unit[2] = packet.readBit();
+                unit[5] = packet.readBit();
+                unit[6] = packet.readBit();
+                unit[3] = packet.readBit();
+                packet.readByteSeq(unit[0]);
+                packet.readByteSeq(unit[3]);
+                packet.readByteSeq(unit[7]);
+                packet.readByteSeq(unit[5]);
+                packet.readByteSeq(unit[2]);
+                packet.readByteSeq(unit[6]);
+                packet.readByteSeq(unit[4]);
+                packet.readByteSeq(unit[1]);
+                if (packet.hadReadFailure())
+                    return false;
+
+                creatureGuid.init(unit.getRawGuid());
+                return true;
+            }
             else if (m_protocol.expansion >= WoW::Expansion::_WotLK)
             {
                 uint64_t unpackedGuid;

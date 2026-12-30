@@ -905,7 +905,7 @@ void WorldSession::registerOpcodeHandler()
     registry.registerOpcode(CMSG_MOVE_GRAVITY_ENABLE_ACK, &WorldSession::handleAcknowledgementOpcodes, false, false, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_MOVE_SET_CAN_TRANSITION_BETWEEN_SWIM_AND_FLY_ACK, &WorldSession::handleAcknowledgementOpcodes, false, false, true, true, false);
     registry.registerOpcode(CMSG_MOVE_SET_COLLISION_HEIGHT_ACK, &WorldSession::handleAcknowledgementOpcodes, false, false, true, true, true, true, true, true, true, true, true, true);
-    registry.registerOpcode(CMSG_SET_VEHICLE_REC_ID_ACK, &WorldSession::handleSetVehicleRecIdAck, false, false, true, false, true);
+    registry.registerOpcode(CMSG_SET_VEHICLE_REC_ID_ACK, &WorldSession::handleSetVehicleRecIdAck, false, false, true, true, true, false, false, false, false, false, false, false);
     // acknowledgements only 6.x and 7.x clients send
     registry.registerOpcode(CMSG_MOVE_SET_VEHICLE_REC_ID_ACK, &WorldSession::handleSetVehicleRecIdAck, false, false, false, false, false, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_MOVE_ENABLE_SWIM_TO_FLY_TRANS_ACK, &WorldSession::handleAcknowledgementOpcodes, false, false, false, false, false, true, true, true, true, true, true, true);
@@ -984,15 +984,15 @@ void WorldSession::registerOpcodeHandler()
 
     // Account Data
     registry.registerOpcode<STATUS_AUTHED>(CMSG_UPDATE_ACCOUNT_DATA, &WorldSession::handleUpdateAccountData, true, true, true, true, true, true, true, true, true, true, true, true);
-    registry.registerOpcode(CMSG_REQUEST_ACCOUNT_DATA, &WorldSession::handleRequestAccountData, true, true, true, true, true, true, true, true, false, false, false, false);
+    registry.registerOpcode(CMSG_REQUEST_ACCOUNT_DATA, &WorldSession::handleRequestAccountData, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_TOGGLE_PVP, &WorldSession::handleTogglePVPOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     // 5.x: the client names the state it wants
     registry.registerOpcode(CMSG_SET_PVP, &WorldSession::handleSetPvpOpcode, false, false, false, false, true, true, true, true, true, true, true, true);
 
     // Faction / Reputation
-    registry.registerOpcode(CMSG_SET_FACTION_ATWAR, &WorldSession::handleSetFactionAtWarOpcode, true, true, true, true, true, true, true, true, true, false, false, false);
-    registry.registerOpcode(CMSG_SET_FACTION_NOT_AT_WAR, &WorldSession::handleSetFactionNotAtWarOpcode, false, false, false, false, true, true, true, true, true, false, false, false);
-    registry.registerOpcode(CMSG_SET_WATCHED_FACTION, &WorldSession::handleSetWatchedFactionIndexOpcode, true, true, true, true, true, true, true, true, true, false, false, false);
+    registry.registerOpcode(CMSG_SET_FACTION_ATWAR, &WorldSession::handleSetFactionAtWarOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_SET_FACTION_NOT_AT_WAR, &WorldSession::handleSetFactionNotAtWarOpcode, false, false, false, false, true, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_SET_WATCHED_FACTION, &WorldSession::handleSetWatchedFactionIndexOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_REQUEST_FORCED_REACTIONS, &WorldSession::handleRequestForcedReactions, false, false, false, false, true, true, true, true, true, true, false, false);
     registry.registerOpcode(CMSG_REQUEST_CONQUEST_FORMULA_CONSTANTS, &WorldSession::handleRequestConquestFormulaConstants, false, false, false, false, true);
     registry.registerOpcode(CMSG_SET_CURRENCY_FLAGS, &WorldSession::handleSetCurrencyFlagsOpcode, false, false, false, true, true);
@@ -1005,7 +1005,7 @@ void WorldSession::registerOpcodeHandler()
     registry.registerOpcode(CMSG_MESSAGECHAT, &WorldSession::handleMessageChatOpcode, true, true, true, false, false);
     registry.registerOpcode(CMSG_EMOTE, &WorldSession::handleEmoteOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_TEXT_EMOTE, &WorldSession::handleTextEmoteOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
-    registry.registerOpcode(CMSG_INSPECT, &WorldSession::handleInspectOpcode, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_INSPECT, &WorldSession::handleInspectOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     // clearly wrong naming!
     //registry.registerOpcode(SMSG_BARBER_SHOP_RESULT, &WorldSession::handleBarberShopResult, false, false, true, false, false);
 
@@ -1114,7 +1114,7 @@ void WorldSession::registerOpcodeHandler()
     registry.registerOpcode(MSG_LOOKING_FOR_GROUP, &WorldSession::handleMsgLookingForGroupOpcode, false, true, false, false, false);
 
     // Taxi / NPC Interaction
-    registry.registerOpcode(CMSG_ENABLETAXI, &WorldSession::handleEnabletaxiOpcode, false, true, true, true, false, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_ENABLETAXI, &WorldSession::handleEnabletaxiOpcode, false, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_TAXINODE_STATUS_QUERY, &WorldSession::handleTaxiNodeStatusQueryOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_TAXIQUERYAVAILABLENODES, &WorldSession::handleTaxiQueryAvaibleNodesOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_ACTIVATE_TAXI, &WorldSession::handleActivateTaxiOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
@@ -1156,7 +1156,7 @@ void WorldSession::registerOpcodeHandler()
     registry.registerOpcode(CMSG_AUTOSTORE_BANK_ITEM, &WorldSession::handleAutoStoreBankItemOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_CANCEL_TEMP_ENCHANTMENT, &WorldSession::handleCancelTemporaryEnchantmentOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_SOCKET_GEMS, &WorldSession::handleInsertGemOpcode, false, true, true, true, true, true, true, true, true, true, true, true);
-    registry.registerOpcode(CMSG_WRAP_ITEM, &WorldSession::handleWrapItemOpcode, true, true, true, true, false, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_WRAP_ITEM, &WorldSession::handleWrapItemOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_ITEMREFUNDINFO, &WorldSession::handleItemRefundInfoOpcode, false, false, true, true, true, false, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_ITEMREFUNDREQUEST, &WorldSession::handleItemRefundRequestOpcode, false, false, true, true, true);
 
@@ -1179,9 +1179,13 @@ void WorldSession::registerOpcodeHandler()
     registry.registerOpcode(CMSG_LEARN_TALENTS_MULTIPLE, &WorldSession::handleLearnMultipleTalentsOpcode, false, false, true, false, false);
     registry.registerOpcode(CMSG_UNLEARN_TALENTS, &WorldSession::handleUnlearnTalents, true, false, true, false, true);
     registry.registerOpcode(CMSG_SET_PRIMARY_TALENT_TREE, &WorldSession::handleSetPrimaryTalentTreeOpcode, false, false, false, false, true);
-    registry.registerOpcode(MSG_TALENT_WIPE_CONFIRM, &WorldSession::handleUnlearnTalents, true, true, true, true, false, true, true);
+    registry.registerOpcode(MSG_TALENT_WIPE_CONFIRM, &WorldSession::handleUnlearnTalents, true, true, true, true, false, true, true, false, false, false, false, false);
     registry.registerOpcode(CMSG_REQUEST_CATEGORY_COOLDOWNS, &WorldSession::handleRequestCategoryCooldownsOpcode, false, false, false, true, true, true, true, true, true, false, false, false);
     registry.registerOpcode(CMSG_UPDATE_PROJECTILE_POSITION, &WorldSession::handleUpdateProjectilePosition, false, false, true, true, false);
+    registry.registerOpcode(CMSG_UPDATE_MISSILE_TRAJECTORY, &WorldSession::handleUpdateMissileTrajectory, false, false, true, true, false, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_GUILD_SHIFT_RANK, &WorldSession::handleGuildShiftRank, false, false, false, false, false, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_TAXI_REQUEST_EARLY_LANDING, &WorldSession::handleTaxiRequestEarlyLanding, false, false, false, false, false, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_CANCEL_MOD_SPEED_NO_CONTROL_AURAS, &WorldSession::handleCancelModSpeedNoControlAuras, false, false, false, false, false, false, false, false, true, true, true, true);
     // Combat / Duel
     registry.registerOpcode(CMSG_ATTACKSWING, &WorldSession::handleAttackSwingOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_ATTACK_STOP, &WorldSession::handleAttackStopOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
@@ -1219,7 +1223,7 @@ void WorldSession::registerOpcodeHandler()
     registry.registerOpcode(CMSG_RESURRECT_RESPONSE, &WorldSession::handleResurrectResponse, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_PUSHQUESTTOPARTY, &WorldSession::handlePushQuestToPartyOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(MSG_QUEST_PUSH_RESULT, &WorldSession::handleQuestPushResultOpcode, true, true, true, true, true);
-    registry.registerOpcode(CMSG_QUEST_CONFIRM_ACCEPT, &WorldSession::handleQuestConfirmAcceptOpcode, true, true, true, false, false, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_QUEST_CONFIRM_ACCEPT, &WorldSession::handleQuestConfirmAcceptOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_QUESTLOG_SWAP_QUEST, &WorldSession::handleQuestlogSwapQuestOpcode, true, true, true, false, false);
     // the client only tells that it opened a quest on its own
     registry.registerOpcode(CMSG_QUESTGIVER_QUEST_AUTOLAUNCH, &WorldSession::handleNoResponseOpcode, true, true, true, false, false);
@@ -1301,6 +1305,7 @@ void WorldSession::registerOpcodeHandler()
 
     // Pets
     registry.registerOpcode(MSG_LIST_STABLED_PETS, &WorldSession::handleStabledPetList, true, true, true, true, false);
+    registry.registerOpcode(CMSG_REQUEST_STABLED_PETS, &WorldSession::handleStabledPetList, false, false, false, false, false, false, true, true, true, false, false, false);
 
     registry.registerOpcode(CMSG_PET_ACTION, &WorldSession::handlePetAction, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_PET_STOP_ATTACK, &WorldSession::handlePetStopAttack, true, true, true, true, true, true, true, true, true, true, true, true);
@@ -1331,7 +1336,7 @@ void WorldSession::registerOpcodeHandler()
     registry.registerOpcode(CMSG_AREA_SPIRIT_HEALER_QUERY, &WorldSession::handleAreaSpiritHealerQueryOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_AREA_SPIRIT_HEALER_QUEUE, &WorldSession::handleAreaSpiritHealerQueueOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(MSG_BATTLEGROUND_PLAYER_POSITIONS, &WorldSession::handleBattlegroundPlayerPositionsOpcode, true, true, true, false, true);
-    registry.registerOpcode(MSG_PVP_LOG_DATA, &WorldSession::handlePVPLogDataOpcode, true, true, true, true, true, true, true);
+    registry.registerOpcode(MSG_PVP_LOG_DATA, &WorldSession::handlePVPLogDataOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(MSG_INSPECT_HONOR_STATS, &WorldSession::handleInspectHonorStatsOpcode, true, true, true, false, false);
     registry.registerOpcode(CMSG_INSPECT_HONOR_STATS, &WorldSession::handleInspectHonorStatsOpcode, false, false, false, true, true);
     registry.registerOpcode(CMSG_SET_ACTIONBAR_TOGGLES, &WorldSession::handleSetActionBarTogglesOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
@@ -1355,9 +1360,9 @@ void WorldSession::registerOpcodeHandler()
 
     // Meeting Stone / Instances
     registry.registerOpcode(CMSG_SUMMON_RESPONSE, &WorldSession::handleSummonResponseOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
-    registry.registerOpcode(CMSG_RESET_INSTANCES, &WorldSession::handleResetInstanceOpcode, true, true, true, true, true);
+    registry.registerOpcode(CMSG_RESET_INSTANCES, &WorldSession::handleResetInstanceOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_SELF_RES, &WorldSession::handleSelfResurrect, true, true, true, true, true, true, true, true, true, true, true, true);
-    registry.registerOpcode(CMSG_HEARTH_AND_RESURRECT, &WorldSession::handleHearthAndResurrect, false, false, true, true, false);
+    registry.registerOpcode(CMSG_HEARTH_AND_RESURRECT, &WorldSession::handleHearthAndResurrect, false, false, true, true, false, true, true, true, true, true, true, true);
     // levels given to a recruited friend: accounts are not linked on this server, the request is refused with its reason
     registry.registerOpcode(CMSG_GRANT_LEVEL, &WorldSession::handleGrantLevel, false, true, true, false, false);
     registry.registerOpcode(CMSG_ACCEPT_LEVEL_GRANT, &WorldSession::handleAcceptLevelGrant, false, true, true, false, false);
@@ -1367,12 +1372,12 @@ void WorldSession::registerOpcodeHandler()
     registry.registerOpcode(CMSG_SET_ALLOW_LOW_LEVEL_RAID2, &WorldSession::handleSetAllowLowLevelRaid, false, false, true, false, false);
     registry.registerOpcode(CMSG_OPENING_CINEMATIC, &WorldSession::handleOpeningCinematic, false, false, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(MSG_RANDOM_ROLL, &WorldSession::handleRandomRollOpcode, true, true, true, true, true);
-    registry.registerOpcode(CMSG_RANDOM_ROLL, &WorldSession::handleRandomRollOpcode, false, false, false, false, true, true, true);
+    registry.registerOpcode(CMSG_RANDOM_ROLL, &WorldSession::handleRandomRollOpcode, false, false, false, false, true, true, true, true, true, true, true, true);
     registry.registerOpcode(MSG_SET_DUNGEON_DIFFICULTY, &WorldSession::handleDungeonDifficultyOpcode, true, true, true, true, false);
-    registry.registerOpcode(CMSG_SET_DUNGEON_DIFFICULTY, &WorldSession::handleDungeonDifficultyOpcode, false, false, false, false, true, true, true, false, false, false, false, true);
+    registry.registerOpcode(CMSG_SET_DUNGEON_DIFFICULTY, &WorldSession::handleDungeonDifficultyOpcode, false, false, false, false, true, true, true, true, true, true, true, true);
     registry.registerOpcode(MSG_SET_RAID_DIFFICULTY, &WorldSession::handleRaidDifficultyOpcode, false, false, true, true, false);
-    registry.registerOpcode(CMSG_SET_RAID_DIFFICULTY, &WorldSession::handleRaidDifficultyOpcode, false, false, false, false, true, true, true);
-    registry.registerOpcode(CMSG_INSTANCE_LOCK_RESPONSE, &WorldSession::handleInstanceLockResponse, false, false, true, false, false);
+    registry.registerOpcode(CMSG_SET_RAID_DIFFICULTY, &WorldSession::handleRaidDifficultyOpcode, false, false, false, false, true, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_INSTANCE_LOCK_RESPONSE, &WorldSession::handleInstanceLockResponse, false, false, true, false, false, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_INSTANCE_LOCK_WARNING_RESPONSE, &WorldSession::handleInstanceLockResponse, false, false, false, true, true);
     registry.registerOpcode<STATUS_AUTHED>(CMSG_VIOLENCE_LEVEL, &WorldSession::handleViolenceLevel, false, false, false, true, true, true, true, true, true, true, true, true);
 
@@ -1382,14 +1387,14 @@ void WorldSession::registerOpcodeHandler()
     // the client only tells that a movie ended
     registry.registerOpcode(CMSG_COMPLETE_MOVIE, &WorldSession::handleNoResponseOpcode, false, false, true, true, false, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_NEXT_CINEMATIC_CAMERA, &WorldSession::handleNextCinematic, true, true, true, true, true, true, true, true, true, true, true, true);
-    registry.registerOpcode(CMSG_MOUNTSPECIAL_ANIM, &WorldSession::handleMountSpecialAnimOpcode, true, true, true, true, true, true, true, true, false, false, false, false);
+    registry.registerOpcode(CMSG_MOUNTSPECIAL_ANIM, &WorldSession::handleMountSpecialAnimOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_TOGGLE_CLOAK, &WorldSession::handleToggleCloakOpcode, true, true, true, true, true);
     registry.registerOpcode(CMSG_TOGGLE_HELM, &WorldSession::handleToggleHelmOpcode, true, true, true, true, true);
     // 5.x names of the two toggles
-    registry.registerOpcode(CMSG_SHOWING_CLOAK, &WorldSession::handleToggleCloakOpcode, false, false, false, false, true);
-    registry.registerOpcode(CMSG_SHOWING_HELM, &WorldSession::handleToggleHelmOpcode, false, false, false, false, true);
+    registry.registerOpcode(CMSG_SHOWING_CLOAK, &WorldSession::handleToggleCloakOpcode, false, false, false, false, true, true, false, false, false, false, false, false);
+    registry.registerOpcode(CMSG_SHOWING_HELM, &WorldSession::handleToggleHelmOpcode, false, false, false, false, true, true, false, false, false, false, false, false);
     registry.registerOpcode(CMSG_SET_TITLE, &WorldSession::handleSetTitle, true, true, true, true, true, true, true, true, true, true, true, true);
-    registry.registerOpcode(CMSG_COMPLAIN, &WorldSession::handleReportSpamOpcode, true, true, true, false, false);
+    registry.registerOpcode(CMSG_COMPLAIN, &WorldSession::handleReportSpamOpcode, true, true, true, false, true, false, false, false, false, false, false, false);
     registry.registerOpcode(CMSG_GAMEOBJ_REPORT_USE, &WorldSession::handleGameobjReportUseOpCode, false, false, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_PET_CAST_SPELL, &WorldSession::handlePetCastSpell, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode<STATUS_AUTHED>(CMSG_WORLD_STATE_UI_TIMER_UPDATE, &WorldSession::handleWorldStateUITimerUpdate, false, false, true, true, true);
@@ -1399,7 +1404,7 @@ void WorldSession::registerOpcodeHandler()
     // Chat
     registry.registerOpcode(CMSG_CHAT_IGNORED, &WorldSession::handleChatIgnoredOpcode, true, true, true, true, true);
     // 6.x and 7.x tell with this id that a message of an ignored player was dropped
-    registry.registerOpcode(CMSG_CHAT_REPORT_IGNORED, &WorldSession::handleChatIgnoredOpcode, false, false, false, false, false, true, true);
+    registry.registerOpcode(CMSG_CHAT_REPORT_IGNORED, &WorldSession::handleChatIgnoredOpcode, false, false, false, false, false, true, true, true, true, true, true, true);
     // the client only tells that it declined the invitation to a channel
     registry.registerOpcode(CMSG_CHAT_CHANNEL_DECLINE_INVITE, &WorldSession::handleNoResponseOpcode, false, false, false, false, false, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_SET_CHANNEL_WATCH, &WorldSession::handleChatChannelWatchOpcode, true, true, true, true, false);
@@ -1421,6 +1426,8 @@ void WorldSession::registerOpcodeHandler()
 
     // Vehicle
     registry.registerOpcode(CMSG_DISMISS_CONTROLLED_VEHICLE, &WorldSession::handleDismissVehicle, false, false, true, true, true);
+    registry.registerOpcode(CMSG_MOVE_DISMISS_VEHICLE, &WorldSession::handleDismissVehicle, false, false, false, false, false, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_MOVE_CHANGE_VEHICLE_SEATS, &WorldSession::handleChangeSeatsOnControlledVehicle, false, false, false, false, false, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_REQUEST_VEHICLE_EXIT, &WorldSession::handleLeaveVehicle, false, false, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_REQUEST_VEHICLE_PREV_SEAT, &WorldSession::handleRequestVehiclePreviousSeat, false, false, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_REQUEST_VEHICLE_NEXT_SEAT, &WorldSession::handleRequestVehicleNextSeat, false, false, true, true, true, true, true, true, true, true, true, true);
@@ -1435,7 +1442,7 @@ void WorldSession::registerOpcodeHandler()
     registry.registerOpcode(CMSG_OPT_OUT_OF_LOOT, &WorldSession::handleSetAutoLootPassOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_REMOVE_GLYPH, &WorldSession::handleRemoveGlyph, false, false, true, false, false);
     registry.registerOpcode(CMSG_ALTER_APPEARANCE, &WorldSession::handleBarberShopResult, false, false, true, true, true, true, true);
-    registry.registerOpcode(CMSG_GET_MIRRORIMAGE_DATA, &WorldSession::HandleMirrorImageOpcode, true, false, true, true, true);
+    registry.registerOpcode(CMSG_GET_MIRRORIMAGE_DATA, &WorldSession::HandleMirrorImageOpcode, true, false, true, true, true, true, true, true, true, true, false, false);
 
     // Calendar
     registry.registerOpcode(CMSG_CALENDAR_GET_CALENDAR, &WorldSession::handleCalendarGetCalendar, false, false, true, true, true, true, true, true, true, true, true, true);
@@ -1455,7 +1462,7 @@ void WorldSession::registerOpcodeHandler()
     registry.registerOpcode(CMSG_CALENDAR_EVENT_MODERATOR_STATUS, &WorldSession::handleCalendarEventModeratorStatus, false, false, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_CALENDAR_EVENT_SIGNUP, &WorldSession::handleCalendarEventSignup, false, false, true, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_CALENDAR_EVENT_INVITE_NOTES, &WorldSession::handleCalendarEventInviteNotes, false, false, true, false, false);
-    registry.registerOpcode(CMSG_SET_SAVED_INSTANCE_EXTEND, &WorldSession::handleSetSavedInstanceExtend, false, false, true, true, false, true, true, true, true, true, true, true);
+    registry.registerOpcode(CMSG_SET_SAVED_INSTANCE_EXTEND, &WorldSession::handleSetSavedInstanceExtend, false, false, true, true, true, true, true, true, true, true, true, true);
 
     //Misc - Unhandled
     registry.registerOpcode(CMSG_FAR_SIGHT, &WorldSession::handleFarSightOpcode, true, true, true, true, true, true, true, true, true, true, true, true);
@@ -1548,7 +1555,7 @@ void WorldSession::registerOpcodeHandler()
     registry.registerOpcode(CMSG_TABARD_VENDOR_ACTIVATE, &WorldSession::handleTabardVendorActivateOpcode, false, false, false, false, false, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_PETITION_RENAME_GUILD, &WorldSession::handleCharterRename, false, false, false, false, false, true, true, true, true, true, true, true);
 
-    registry.registerOpcode(CMSG_QUERY_GUILD_REWARDS, &WorldSession::handleGuildRewardsQueryOpcode, false, false, false, true, true, true, true);
+    registry.registerOpcode(CMSG_QUERY_GUILD_REWARDS, &WorldSession::handleGuildRewardsQueryOpcode, false, false, false, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_GUILD_QUERY_RANKS, &WorldSession::handleGuildQueryRanksOpcode, false, false, false, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_GUILD_ASSIGN_MEMBER_RANK, &WorldSession::handleGuildAssignRankOpcode, false, false, false, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_GUILD_EVENT_LOG_QUERY, &WorldSession::handleGuildLog, false, false, false, true, true, true, true, true, true, true, true, true);
@@ -1577,7 +1584,7 @@ void WorldSession::registerOpcodeHandler()
     registry.registerOpcode(CMSG_REQUEST_CEMETERY_LIST, &WorldSession::handleRequestCemeteryListOpcode, false, false, false, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode<STATUS_AUTHED>(CMSG_REQUEST_HOTFIX, &WorldSession::handleRequestHotfix, false, false, false, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_RETURN_TO_GRAVEYARD, &WorldSession::handleReturnToGraveyardOpcode, false, false, false, true, true, true, true, true, true, true, true, true);
-    registry.registerOpcode(CMSG_SUGGESTION_SUBMIT, &WorldSession::handleSuggestionOpcode, false, false, false, true, false, true, true);
+    registry.registerOpcode(CMSG_SUGGESTION_SUBMIT, &WorldSession::handleSuggestionOpcode, false, false, false, true, true, true, true, true, false, false, false, false);
     registry.registerOpcode<STATUS_AUTHED>(CMSG_LOG_DISCONNECT, &WorldSession::handleLogDisconnectOpcode, false, false, false, true, true, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_PET_LEVEL_CHEAT, &WorldSession::Unhandled, false, false, false, false, false);
     registry.registerOpcode(CMSG_QUERY_BATTLEFIELD_STATE, &WorldSession::Unhandled, false, false, false, true, false);
@@ -1586,7 +1593,7 @@ void WorldSession::registerOpcodeHandler()
 
     
     // 4.3.4: messages that replace the ones of older clients
-    registry.registerOpcode(CMSG_SET_PET_SLOT, &WorldSession::handleSetPetSlot, false, false, false, true, false);
+    registry.registerOpcode(CMSG_SET_PET_SLOT, &WorldSession::handleSetPetSlot, false, false, false, true, false, false, false, false, true, false, false, false);
     registry.registerOpcode(CMSG_BATTLEGROUND_PLAYER_POSITIONS, &WorldSession::handleBattlegroundPlayerPositionsOpcode, false, false, false, true, false);
     
     // 4.3.4: addon messages have one message per target
@@ -1595,11 +1602,11 @@ void WorldSession::registerOpcodeHandler()
     registry.registerOpcode(CMSG_MESSAGECHAT_ADDON_BATTLEGROUND, &WorldSession::handleAddonMessageChatOpcode, false, false, false, true, false);
     registry.registerOpcode(CMSG_MESSAGECHAT_ADDON_GUILD, &WorldSession::handleAddonMessageChatOpcode, false, false, false, true, false, true, true);
     registry.registerOpcode(CMSG_MESSAGECHAT_ADDON_OFFICER, &WorldSession::handleAddonMessageChatOpcode, false, false, false, true, false, true, true);
-    registry.registerOpcode(CMSG_MESSAGECHAT_ADDON_WHISPER, &WorldSession::handleAddonMessageChatOpcode, false, false, false, true, false, true, true);
+    registry.registerOpcode(CMSG_MESSAGECHAT_ADDON_WHISPER, &WorldSession::handleAddonMessageChatOpcode, false, false, false, true, true, true, true, false, false, false, false, false);
     registry.registerOpcode(CMSG_CHAT_ADDON_MESSAGE_INSTANCE_CHAT, &WorldSession::handleAddonMessageChatOpcode, false, false, false, false, false, true, true);
     
     // 4.3.4: character list and world entry
-    registry.registerOpcode<STATUS_AUTHED>(CMSG_RANDOMIZE_CHAR_NAME, &WorldSession::handleRandomizeCharNameOpcode, false, false, false, true, false, true, true, true, true, true, true, false);
+    registry.registerOpcode<STATUS_AUTHED>(CMSG_RANDOMIZE_CHAR_NAME, &WorldSession::handleRandomizeCharNameOpcode, false, false, false, true, true, true, true, true, true, true, true, false);
     registry.registerOpcode(CMSG_TIME_SYNC_RESPONSE_FAILED, &WorldSession::handleNoResponseOpcode, false, false, false, true, false, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_TIME_SYNC_RESPONSE_DROPPED, &WorldSession::handleNoResponseOpcode, false, false, false, false, false, true, true, true, true, true, true, true);
     registry.registerOpcode(CMSG_OBJECT_UPDATE_RESCUED, &WorldSession::handleNoResponseOpcode, false, false, false, true, false, true, true, true, true, true, true, true);

@@ -61,6 +61,15 @@ namespace AscEmu::Packets
                 state = 1;
                 return true;
             }
+            else if (m_protocol.isMainlineAtLeast(WoW::Expansion::_Dragonflight))
+            {
+                // 10.x and later: the faction index takes 16 bits
+                uint16_t factionIndex = 0;
+                packet >> factionIndex;
+                id = factionIndex;
+                state = 1;
+                return !packet.hadReadFailure();
+            }
 
             return false;
         }

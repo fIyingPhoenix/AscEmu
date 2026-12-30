@@ -1047,6 +1047,10 @@ protected:
         void handlePetCastSpell(WorldPacket& recvPacket);
         void handleCancelTotem(WorldPacket& recvPacket);
         void handleUpdateProjectilePosition(WorldPacket& recvPacket);
+        void handleUpdateMissileTrajectory(WorldPacket& recvPacket);
+        void handleGuildShiftRank(WorldPacket& recvPacket);
+        void handleTaxiRequestEarlyLanding(WorldPacket& recvPacket);
+        void handleCancelModSpeedNoControlAuras(WorldPacket& recvPacket);
         void handleRequestCategoryCooldownsOpcode(WorldPacket& recvPacket);
 
         //////////////////////////////////////////////////////////////////////////////////////////
