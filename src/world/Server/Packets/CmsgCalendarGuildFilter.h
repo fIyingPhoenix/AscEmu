@@ -33,6 +33,19 @@ namespace AscEmu::Packets
                 return true;
             }
 
+            if (m_protocol.isMop())
+            {
+                // 5.x: one byte each, the highest level first
+                uint8_t max;
+                uint8_t rank;
+                uint8_t min;
+                packet >> max >> rank >> min;
+                minLevel = min;
+                maxLevel = max;
+                maxRank = rank;
+                return true;
+            }
+
             if (m_protocol.expansion >= WoW::Expansion::_WoD)
             {
                 // 8.x and later name the club first

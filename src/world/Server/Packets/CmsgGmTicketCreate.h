@@ -19,6 +19,8 @@ namespace AscEmu::Packets
 
         std::string message2;   // Cata
 
+        uint8_t category = 0;   // Classic
+
         uint32_t responseNeeded;
         bool moreHelpNeeded;
         uint32_t ticketCount;
@@ -86,11 +88,24 @@ namespace AscEmu::Packets
             }
             else if (m_protocol.expansion <= WoW::Expansion::_Cata)
             {
+                // 1.x: the category of the ticket comes first
+                if (m_protocol.isClassic())
+                    packet >> category;
+
                 packet >> map >> location.x >> location.y >> location.z >> message;
 
-                if (m_protocol.expansion < WoW::Expansion::_Cata)
+                if (m_protocol.isClassic())
                 {
+                    // 1.x: a second text the client keeps for later use
                     packet >> message2;
+                }
+                else if (m_protocol.expansion < WoW::Expansion::_Cata)
+                {
+                    // 2.x and 3.x: whether an answer is wanted, 3.x adds one more flag.
+                    // The chat lines that follow are not kept.
+                    packet >> responseNeeded;
+                    if (m_protocol.isWotlk())
+                        packet >> moreHelpNeeded;
                 }
                 else
                 {

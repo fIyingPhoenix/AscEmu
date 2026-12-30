@@ -29,14 +29,57 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/World.h"
 #include "Management/ObjectMgr.hpp"
 #include "Utilities/Strings.hpp"
+#include "Storage/WDB/WDBStores.hpp"
+#include "Storage/WDB/WDBStructures.hpp"
+
+#include <cstdint>
+#include <ranges>
+#include <string_view>
 
 using namespace AscEmu::Packets;
+
+namespace
+{
+    /// id of the default channel (General, Trade, ...) a channel name belongs to, 0 for a channel of the players.
+    /// The 1.x client joins by name only, the name of a default channel is its pattern with the zone filled in.
+    uint32_t findDefaultChannelIdByName(std::string_view channelName)
+    {
+        for (auto const& channelDbc : sChatChannelsStore | std::views::values)
+        {
+            const std::string_view pattern = channelDbc.namePattern;
+            if (pattern.empty())
+                continue;
+
+            const auto placeholder = pattern.find("%s");
+            if (placeholder == std::string_view::npos)
+            {
+                if (pattern == channelName)
+                    return channelDbc.id;
+
+                continue;
+            }
+
+            const std::string_view prefix = pattern.substr(0, placeholder);
+            const std::string_view suffix = pattern.substr(placeholder + 2);
+            if (channelName.size() > prefix.size() + suffix.size() && channelName.starts_with(prefix) && channelName.ends_with(suffix))
+                return channelDbc.id;
+        }
+
+        return 0;
+    }
+}
 
 void WorldSession::handleChannelJoin(WorldPacket& recvPacket)
 {
     CmsgJoinChannel srlPacket;
     if (!parsePacket(recvPacket, srlPacket))
         return;
+
+    if (srlPacket.channelName.empty())
+        return;
+
+    if (getClientProtocol().isClassic())
+        srlPacket.dbcId = findDefaultChannelIdByName(srlPacket.channelName);
 
     if (!sWorld.settings.gm.gmClientChannelName.empty() && AscEmu::Util::Strings::isEqual(sWorld.settings.gm.gmClientChannelName.c_str(), srlPacket.channelName.c_str()) && !hasPermissions())
         return;

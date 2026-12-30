@@ -9,6 +9,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Network/WorldPacket.hpp"
 
 #include <cstdint>
+#include <ctime>
 #include <string>
 
 namespace AscEmu::Packets
@@ -83,8 +84,25 @@ namespace AscEmu::Packets
 
                 if (m_protocol.expansion < WoW::Expansion::_Cata)
                 {
-                    if (error == 6)                             // No current ticket
-                        packet << message.c_str() << mapId;     // mapId is uint8_t, valid for cata/mop?
+                    if (error == 6)                             // the player has a ticket
+                    {
+                        const float secondsOfDay = 24.0f * 60.0f * 60.0f;
+                        const auto now = static_cast<uint32_t>(::time(nullptr));
+                        const float ticketAgeDays = now > ticketTimestamp ? static_cast<float>(now - ticketTimestamp) / secondsOfDay : 0.0f;
+                        const float oldestTicketAgeDays = static_cast<float>(oldestOpenTicketAge) / secondsOfDay;
+
+                        // 3.x: the id of the ticket comes first
+                        if (m_protocol.isWotlk())
+                            packet << static_cast<uint32_t>(ticketGuid);
+
+                        packet << message.c_str();
+                        packet << uint8_t(0);                   // category
+                        packet << ticketAgeDays;
+                        packet << oldestTicketAgeDays;
+                        packet << ticketAgeDays;                // days since the last change of the queue
+                        packet << uint8_t(0);                   // not escalated
+                        packet << uint8_t(comment.empty() ? 0 : 1); // a game master has looked at it
+                    }
                 }
                 else
                 {

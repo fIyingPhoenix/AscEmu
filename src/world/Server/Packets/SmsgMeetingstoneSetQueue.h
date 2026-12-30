@@ -40,7 +40,7 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
-            if (!m_protocol.isTbc())
+            if (!m_protocol.isTbc() && !m_protocol.isClassic())
                 return false;
 
             packet << dungeonId << status;

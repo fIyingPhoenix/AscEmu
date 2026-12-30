@@ -32,6 +32,10 @@ namespace AscEmu::Packets
 
         bool internalSerialise(WorldPacket& packet) override
         {
+            // 5.x: no known layout
+            if (m_protocol.isMop())
+                return false;
+
             packet << unknown << type;
             return true;
         }

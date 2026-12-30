@@ -58,8 +58,8 @@ namespace AscEmu::Packets
                 return true;
             }
 
-            // 6.x and 8.x: no known layout
-            if (m_protocol.isWoD() || m_protocol.isBfA())
+            // 5.x, 6.x and 8.x: no known layout
+            if (m_protocol.isMop() || m_protocol.isWoD() || m_protocol.isBfA())
                 return false;
 
             packet << targetGuid << casterGuid << itemId << enchantmentId;

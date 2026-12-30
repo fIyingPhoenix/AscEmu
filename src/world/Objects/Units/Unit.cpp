@@ -28,6 +28,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/Packets/SmsgStandStateUpdate.h"
 #include "Server/Packets/SmsgControlVehicle.h"
 #include "Server/Packets/SmsgPlayerVehicleData.h"
+#include "Server/Packets/SmsgMoveSetVehicleRecId.h"
 #include "Server/Opcodes.hpp"
 #include "Server/WorldSession.h"
 #include "Spell/Definitions/AuraInterruptFlags.hpp"
@@ -101,7 +102,6 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/Packets/SmsgUpdateAuraDuration.h"
 #include "Server/Packets/SmsgSetExtraAuraInfo.h"
 
-#include "Server/PacketBroadcast.hpp"
 
 #include <algorithm>
 #include "Version/ObjectLayout.hpp"
@@ -8251,6 +8251,13 @@ void Unit::mount([[maybe_unused]] uint32_t mount, [[maybe_unused]] uint32_t Vehi
         {
             if (createVehicleKit(VehicleId, creatureEntry))
             {
+                // 5.x: the mover is told its vehicle id with a message of its own
+                if (player->getSession()->getClientProtocol().isMop())
+                {
+                    SmsgMoveSetVehicleRecId moverPacket(WoWGuid(getGuid()), VehicleId, 0);
+                    player->getSession()->sendManagedPacket(moverPacket);
+                }
+
                 // Send others that we now have a vehicle
                 SmsgPlayerVehicleData sendPacket(WoWGuid(getGuid()), VehicleId);
                 PacketBroadcast::sendToSet(*this, sendPacket, true);
@@ -8327,6 +8334,13 @@ void Unit::dismount([[maybe_unused]] bool resummonPet/* = true*/)
     // dismount as a vehicle
     if (WoW::isServerExpansionAtLeast(WoW::Expansion::_WotLK) && isPlayer() && getVehicleKit())
     {
+        // 5.x: the mover is told with a message of its own that its vehicle id is gone
+        if (Player* player = ToPlayer(); player != nullptr && player->getSession() != nullptr && player->getSession()->getClientProtocol().isMop())
+        {
+            SmsgMoveSetVehicleRecId moverPacket(WoWGuid(getGuid()), 0, 0);
+            player->getSession()->sendManagedPacket(moverPacket);
+        }
+
         // Send other players that we are no longer a vehicle
         SmsgPlayerVehicleData sendPacket;
         PacketBroadcast::sendToSet(*this, sendPacket, true);

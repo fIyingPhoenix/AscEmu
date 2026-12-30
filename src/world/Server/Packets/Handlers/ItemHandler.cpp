@@ -21,6 +21,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Management/QuestMgr.h"
 #include "Server/Packets/CmsgItemrefundinfo.h"
 #include "Server/Packets/CmsgItemrefundrequest.h"
+#include "Server/Packets/CmsgSetCurrencyFlags.h"
 #include "Server/Packets/SmsgItemrefundinfo.h"
 #include "Server/Packets/SmsgItemrefundrequest.h"
 #include "Server/Packets/SmsgReforgeResult.h"
@@ -607,25 +608,54 @@ void WorldSession::handleReforgeItemOpcode(WorldPacket& recvData)
     uint32_t bag;
     Player* player = GetPlayer();
 
-    recvData >> reforgeEntry >> slot >> bag;
+    if (getClientProtocol().isMop())
+    {
+        // 5.x: three values and one byte holding the guid bits
+        if (recvData.remaining() < 13)
+            return;
 
-    guid[2] = recvData.readBit();
-    guid[6] = recvData.readBit();
-    guid[3] = recvData.readBit();
-    guid[4] = recvData.readBit();
-    guid[1] = recvData.readBit();
-    guid[0] = recvData.readBit();
-    guid[7] = recvData.readBit();
-    guid[5] = recvData.readBit();
+        recvData >> reforgeEntry >> bag >> slot;
 
-    recvData.readByteSeq(guid[2]);
-    recvData.readByteSeq(guid[3]);
-    recvData.readByteSeq(guid[6]);
-    recvData.readByteSeq(guid[4]);
-    recvData.readByteSeq(guid[1]);
-    recvData.readByteSeq(guid[0]);
-    recvData.readByteSeq(guid[7]);
-    recvData.readByteSeq(guid[5]);
+        guid[1] = recvData.readBit();
+        guid[0] = recvData.readBit();
+        guid[5] = recvData.readBit();
+        guid[3] = recvData.readBit();
+        guid[4] = recvData.readBit();
+        guid[2] = recvData.readBit();
+        guid[7] = recvData.readBit();
+        guid[6] = recvData.readBit();
+
+        recvData.readByteSeq(guid[4]);
+        recvData.readByteSeq(guid[6]);
+        recvData.readByteSeq(guid[3]);
+        recvData.readByteSeq(guid[1]);
+        recvData.readByteSeq(guid[2]);
+        recvData.readByteSeq(guid[7]);
+        recvData.readByteSeq(guid[0]);
+        recvData.readByteSeq(guid[5]);
+    }
+    else
+    {
+        recvData >> reforgeEntry >> slot >> bag;
+
+        guid[2] = recvData.readBit();
+        guid[6] = recvData.readBit();
+        guid[3] = recvData.readBit();
+        guid[4] = recvData.readBit();
+        guid[1] = recvData.readBit();
+        guid[0] = recvData.readBit();
+        guid[7] = recvData.readBit();
+        guid[5] = recvData.readBit();
+
+        recvData.readByteSeq(guid[2]);
+        recvData.readByteSeq(guid[3]);
+        recvData.readByteSeq(guid[6]);
+        recvData.readByteSeq(guid[4]);
+        recvData.readByteSeq(guid[1]);
+        recvData.readByteSeq(guid[0]);
+        recvData.readByteSeq(guid[7]);
+        recvData.readByteSeq(guid[5]);
+    }
 
     Creature* creature = player->getWorldMapCreature(guid);
     if (!creature)
@@ -702,6 +732,19 @@ void WorldSession::handleItemRefundInfoOpcode(WorldPacket& recvPacket)
     sLogger.debugOpcode("Received CMSG_ITEMREFUNDINFO.");
 
     this->sendRefundInfo(srlPacket.itemGuid);
+}
+
+void WorldSession::handleSetCurrencyFlagsOpcode(WorldPacket& recvPacket)
+{
+    CmsgSetCurrencyFlags srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    if (sCurrencyTypesStore.lookupEntry(srlPacket.currencyId) == nullptr)
+        return;
+
+    // the player takes only the two bits the currency frame sets (shown on the backpack, marked as unused)
+    _player->setCurrencyFlags(srlPacket.currencyId, static_cast<uint8_t>(srlPacket.flags & 0xFF));
 }
 
 void WorldSession::handleItemRefundRequestOpcode(WorldPacket& recvPacket)

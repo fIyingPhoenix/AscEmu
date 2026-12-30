@@ -2308,6 +2308,26 @@ std::string generateName(uint32_t type)
     return _namegenData[type].at(ent).name;
 }
 
+std::string generateCharacterName(uint8_t race, uint8_t gender)
+{
+    // the name table holds the race in its third and the gender in its fourth column
+    std::vector<const char*> names;
+    for (uint32_t i = 0; i < sNameGenStore.getNumRows(); ++i)
+    {
+        const auto* nameGenEntry = sNameGenStore.lookupEntry(i);
+        if (nameGenEntry == nullptr || nameGenEntry->Name == nullptr)
+            continue;
+
+        if (nameGenEntry->unk1 == race && nameGenEntry->type == gender)
+            names.push_back(nameGenEntry->Name);
+    }
+
+    if (names.empty())
+        return {};
+
+    return names[Util::getRandomUInt(static_cast<uint32_t>(names.size() - 1))];
+}
+
 uint32_t const* getTalentTabPages(uint8_t playerClass)
 {
     return InspectTalentTabPages[playerClass];

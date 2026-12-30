@@ -8,6 +8,8 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/Packets/CmsgPlayerVehicleEnter.h"
 #include "Server/Packets/CmsgEjectPassenger.h"
 #include "Server/WorldSession.h"
+#include "Logging/Logger.hpp"
+#include "Objects/MovementInfo.hpp"
 #include "Objects/Units/Players/Player.hpp"
 #include "Map/Management/MapMgr.hpp"
 #include "Map/Maps/WorldMap.hpp"
@@ -79,8 +81,20 @@ void WorldSession::handleRequestVehicleSwitchSeat(WorldPacket& recvPacket)
     WoWGuid guid;
     int8_t seatId;
 
-    recvPacket >> guid;
-    recvPacket >> seatId;
+    if (getClientProtocol().isMop())
+    {
+        CmsgRequestVehicleSwitchSeat srlPacket;
+        if (!parsePacket(recvPacket, srlPacket))
+            return;
+
+        guid = srlPacket.guid;
+        seatId = static_cast<int8_t>(srlPacket.seat);
+    }
+    else
+    {
+        recvPacket >> guid;
+        recvPacket >> seatId;
+    }
 
     if (vehicle_base->getGuid() == guid.getRawGuid())
     {
@@ -113,6 +127,10 @@ void WorldSession::handleChangeSeatsOnControlledVehicle(WorldPacket& recvPacket)
         return;
 
     uint64_t accessory = srlPacket.destinationGuid; // accessory guid
+
+    // 5.x names the vehicle the seat is changed on as the mover
+    if (getClientProtocol().isMop() && vehicle_base->getGuid() != srlPacket.sourceGuid.getRawGuid())
+        return;
 
     vehicle_base->obj_movement_info = srlPacket.movementInfo;
     int8_t seatId = srlPacket.seat;
@@ -196,4 +214,35 @@ void WorldSession::handleEnterVehicle(WorldPacket& recvPacket)
         return;
 
     _player->callEnterVehicle(unit);
+}
+
+void WorldSession::handleSetVehicleRecIdAck(WorldPacket& recvPacket)
+{
+    // 3.x: the mover and the counter of the forced change are checked
+    if (getClientProtocol().isWotlk())
+    {
+        handleMoveStateAckOpcode(recvPacket);
+        return;
+    }
+
+    // the layout of the answer is known for 5.x
+    if (!getClientProtocol().isMop())
+    {
+        recvPacket.rfinish();
+        return;
+    }
+
+    MovementInfo movementInfo;
+    movementInfo.read(recvPacket, getClientProtocol());
+    if (recvPacket.hadReadFailure())
+        return;
+
+    // only the player itself gets a vehicle id from the server
+    if (movementInfo.getGuid().getRawGuid() != _player->getGuid())
+        return;
+
+    const Vehicle* vehicleKit = _player->getVehicleKit();
+    const uint32_t vehicleId = vehicleKit != nullptr && vehicleKit->getVehicleInfo() != nullptr ? vehicleKit->getVehicleInfo()->ID : 0;
+    if (movementInfo.vehicleRecId != vehicleId)
+        sLogger.debug("WorldSession::handleSetVehicleRecIdAck: player {} confirms vehicle id {}, the server has {}", _player->getGuidLow(), movementInfo.vehicleRecId, vehicleId);
 }

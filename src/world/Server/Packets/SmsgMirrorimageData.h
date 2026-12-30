@@ -46,6 +46,7 @@ namespace AscEmu::Packets
                 packet << uint32_t(caster->getDisplayId());
                 packet << uint8_t(caster->getRace());
                 packet << uint8_t(caster->getGender());
+
                 packet << uint8_t(caster->getClass());
 
                 if (caster->isPlayer())
@@ -59,7 +60,10 @@ namespace AscEmu::Packets
                         packet << uint8_t(pcaster->getHairColor());
                         packet << uint8_t(pcaster->getFacialFeatures());
 
-                        if (pcaster->isInGuild())
+                        // up to 3.x: the id of the guild, 4.x: its guid
+                        if (m_protocol.expansion <= WoW::Expansion::_WotLK)
+                            packet << uint32_t(pcaster->isInGuild() ? pcaster->getGuildId() : 0);
+                        else if (pcaster->isInGuild())
                             packet << uint64_t(pcaster->getGuild()->getGUID());
                         else
                             packet << uint64_t(0);
@@ -91,6 +95,7 @@ namespace AscEmu::Packets
                 }
                 else // do not send player data for creatures
                 {
+                    // 53 empty bytes: the looks, the guild and the eleven items
                     packet << uint8_t(0);
                     packet << uint32_t(0);
                     packet << uint32_t(0);

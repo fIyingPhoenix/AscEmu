@@ -50,6 +50,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Objects/DynamicObject.hpp"
 #include "Server/Opcodes.hpp"
 #include "Server/Packets/SmsgGossipComplete.h"
+#include "Server/Packets/SmsgQuestConfirmAccept.h"
 #include "Server/Packets/SmsgTaxinodeStatus.h"
 #include "Server/Packets/SmsgUpdateInstanceOwnership.h"
 #include "Server/Packets/SmsgUpdateLastInstance.h"
@@ -4157,6 +4158,24 @@ bool Player::hasCurrency(uint32_t id, uint32_t count) const
 {
     const auto itr = m_currencies.find(id);
     return itr != m_currencies.end() && itr->second.quantity >= count;
+}
+
+void Player::setCurrencyFlags(uint32_t id, uint8_t flags)
+{
+    // the client owns the "show in backpack" and "unused" marks only, every other bit stays as it is
+    constexpr uint8_t clientFlags = 0x04 | 0x08;
+
+    const auto itr = m_currencies.find(id);
+    if (itr == m_currencies.end())
+        return;
+
+    const auto newFlags = static_cast<uint8_t>((itr->second.flags & ~clientFlags) | (flags & clientFlags));
+    if (itr->second.flags == newFlags)
+        return;
+
+    itr->second.flags = newFlags;
+    if (itr->second.state != PlayerCurrency::State::New)
+        itr->second.state = PlayerCurrency::State::Changed;
 }
 
 bool Player::loadCurrencies(QueryResult* result)
@@ -9093,6 +9112,81 @@ uint32_t Player::getLevelGrouping() const noexcept
 
 //////////////////////////////////////////////////////////////////////////////////////////
 // Quests
+void Player::swapQuestLogSlots(uint8_t firstSlot, uint8_t secondSlot)
+{
+    if (firstSlot == secondSlot || firstSlot >= MAX_QUEST_LOG_SIZE || secondSlot >= MAX_QUEST_LOG_SIZE)
+        return;
+
+    // what the client shows for the two slots moves with the quests
+    const uint32_t firstEntry = getQuestLogEntryForSlot(firstSlot);
+    const uint32_t firstState = getQuestLogStateForSlot(firstSlot);
+    const uint64_t firstCounters = getQuestLogRequiredMobOrGoForSlot(firstSlot);
+    const uint32_t firstExpireTime = getQuestLogExpireTimeForSlot(firstSlot);
+
+    setQuestLogEntryBySlot(firstSlot, getQuestLogEntryForSlot(secondSlot));
+    setQuestLogStateBySlot(firstSlot, getQuestLogStateForSlot(secondSlot));
+    setQuestLogRequiredMobOrGoBySlot(firstSlot, getQuestLogRequiredMobOrGoForSlot(secondSlot));
+    setQuestLogExpireTimeBySlot(firstSlot, getQuestLogExpireTimeForSlot(secondSlot));
+
+    setQuestLogEntryBySlot(secondSlot, firstEntry);
+    setQuestLogStateBySlot(secondSlot, firstState);
+    setQuestLogRequiredMobOrGoBySlot(secondSlot, firstCounters);
+    setQuestLogExpireTimeBySlot(secondSlot, firstExpireTime);
+
+    std::swap(m_questlog[firstSlot], m_questlog[secondSlot]);
+
+    if (m_questlog[firstSlot] != nullptr)
+        m_questlog[firstSlot]->setSlot(firstSlot);
+
+    if (m_questlog[secondSlot] != nullptr)
+        m_questlog[secondSlot]->setSlot(secondSlot);
+}
+
+void Player::offerAcceptedQuestToGroup(QuestProperties const* questProperties)
+{
+    auto* const group = getGroup();
+    if (group == nullptr || questProperties == nullptr)
+        return;
+
+    std::lock_guard lock(group->getLock());
+
+    for (uint32_t i = 0; i < group->GetSubGroupCount(); ++i)
+    {
+        const auto* const subGroup = group->GetSubGroup(i);
+        if (subGroup == nullptr)
+            continue;
+
+        for (const auto* const memberInfo : subGroup->getGroupMembers())
+        {
+            Player* member = sObjectMgr.getPlayer(memberInfo->guid);
+            if (member == nullptr || member == this || member->getSession() == nullptr)
+                continue;
+
+            // the member takes the quest from this player, so it has to see him
+            if (!member->IsInWorld() || !member->seesGuid(GetNewGUID()))
+                continue;
+
+            if (member->hasQuestInQuestLog(questProperties->id))
+                continue;
+
+            if (!sQuestMgr.IsQuestRepeatable(questProperties) && member->hasQuestFinished(questProperties->id))
+                continue;
+
+            const uint32_t status = sQuestMgr.PlayerMeetsReqs(member, questProperties, false);
+            if (status != QuestStatus::Available && status != QuestStatus::AvailableChat)
+                continue;
+
+            const uint32_t memberLanguage = member->getSession()->language;
+            MySQLStructure::LocalesQuest const* localizedQuest = (memberLanguage > 0) ? sMySQLStore.getLocalizedQuest(questProperties->id, memberLanguage) : nullptr;
+
+            member->setQuestSharerDbId(getGuidLow());
+
+            AscEmu::Packets::SmsgQuestConfirmAccept confirmPacket(questProperties->id, localizedQuest ? localizedQuest->title : questProperties->title, getGuid());
+            member->getSession()->sendManagedPacket(confirmPacket);
+        }
+    }
+}
+
 void Player::acceptQuest(uint64_t guid, uint32_t quest_id)
 {
     bool bValid = false;
@@ -9267,6 +9361,11 @@ void Player::acceptQuest(uint64_t guid, uint32_t quest_id)
 
     sLogger.debug("WORLD: Added new QLE.");
     sHookInterface.OnQuestAccept(this, questProperties, qst_giver);
+
+    // a quest the group takes together: the members nearby are asked whether they take it as well.
+    // A member who takes it from this player does not ask the group again.
+    if ((questProperties->quest_flags & QUEST_FLAGS_PARTY_ACCEPT) != 0 && !qst_giver->isPlayer())
+        offerAcceptedQuestToGroup(questProperties);
 
     // close the quest frame of the accepted quest; without it the client kept the frame open and carried it along to the next NPC
     if (getSession() != nullptr)

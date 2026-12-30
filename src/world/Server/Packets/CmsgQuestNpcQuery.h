@@ -12,6 +12,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 namespace AscEmu::Packets
 {
+    // 4.x: a 24 bit count, then the ids
     // 5.x: 50 quest ids (unused slots are 0) and the number of used slots; 6.x and later: the count, then up to 100 ids
     class CmsgQuestNpcQuery : public ManagedPacket
     {
@@ -27,6 +28,15 @@ namespace AscEmu::Packets
         {
         }
 
+        bool deserialise(WorldPacket& packet) override
+        {
+            // 4.x: a 24 bit count is the whole packet when the quest log is empty
+            if (packet.remaining() < (m_protocol.isCata() ? size_t(3) : m_minimum_size))
+                return false;
+
+            return internalDeserialise(packet);
+        }
+
     protected:
         bool internalDeserialise(WorldPacket& packet) override
         {
@@ -36,6 +46,18 @@ namespace AscEmu::Packets
                     packet >> questIds[i];
 
                 packet >> questCount;
+                return true;
+            }
+
+            if (m_protocol.isCata())
+            {
+                questCount = packet.readBits(24);
+                if (questCount > QUEST_ID_COUNT || packet.remaining() < size_t(questCount) * 4)
+                    return false;
+
+                for (uint32_t i = 0; i < questCount; ++i)
+                    packet >> questIds[i];
+
                 return true;
             }
 

@@ -36,6 +36,10 @@ namespace AscEmu::Packets
                 return false;
             }
 
+            // 5.x: no known layout either
+            if (m_protocol.isMop())
+                return false;
+
             packet << questId;
 
             return true;

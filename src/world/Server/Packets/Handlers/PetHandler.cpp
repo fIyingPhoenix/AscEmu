@@ -7,12 +7,16 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Storage/WDB/WDBStores.hpp"
 #include "Server/Packets/CmsgDismissCritter.h"
 #include "Server/Packets/CmsgPetLearnTalent.h"
+#include "Server/Packets/CmsgLearnPreviewTalentsPet.h"
+#include "Server/Packets/CmsgPetStopAttack.h"
 #include "Server/Packets/CmsgPetCancelAura.h"
 #include "Server/Packets/CmsgPetSpellAutocast.h"
 #include "Server/Packets/CmsgPetUnlearn.h"
 #include "Server/Packets/CmsgPetRename.h"
 #include "Server/Packets/CmsgPetSetAction.h"
 #include "Server/Packets/CmsgStableSwapPet.h"
+#include "Server/Packets/CmsgSetPetSlot.h"
+#include "Server/Packets/SmsgPetSlotUpdated.h"
 #include "Server/Packets/CmsgUnstablePet.h"
 #include "Server/Packets/CmsgPetNameQuery.h"
 #include "Server/Packets/CmsgPetAction.h"
@@ -31,6 +35,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/Packets/SmsgPetLearnedSpell.h"
 #include "Objects/Units/ThreatHandler.h"
 #include "Objects/Units/Creatures/AIInterface.h"
+#include "Objects/Units/Creatures/AIEvents.h"
 #include "Objects/Units/Players/Player.hpp"
 #include "Server/DatabaseDefinition.hpp"
 #include "Server/EventMgr.h"
@@ -39,7 +44,150 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Spell/SpellTarget.h"
 #include "Storage/WDB/WDBStructures.hpp"
 
+#include <limits>
+
 using namespace AscEmu::Packets;
+
+namespace
+{
+    /// Teaches the pet a talent up to the given rank (0 is the first rank). The talent has to be one of the
+    /// tree of the pet's family, its requirements have to be met and the pet needs a point for every new rank.
+    bool learnPetTalentRank(Pet& pet, uint32_t talentId, uint32_t talentRank)
+    {
+        const auto talentEntry = sTalentStore.lookupEntry(talentId);
+        if (talentEntry == nullptr)
+            return false;
+
+        if (talentRank >= talentEntry->rankId.size() || talentEntry->rankId[talentRank] == 0)
+            return false;
+
+        const auto family = sCreatureFamilyStore.lookupEntry(pet.GetCreatureProperties()->Family);
+        if (family == nullptr || family->talentTree < 0 || family->talentTree >= 32)
+            return false;
+
+        const auto talentTab = sTalentTabStore.lookupEntry(talentEntry->talentTree);
+        if (talentTab == nullptr || !(talentTab->PetTalentMask & (1U << static_cast<uint32_t>(family->talentTree))))
+            return false;
+
+        // every rank the pet does not have yet costs one point
+        uint32_t knownRanks = 0;
+        for (uint32_t i = 0; i < talentEntry->rankId.size(); ++i)
+        {
+            if (talentEntry->rankId[i] != 0 && pet.hasSpell(talentEntry->rankId[i]))
+                knownRanks = i + 1;
+        }
+
+        if (talentRank < knownRanks)
+            return false;
+
+        const uint32_t cost = talentRank + 1 - knownRanks;
+        if (pet.getPetTalentPoints() < cost)
+            return false;
+
+        if (talentEntry->dependsOn > 0)
+        {
+            const auto requiredTalent = sTalentStore.lookupEntry(talentEntry->dependsOn);
+            if (requiredTalent == nullptr)
+                return false;
+
+            bool hasRequiredRank = false;
+            for (uint32_t i = 0; i < requiredTalent->rankId.size(); ++i)
+            {
+                if (i >= talentEntry->dependsOnRank && requiredTalent->rankId[i] != 0 && pet.hasSpell(requiredTalent->rankId[i]))
+                {
+                    hasRequiredRank = true;
+                    break;
+                }
+            }
+
+            if (!hasRequiredRank)
+                return false;
+        }
+
+        if (pet.getSpentTalentPoints() < talentEntry->row * 3)
+            return false;
+
+        const auto spellInfo = sSpellMgr.getSpellInfo(talentEntry->rankId[talentRank]);
+        if (spellInfo == nullptr)
+            return false;
+
+        pet.addSpell(spellInfo);
+        pet.setPetTalentPoints(static_cast<uint8_t>(pet.getPetTalentPoints() - cost));
+        return true;
+    }
+}
+
+void WorldSession::handlePetStopAttack(WorldPacket& recvPacket)
+{
+    CmsgPetStopAttack srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    const uint64_t unitGuid = srlPacket.guid.getRawGuid();
+
+    // only the own pet or the own charmed unit takes the order
+    Unit* unit = nullptr;
+    Pet* pet = _player->getWorldMapPet(unitGuid);
+    if (pet != nullptr && pet->getPlayerOwner() == _player)
+        unit = pet;
+    else if (_player->getCharmGuid() != 0 && _player->getCharmGuid() == unitGuid)
+        unit = _player->getWorldMapUnit(unitGuid);
+
+    if (unit == nullptr || !unit->isAlive() || unit->getAIInterface() == nullptr)
+        return;
+
+    auto* const unitAi = unit->getAIInterface();
+    if (unit != pet)
+    {
+        unitAi->attackStop();
+        return;
+    }
+
+    unitAi->setPetOwner(_player);
+
+    // the pet drops its target and everything it was angry at, its stay or follow order stays as it is
+    unitAi->combatStop();
+    unitAi->attackStop();
+
+    if (pet->getPetAction() == PET_ACTION_FOLLOW)
+        unitAi->handleEvent(EVENT_FOLLOWOWNER, nullptr, 0);
+}
+
+void WorldSession::handleRequestPetInfo(WorldPacket& /*recvPacket*/)
+{
+    // the client asks again for the action bar of its pet or of the unit it controls, e.g. after its interface was loaded anew
+    if (auto* const pet = _player->getPet())
+    {
+        pet->sendSpellsToController(_player, pet->getTimeLeft());
+        return;
+    }
+
+    const uint64_t charmGuid = _player->getCharmGuid();
+    if (charmGuid == 0)
+        return;
+
+    if (auto* const charmedCreature = _player->getWorldMapCreature(charmGuid))
+        charmedCreature->sendSpellsToController(_player, 0);
+}
+
+void WorldSession::handleLearnPreviewTalentsPet(WorldPacket& recvPacket)
+{
+    CmsgLearnPreviewTalentsPet srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    const auto pet = _player->getPet();
+    if (pet == nullptr || srlPacket.guid.getRawGuid() != pet->getGuid())
+        return;
+
+    for (const auto& [talentId, talentRank] : srlPacket.talents)
+    {
+        if (!learnPetTalentRank(*pet, talentId, talentRank))
+            sLogger.debugOpcode("WorldSession::handleLearnPreviewTalentsPet: pet of {} can not learn rank {} of talent {}.", _player->getName(), talentRank + 1, talentId);
+    }
+
+    pet->SendTalentsToOwner();
+}
 
 void WorldSession::handlePetAction(WorldPacket& recvPacket)
 {
@@ -392,6 +540,70 @@ void WorldSession::handleStableSwapPet(WorldPacket& recvPacket)
     performStableSlotSwap(_player, static_cast<uint8_t>(srlPacket.petNumber));
 }
 
+void WorldSession::handleSetPetSlot(WorldPacket& recvPacket)
+{
+    CmsgSetPetSlot srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    const auto sendError = [this]()
+    {
+        SmsgStableResult managedPacket(PetStableResult::Error);
+        sendManagedPacket(managedPacket);
+    };
+
+    if (!_player->isAlive() || _player->getClass() != HUNTER)
+    {
+        sendError();
+        return;
+    }
+
+    // the stable window is opened by a stable master
+    const auto* stableMaster = _player->getWorldMapCreature(srlPacket.stableMasterGuid.getRawGuid());
+    if (stableMaster == nullptr || !stableMaster->isStableMaster())
+    {
+        sendError();
+        return;
+    }
+
+    if (srlPacket.petNumber > std::numeric_limits<uint8_t>::max() || srlPacket.slot >= PET_SLOT_LAST_STABLE_SLOT)
+    {
+        sendError();
+        return;
+    }
+
+    const auto petId = static_cast<uint8_t>(srlPacket.petNumber);
+    const auto* petCache = _player->getPetCache(petId);
+    if (petCache == nullptr || petCache->type != PET_TYPE_HUNTER)
+    {
+        sendError();
+        return;
+    }
+
+    // a dead pet stays where it is
+    if (const auto* currentPet = _player->getPet())
+    {
+        if (currentPet->getPetId() == petId && !currentPet->isAlive())
+        {
+            sendError();
+            return;
+        }
+    }
+
+    const uint8_t oldSlot = petCache->slot;
+    const auto swappedPetId = _player->getPetIdFromSlot(srlPacket.slot);
+
+    // sends the reason itself when the pet cannot be moved
+    if (!_player->tryPutPetToSlot(petId, srlPacket.slot))
+        return;
+
+    SmsgPetSlotUpdated slotPacket(petId, srlPacket.slot, swappedPetId.value_or(0), oldSlot);
+    sendManagedPacket(slotPacket);
+
+    SmsgStableResult resultPacket(PetStableResult::StableSuccess);
+    sendManagedPacket(resultPacket);
+}
+
 void WorldSession::handleBuyStableSlot(WorldPacket& /*recvPacket*/)
 {
     uint32_t stable_cost = 0;
@@ -601,44 +813,7 @@ void WorldSession::handlePetLearnTalent(WorldPacket& recvPacket)
     if (WoW::isServerExpansionAtLeast(WoW::Expansion::_Cata) && srlPacket.guid != pet->getGuid())
         return;
 
-    if (pet->getPetTalentPoints() < 1)
-        return;
-
-    const auto talentEntry = sTalentStore.lookupEntry(srlPacket.talentId);
-    if (talentEntry == nullptr)
-        return;
-
-    if (talentEntry->dependsOn > 0)
-    {
-        WDB::Structures::TalentEntry const* depends_talent = sTalentStore.lookupEntry(talentEntry->dependsOn);
-        if (depends_talent == nullptr)
-            return;
-
-        bool req_ok = false;
-        for (unsigned int i : depends_talent->rankId)
-        {
-            if (i != 0)
-            {
-                if (pet->hasSpell(i))
-                {
-                    req_ok = true;
-                    break;
-                }
-            }
-        }
-        if (!req_ok)
-            return;
-    }
-
-    if (pet->getSpentTalentPoints() < (talentEntry->row * 3))
-        return;
-
-    const auto spellInfo = sSpellMgr.getSpellInfo(talentEntry->rankId[srlPacket.talentCol]);
-    if (spellInfo != nullptr)
-    {
-        pet->addSpell(spellInfo);
-        pet->setPetTalentPoints(pet->getPetTalentPoints() - 1);
-    }
+    learnPetTalentRank(*pet, srlPacket.talentId, srlPacket.talentCol);
 
     pet->SendTalentsToOwner();
 }

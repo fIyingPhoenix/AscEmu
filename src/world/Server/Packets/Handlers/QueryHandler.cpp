@@ -33,6 +33,9 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/Packets/CmsgItemNameQuery.h"
 #include "Server/Packets/SmsgItemNameQueryResponse.h"
 #include "Server/Packets/MsgCorpseQuery.h"
+#include "Server/Packets/CmsgCorpseMapPositionQuery.h"
+#include "Server/Packets/SmsgCorpseMapPositionQueryResponse.h"
+#include "Server/Packets/SmsgQueryQuestsCompletedResponse.h"
 #include "Network/WorldPacket.hpp"
 #include "Objects/Units/Creatures/Corpse.hpp"
 
@@ -265,7 +268,16 @@ void WorldSession::handleCorpseQueryOpcode(WorldPacket& /*recvPacket*/)
 {
     const auto corpse = (_player->getWorldMap() ? _player->getWorldMap()->getRegistry().getCorpseByOwner(_player->getGuidLow()) : nullptr);
     if (corpse == nullptr)
+    {
+        // 1.x to 3.x: the client waits for an answer, without a corpse it says so
+        if (getClientProtocol().expansion <= WoW::Expansion::_WotLK)
+        {
+            MsgCorspeQuery notFoundPacket(uint8_t(0));
+            sendManagedPacket(notFoundPacket);
+        }
+
         return;
+    }
 
     const auto mapInfo = sMySQLStore.getWorldMapInfo(corpse->GetMapId());
     if (mapInfo == nullptr || mapInfo->isWorldMap() || mapInfo->isBattlegroundOrArena())
@@ -280,4 +292,22 @@ void WorldSession::handleCorpseQueryOpcode(WorldPacket& /*recvPacket*/)
             LocationVector(mapInfo->repopx, mapInfo->repopy, mapInfo->repopz), corpse->GetMapId(), uint32_t(0), _player->getGuid());
         sendManagedPacket(responsePacket);
     }
+}
+
+void WorldSession::handleCorpseMapPositionQueryOpcode(WorldPacket& recvPacket)
+{
+    CmsgCorpseMapPositionQuery srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    // the client asks where the transport is its corpse lies on. Corpses are kept at their place
+    // on the map and never ride a transport, which the empty position says.
+    SmsgCorpseMapPositionQueryResponse managedPacket;
+    sendManagedPacket(managedPacket);
+}
+
+void WorldSession::handleQueryQuestsCompleted(WorldPacket& /*recvPacket*/)
+{
+    SmsgQueryQuestsCompletedResponse managedPacket(_player->getFinishedQuests());
+    sendManagedPacket(managedPacket);
 }

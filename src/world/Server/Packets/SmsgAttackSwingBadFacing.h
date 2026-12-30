@@ -38,7 +38,13 @@ namespace AscEmu::Packets
             }
 
             if (m_protocol.isMop())
-                return false;
+            {
+                // 5.x: one packet for every swing error; not in range, bad facing, dead target, cannot attack
+                packet.initialize(SMSG_ATTACK_SWING_ERROR, 1);
+                packet.writeBits(1, 2);
+                packet.flushBits();
+                return true;
+            }
 
             return true;
         }

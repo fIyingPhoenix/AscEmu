@@ -38,6 +38,9 @@ namespace AscEmu::Packets
         {
             if (m_protocol.isMop())
             {
+                // 5.x: the result of a roll has its own server message
+                packet.setOpcode(SMSG_RANDOM_ROLL);
+
                 WoWGuid rollGuid = guid;
 
                 packet << uint32_t(roll);

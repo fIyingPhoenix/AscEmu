@@ -318,6 +318,7 @@ public:
         void handleArenaTeamInviteDenyOpcode(WorldPacket& /*recvPacket*/);
         void handleArenaTeamLeaveOpcode(WorldPacket& recvPacket);
         void handleArenaTeamDisbandOpcode(WorldPacket& recvPacket);
+        void handleArenaTeamCreateOpcode(WorldPacket& recvPacket); // Cata
         void handleArenaTeamPromoteOpcode(WorldPacket& recvPacket);
         void handleArenaTeamRosterOpcode(WorldPacket& recvPacket);
         void handleInspectArenaStatsOpcode(WorldPacket& recvPacket);
@@ -350,6 +351,7 @@ public:
         void handleArenaJoinOpcode(WorldPacket& recvPacket);
         void handleBattleMasterJoinOpcode(WorldPacket& recvPacket);
         void handleInspectHonorStatsOpcode(WorldPacket& recvPacket);
+        void handleRequestInspectRatedBgStatsOpcode(WorldPacket& recvPacket); // Cata
         void handlePVPLogDataOpcode(WorldPacket& /*recvPacket*/);
         void handleBattlefieldListOpcode(WorldPacket& recvPacket);
 
@@ -420,6 +422,7 @@ protected:
     protected:
         void handleSetFactionAtWarOpcode(WorldPacket& recvPacket);
         void handleSetFactionInactiveOpcode(WorldPacket& recvPacket);
+        void handleSetFactionNotAtWarOpcode(WorldPacket& recvPacket);           //>= Mop
         void handleCharDeleteOpcode(WorldPacket& recvPacket);
         void handlePlayerLoginOpcode(WorldPacket& recvPacket);
         void continuePlayerLogin(uint32_t guidLow);
@@ -434,6 +437,7 @@ protected:
         void handleSelectForeverExperiencePresetOpcode(WorldPacket& recvPacket);    // Forever
         void handleGetLastCatalogFetchOpcode(WorldPacket& /*recvPacket*/);          // Forever
         void handleSetPlayerDeclinedNamesOpcode(WorldPacket& recvPacket);           // declined names (Cyrillic client)
+        void handleRandomizeCharNameOpcode(WorldPacket& recvPacket);
         void handleCharEnumOpcode(WorldPacket& /*recvPacket*/);
 
         void handleCharFactionOrRaceChange(WorldPacket& recvPacket); //> TBC
@@ -449,6 +453,7 @@ protected:
         void handleMessageChatOpcode(WorldPacket& recvPacket);
         void handleTextEmoteOpcode(WorldPacket& recvPacket);
         void handleEmoteOpcode(WorldPacket& recvPacket);
+        void handleAddonMessageChatOpcode(WorldPacket& recvPacket);
         void handleReportSpamOpcode(WorldPacket& recvPacket);
         void handleChatIgnoredOpcode(WorldPacket& recvPacket);
         void handleChatChannelWatchOpcode(WorldPacket& recvPacket);
@@ -507,10 +512,12 @@ protected:
         void handleConvertGroupToRaidOpcode(WorldPacket& /*recvPacket*/);
         void handleRequestRaidInfoOpcode(WorldPacket& /*recvPacket*/);
         void handleGroupChangeSubGroup(WorldPacket& recvPacket);
+        void handleGroupSwapSubGroup(WorldPacket& recvPacket); //<= Cata
         void handleGroupAssistantLeader(WorldPacket& recvPacket);
         void handleGroupPromote(WorldPacket& recvPacket);
         void handleReadyCheckOpcode(WorldPacket& recvPacket);
         void handleRaidReadyCheckOpcode(WorldPacket& recvPacket);
+        void handleRaidReadyCheckFinishedOpcode(WorldPacket& recvPacket); // TBC to Cata
         void handleRaidReadyCheckConfirmOpcode(WorldPacket& recvPacket);
         void handleSetPartyAssignmentOpcode(WorldPacket& recvPacket);
         void handleGroupInitiateRolePollOpcode(WorldPacket& recvPacket);
@@ -628,6 +635,7 @@ protected:
     protected:
         void handleItemRefundInfoOpcode(WorldPacket& recvPacket); //>= WotLK
         void handleItemRefundRequestOpcode(WorldPacket& recvPacket); //>= WotLK
+        void handleSetCurrencyFlagsOpcode(WorldPacket& recvPacket); // Cata, Mop
 
         void handleUseItemOpcode(WorldPacket& recvPacket);
         void handleSwapItemOpcode(WorldPacket& recvPacket);
@@ -708,6 +716,7 @@ protected:
         void handleLfmSetAutoFillOpcode(WorldPacket& recvPacket);
         void handleLfmClearAutoFillOpcode(WorldPacket& recvPacket);
         void handleMeetingstoneInfoOpcode(WorldPacket& recvPacket);
+        void handleMeetingStoneLeaveOpcode(WorldPacket& recvPacket); // Classic
         void handleAcceptLfgMatchOpcode(WorldPacket& recvPacket);
         void handleDeclineLfgMatchOpcode(WorldPacket& recvPacket);
         void handleCancelPendingLfgOpcode(WorldPacket& recvPacket);
@@ -754,7 +763,9 @@ protected:
         void handleStandStateChangeOpcode(WorldPacket& recvPacket);
         void handleWhoOpcode(WorldPacket& recvPacket);
         void handleSetSelectionOpcode(WorldPacket& recvPacket);
+        void handleSetTargetOpcode(WorldPacket& recvPacket); // Classic, TBC
         void handleTogglePVPOpcode(WorldPacket& /*recvPacket*/);
+        void handleSetPvpOpcode(WorldPacket& recvPacket);                       //>= Mop
         void handleTutorialFlag(WorldPacket& recvPacket);
         void handleTutorialClear(WorldPacket& /*recvPacket*/);
         void handleTutorialReset(WorldPacket& /*recvPacket*/);
@@ -786,6 +797,11 @@ protected:
         void handleZoneupdate(WorldPacket& recvPacket);
         void handleResurrectResponse(WorldPacket& recvPacket);
         void handleSelfResurrect(WorldPacket& /*recvPacket*/);
+        void handleHearthAndResurrect(WorldPacket& /*recvPacket*/); // WotLK, Cata
+        void handleSetAllowLowLevelRaid(WorldPacket& recvPacket); // WotLK
+        void handleOpeningCinematic(WorldPacket& /*recvPacket*/); // WotLK to Mop
+        void handleGrantLevel(WorldPacket& recvPacket); // TBC, WotLK
+        void handleAcceptLevelGrant(WorldPacket& recvPacket); // TBC, WotLK
         void handleUpdateAccountData(WorldPacket& recvPacket);
         void handleRequestAccountData(WorldPacket& recvPacket);
         void handleBugOpcode(WorldPacket& recvPacket);
@@ -870,6 +886,7 @@ protected:
         void handleMovementOpcodes(WorldPacket& recvPacket);
         void handleAcknowledgementOpcodes(WorldPacket& recvPacket);
         void handleForceSpeedChangeAck(WorldPacket& recvPacket);
+        void handleMoveStateAckOpcode(WorldPacket& recvPacket); // WotLK
         void handleWorldTeleportOpcode(WorldPacket& recvPacket);
         void handleMountSpecialAnimOpcode(WorldPacket& /*recvPacket*/);
         bool recoverFailedWorldport(const char* reason);
@@ -914,12 +931,16 @@ protected:
         void handleStablePet(WorldPacket& /*recvPacket*/);
         void handleUnstablePet(WorldPacket& recvPacket);
         void handleStableSwapPet(WorldPacket& recvPacket);
+        void handleSetPetSlot(WorldPacket& recvPacket);
         void handlePetRename(WorldPacket& recvPacket);
         void handlePetAbandon(WorldPacket& /*recvPacket*/);
         void handlePetUnlearn(WorldPacket& recvPacket);
         void handlePetSpellAutocast(WorldPacket& recvPacket);
         void handlePetCancelAura(WorldPacket& recvPacket);
         void handlePetLearnTalent(WorldPacket& recvPacket);
+        void handleLearnPreviewTalentsPet(WorldPacket& recvPacket); // WotLK, Cata
+        void handlePetStopAttack(WorldPacket& recvPacket); //<= Mop
+        void handleRequestPetInfo(WorldPacket& /*recvPacket*/); //<= Mop
         void handlePetSetActionOpcode(WorldPacket& recvPacket);
         void handleDismissCritter(WorldPacket& recvPacket);
 
@@ -950,6 +971,8 @@ protected:
         void handleRealmNameQueryOpcode(WorldPacket& recvPacket);
         void handleInrangeQuestgiverQuery(WorldPacket& /*recvPacket*/);
         void handleCorpseQueryOpcode(WorldPacket& /*recvPacket*/);
+        void handleCorpseMapPositionQueryOpcode(WorldPacket& recvPacket); // WotLK to Mop
+        void handleQueryQuestsCompleted(WorldPacket& /*recvPacket*/); // WotLK, Cata
         void handleItemNameQueryOpcode(WorldPacket& recvPacket);
         void handlePageTextQueryOpcode(WorldPacket& recvPacket);
         void handleAchievmentQueryOpcode(WorldPacket& recvPacket);
@@ -967,6 +990,8 @@ protected:
         std::unique_ptr<WorldPacket> buildQuestQueryResponseModern(QuestProperties const* qst);
 
         void handleQuestPushResultOpcode(WorldPacket& recvPacket);
+        void handleQuestConfirmAcceptOpcode(WorldPacket& recvPacket); //<= WotLK
+        void handleQuestlogSwapQuestOpcode(WorldPacket& recvPacket); //<= WotLK
         void handleQuestgiverAcceptQuestOpcode(WorldPacket& recvPacket);
         void handleQuestQueryOpcode(WorldPacket& recvPacket);
         void handleQuestgiverCancelOpcode(WorldPacket& recvPacket);
@@ -1054,6 +1079,7 @@ protected:
         //////////////////////////////////////////////////////////////////////////////////////////
         // VehicleHandler.cpp
         void handleDismissVehicle(WorldPacket& /*recvPacket*/);                 //> TBC
+        void handleSetVehicleRecIdAck(WorldPacket& recvPacket);                 // WotLK, Mop
         void handleRequestVehiclePreviousSeat(WorldPacket& /*recvPacket*/);     //> TBC
         void handleRequestVehicleNextSeat(WorldPacket& /*recvPacket*/);         //> TBC
         void handleRequestVehicleSwitchSeat(WorldPacket& recvPacket);           //> TBC

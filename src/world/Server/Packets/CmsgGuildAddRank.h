@@ -42,6 +42,17 @@ namespace AscEmu::Packets
                 packet >> name;
                 return true;
             }
+            else if (m_protocol.isMop())
+            {
+                // 5.x: the position of the new rank comes first, the server appends the rank
+                if (packet.remaining() < sizeof(uint32_t) + 1)
+                    return false;
+
+                packet.readSkip<uint32_t>();
+                const uint32_t length = packet.readBits(7);
+                name = packet.readString(length);
+                return true;
+            }
             else if (m_protocol.expansion >= WoW::Expansion::_Cata)
             {
                 const uint32_t length = packet.readBits(7);

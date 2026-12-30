@@ -368,6 +368,7 @@ enum PlayerFlags : uint32_t
 
     PLAYER_FLAG_SANCTUARY               = 0x00010000, // TBC only: Makes player unattackable, added in sanctuary areas
     PLAYER_FLAG_UNK17                   = 0x00010000, // Wotlk+
+    PLAYER_FLAG_ALLOW_LOW_LEVEL_RAID    = 0x00010000, // Wotlk+: the player chose to be in raids below the level they ask for
 
     PLAYER_FLAG_TAXI_TIME_TEST          = 0x00020000, // TBC+: Toggles 'Taxi Time Test' and FPS counter, unused
 

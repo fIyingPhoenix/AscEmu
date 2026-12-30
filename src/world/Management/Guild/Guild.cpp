@@ -53,6 +53,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Management/Guild/GuildFinderMgr.hpp"
 #include "Server/Packets/SmsgGuildBankMoneyWithdrawn.h"
 #include "Server/Packets/SmsgGuildMemberDailyReset.h"
+#include "Server/Packets/SmsgGuildPartyStateResponse.h"
 #include "Server/Packets/MsgGuildBankMoneyWithdrawn.h"
 
 using namespace AscEmu::Packets;
@@ -877,6 +878,10 @@ void Guild::handleGuildPartyRequest(WorldSession* session)
     if (!isMember(player->getGuid()) || !group)
         return;
 
+    // guild groups are not tracked: the group never counts as one, the client shows no guild group bonus
+    SmsgGuildPartyStateResponse managedPacket(0, 0.0f, 0, false);
+    session->sendManagedPacket(managedPacket);
+
     sLogger.debugOpcode("SMSG_GUILD_PARTY_STATE_RESPONSE {}", session->GetPlayer()->getName());
 }
 
@@ -1280,18 +1285,20 @@ void Guild::broadcastToGuild(WorldSession* session, bool officerOnly, std::strin
     }
 }
 
-void Guild::broadcastAddonToGuild(WorldSession* session, bool officerOnly, std::string const& msg, std::string const& /*prefix*/) const
+void Guild::broadcastAddonToGuild(WorldSession* session, bool officerOnly, std::string const& msg, std::string const& prefix) const
 {
     if (session && session->GetPlayer() && _hasRankRight(session->GetPlayer()->getGuid(), officerOnly ? GR_RIGHT_OFFCHATSPEAK : GR_RIGHT_GCHATSPEAK))
     {
         for (auto itr = _guildMembersStore.begin(); itr != _guildMembersStore.end(); ++itr)
         {
-            if (Player* player = itr->second->getPlayerByGuid(session->GetPlayer()->getGuid()))
+            // every member that is online, may listen and whose client registered the prefix
+            if (Player* player = itr->second->getPlayerByGuid(itr->second->getGUID()))
             {
                 if (player->getSession() && _hasRankRight(player->getGuid(), officerOnly ? GR_RIGHT_OFFCHATLISTEN : GR_RIGHT_GCHATLISTEN) &&
-                    !player->isIgnored(session->GetPlayer()->getGuidLow()))
+                    !player->isIgnored(session->GetPlayer()->getGuidLow()) && player->getSession()->isAddonRegistered(prefix))
                 {
-                    SmsgMessageChat messagePacket(officerOnly ? CHAT_MSG_OFFICER : CHAT_MSG_GUILD, CHAT_MSG_ADDON, 0, msg, 0, "", 0, "", 0, 0, getGUID());
+                    SmsgMessageChat messagePacket(officerOnly ? CHAT_MSG_OFFICER : CHAT_MSG_GUILD, static_cast<uint32_t>(LANG_ADDON), 0, msg, session->GetPlayer()->getGuid(), "", 0, "", 0, 0, getGUID());
+                    messagePacket.addonPrefix = prefix;
                     player->getSession()->sendManagedPacket(messagePacket);
                 }
             }

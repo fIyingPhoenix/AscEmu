@@ -29,7 +29,22 @@ namespace AscEmu::Packets
         {
         }
 
+        bool deserialise(WorldPacket& packet) override
+        {
+            if (packet.remaining() < expectedSize())
+                return false;
+
+            return internalDeserialise(packet);
+        }
+
     protected:
+        size_t expectedSize() const override
+        {
+            if (m_protocol.isMop())
+                return 9; // the amount and the byte holding the guid bits, only the non-zero guid bytes follow;
+            return m_minimum_size;
+        }
+
         bool internalDeserialise(WorldPacket& packet) override
         {
             if (m_protocol.isMop())

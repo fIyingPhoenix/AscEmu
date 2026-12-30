@@ -15,6 +15,8 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/Packets/SmsgTraitConfigCommitFailed.h"
 #include "Objects/Units/Players/Player.hpp"
 #include "Objects/Units/Players/PlayerTraits.hpp"
+#include "Storage/WDB/WDBStores.hpp"
+#include "Storage/WDB/WDBStructures.hpp"
 
 using namespace AscEmu::Packets;
 
@@ -99,6 +101,19 @@ void WorldSession::handleLearnPreviewTalentsOpcode(WorldPacket& recvPacket)
     //if currentTab -1 player has already the spec.
     recvPacket >> current_tab;
     recvPacket >> talent_count;
+
+    // every talent is two values, a longer list than the packet holds is not a client's
+    if (talent_count > recvPacket.remaining() / 8)
+        return;
+
+    // the tree the player picks with the first talents becomes the primary tree
+    if (current_tab >= 0 && current_tab < 3 && _player->m_FirstTalentTreeLock == 0 && _player->getClass() <= DRUID)
+    {
+        const uint32_t talentTabId = getTalentTabPages(_player->getClass())[current_tab];
+        const auto talentTab = sTalentTabStore.lookupEntry(talentTabId);
+        if (talentTab != nullptr && (talentTab->ClassMask & _player->getClassMask()))
+            _player->m_FirstTalentTreeLock = talentTabId;
+    }
 
     for (uint32_t i = 0; i < talent_count; ++i)
     {

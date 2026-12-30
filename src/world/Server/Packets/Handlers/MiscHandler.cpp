@@ -16,6 +16,14 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Chat/ChatDefines.hpp"
 #include "Management/AddonMgr.h"
 #include "Management/Group.h"
+#include "Map/Area/AreaManagementGlobals.hpp"
+#include "Map/Area/AreaStorage.hpp"
+#include "Server/Packets/CmsgAcceptLevelGrant.h"
+#include "Server/Packets/CmsgGrantLevel.h"
+#include "Server/Packets/CmsgSetAllowLowLevelRaid.h"
+#include "Server/Packets/CmsgSetTargetObsolete.h"
+#include "Server/Packets/SmsgTriggerCinematic.h"
+#include "Server/Packets/SmsgReferAFriendFailure.h"
 #include "Management/ObjectMgr.hpp"
 #include "Management/QuestMgr.h"
 #include "Map/Maps/InstanceDefines.hpp"
@@ -58,8 +66,8 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/Packets/CmsgOpenItem.h"
 #include "Server/Packets/CmsgSetTitle.h"
 #include "Management/Guild/GuildMgr.hpp"
-#include "Map/Maps/WorldMap.hpp"
 #include "Server/Packets/CmsgZoneupdate.h"
+#include "Server/Packets/CmsgSetPvp.h"
 #include "Server/Packets/CmsgResurrectResponse.h"
 #include "Server/Packets/CmsgBug.h"
 #include "Server/Packets/CmsgUpdateAccountData.h"
@@ -260,21 +268,133 @@ void WorldSession::handleWhoOpcode(WorldPacket& recvPacket)
     sendManagedPacket(whoPacket);
 }
 
+namespace
+{
+    /// the player has a new target, by whichever message the client named it
+    void setPlayerTarget(Player& player, uint64_t targetGuid)
+    {
+        player.setTargetGuid(targetGuid);
+
+        if (player.getComboPoints() != 0)
+            player.updateComboPoints();
+    }
+}
+
 void WorldSession::handleSetSelectionOpcode(WorldPacket& recvPacket)
 {
     CmsgSetSelection srlPacket;
     if (!parsePacket(recvPacket, srlPacket))
         return;
 
-    _player->setTargetGuid(srlPacket.guid.getRawGuid());
+    setPlayerTarget(*_player, srlPacket.guid.getRawGuid());
+}
 
-    if (_player->m_comboPoints)
-        _player->updateComboPoints();
+void WorldSession::handleSetTargetOpcode(WorldPacket& recvPacket)
+{
+    CmsgSetTargetObsolete srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    // an empty guid clears the target, everything else has to be a unit
+    const WoWGuid& targetGuid = srlPacket.guid;
+    if (!targetGuid.isEmpty() && !targetGuid.isPlayer() && !targetGuid.isUnit() && !targetGuid.isPet() && !targetGuid.isVehicle())
+        return;
+
+    setPlayerTarget(*_player, targetGuid.getRawGuid());
+}
+
+void WorldSession::handleHearthAndResurrect(WorldPacket& /*recvPacket*/)
+{
+    if (_player->isAlive() || _player->isOnTaxi() || !_player->IsInWorld())
+        return;
+
+    // only the areas of a world battle zone offer this way back to the inn
+    const auto areaEntry = MapManagement::AreaManagement::AreaStorage::getAreaById(_player->getAreaId());
+    if (areaEntry == nullptr || (areaEntry->flags & MapManagement::AreaManagement::AREA_FLAG_WINTERGRASP_2) == 0)
+        return;
+
+    _player->setResurrectHealth(_player->getMaxHealth());
+    _player->setResurrectMana(_player->getMaxPower(POWER_TYPE_MANA));
+    _player->resurrect();
+    _player->setMoveRoot(false);
+
+    _player->safeTeleport(_player->getBindMapId(), 0, _player->getBindPosition());
+}
+
+void WorldSession::handleSetAllowLowLevelRaid(WorldPacket& recvPacket)
+{
+    CmsgSetAllowLowLevelRaid srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    // the choice is a flag of the player, the client reads it back from there
+    if (srlPacket.isAllowed != 0)
+        _player->addPlayerFlags(PLAYER_FLAG_ALLOW_LOW_LEVEL_RAID);
+    else
+        _player->removePlayerFlags(PLAYER_FLAG_ALLOW_LOW_LEVEL_RAID);
+}
+
+void WorldSession::handleOpeningCinematic(WorldPacket& /*recvPacket*/)
+{
+    // the film of the character is shown again only as long as it has not gained any experience
+    if (_player->getXp() != 0 || _player->getLevel() > 1)
+        return;
+
+    uint32_t cinematicId = 0;
+    if (const auto classEntry = sChrClassesStore.lookupEntry(_player->getClass()))
+        cinematicId = classEntry->cinematicSequenceId;
+
+    if (cinematicId == 0)
+    {
+        if (const auto raceEntry = sChrRacesStore.lookupEntry(_player->getRace()))
+            cinematicId = raceEntry->cinematicId;
+    }
+
+    if (cinematicId == 0)
+        return;
+
+    SmsgTriggerCinematic managedPacket(cinematicId);
+    sendManagedPacket(managedPacket);
+}
+
+void WorldSession::handleGrantLevel(WorldPacket& recvPacket)
+{
+    CmsgGrantLevel srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    // accounts are not linked as recruiter and recruit on this server, so nobody has a level to give:
+    // the client is told why its request is refused
+    const auto target = _player->getWorldMapPlayer(srlPacket.guid.getRawGuid());
+
+    SmsgReferAFriendFailure managedPacket(target == nullptr ? REFER_A_FRIEND_ERROR_NO_TARGET : REFER_A_FRIEND_ERROR_NOT_REFERRED_BY);
+    sendManagedPacket(managedPacket);
+}
+
+void WorldSession::handleAcceptLevelGrant(WorldPacket& recvPacket)
+{
+    CmsgAcceptLevelGrant srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    // the server never offers a level (see handleGrantLevel), an answer to such an offer is not valid
+    sLogger.debugOpcode("WorldSession::handleAcceptLevelGrant: {} accepts a level nobody offered.", _player->getName());
 }
 
 void WorldSession::handleTogglePVPOpcode(WorldPacket& /*recvPacket*/)
 {
     _player->togglePvP();
+}
+
+void WorldSession::handleSetPvpOpcode(WorldPacket& recvPacket)
+{
+    CmsgSetPvp srlPacket;
+    if (!parsePacket(recvPacket, srlPacket))
+        return;
+
+    // the client names the state it wants, nothing to do when the player already has it
+    if (_player->hasPlayerFlags(PLAYER_FLAG_PVP_TOGGLE) != srlPacket.isEnabled)
+        _player->togglePvP();
 }
 
 void WorldSession::handleTutorialFlag(WorldPacket& recvPacket)
@@ -2319,8 +2439,21 @@ void WorldSession::sendMOTD()
 
 void WorldSession::handleInstanceLockResponse(WorldPacket& recvPacket)
 {
-    uint8_t accept;
-    recvPacket >> accept;
+    bool accept;
+    if (getClientProtocol().isMop())
+    {
+        // 5.x: one byte holding the answer in its first bit
+        if (recvPacket.remaining() < 1)
+            return;
+
+        accept = recvPacket.readBit();
+    }
+    else
+    {
+        uint8_t acceptValue;
+        recvPacket >> acceptValue;
+        accept = acceptValue != 0;
+    }
 
     if (!_player->hasPendingBind())
         return;

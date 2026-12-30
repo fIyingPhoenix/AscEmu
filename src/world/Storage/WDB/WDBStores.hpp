@@ -317,6 +317,8 @@ WDB::Structures::WMOAreaTableEntry const* GetWMOAreaTableEntryByTriple(int32_t r
 WDB::Structures::CharStartOutfitEntry const* getStartOutfitByRaceClass(uint8_t race, uint8_t class_, uint8_t gender);
 
 std::string generateName(uint32_t type = 0);
+/// a random name of the name table for a race and a gender, empty when the table has none
+std::string generateCharacterName(uint8_t race, uint8_t gender);
 
 uint32_t const* getTalentTabPages(uint8_t playerClass);
 uint32_t getTalentInspectBitPosInTab(uint32_t talentId);

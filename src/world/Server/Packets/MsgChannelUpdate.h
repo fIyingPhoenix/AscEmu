@@ -43,6 +43,31 @@ namespace AscEmu::Packets
                 return true;
             }
 
+            if (m_protocol.isMop())
+            {
+                // 5.x: caster with the remaining time between its bytes
+                packet.writeBit(casterGuid[0]);
+                packet.writeBit(casterGuid[3]);
+                packet.writeBit(casterGuid[4]);
+                packet.writeBit(casterGuid[1]);
+                packet.writeBit(casterGuid[5]);
+                packet.writeBit(casterGuid[2]);
+                packet.writeBit(casterGuid[6]);
+                packet.writeBit(casterGuid[7]);
+                packet.flushBits();
+
+                packet.writeByteSeq(casterGuid[4]);
+                packet.writeByteSeq(casterGuid[7]);
+                packet.writeByteSeq(casterGuid[1]);
+                packet.writeByteSeq(casterGuid[2]);
+                packet.writeByteSeq(casterGuid[6]);
+                packet.writeByteSeq(casterGuid[5]);
+                packet << uint32_t(time);
+                packet.writeByteSeq(casterGuid[0]);
+                packet.writeByteSeq(casterGuid[3]);
+                return true;
+            }
+
             packet << casterGuid << time;
             return true;
         }

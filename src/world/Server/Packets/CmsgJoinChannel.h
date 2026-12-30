@@ -23,7 +23,7 @@ namespace AscEmu::Packets
         }
 
         CmsgJoinChannel(uint16_t unk, uint32_t dbcId, std::string channelName = "", std::string password = "") :
-            ManagedPacket(CMSG_JOIN_CHANNEL, 4),
+            ManagedPacket(CMSG_JOIN_CHANNEL, 2),
             channelName(channelName),
             password(password),
             dbcId(dbcId),
@@ -49,7 +49,13 @@ namespace AscEmu::Packets
                 return true;
             }
 
-            if (m_protocol.expansion <= WoW::Expansion::_WotLK)
+            if (m_protocol.isClassic())
+            {
+                // 1.x: name and password only, the client does not name the channel id
+                dbcId = 0;
+                packet >> channelName >> password;
+            }
+            else if (m_protocol.expansion <= WoW::Expansion::_WotLK)
             {
                 packet >> dbcId >> unk >> channelName >> password;
             }

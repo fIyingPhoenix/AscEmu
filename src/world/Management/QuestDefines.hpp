@@ -86,6 +86,9 @@ enum QuestFlag
     QUEST_FLAGS_AUTO_ACCEPT       = 0x00080000      /// quests in starting areas
 };
 
+/// flag of a quest a group takes together, e.g. an escort: when one member accepts it, the members nearby are asked to take it as well
+constexpr uint32_t QUEST_FLAGS_PARTY_ACCEPT = 0x00000002;
+
 enum FAILED_REASON
 {
     FAILED_REASON_FAILED            = 0,
