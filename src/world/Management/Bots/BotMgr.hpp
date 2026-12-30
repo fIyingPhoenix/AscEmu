@@ -299,6 +299,8 @@ namespace Bots
         FoodState food;
         bool routeAims = false;             // the one who goes first: it is on its way to a boss, and fights only what stands in that way
         uint16_t visitPulls = 0;            // ... packs it pulled in this visit
+        uint16_t aimBlocked = 0xFFFF;       // ... the place of a boss it finds no way to from where it is, 0xFFFF: none
+        uint32_t healWait = 0;              // ms it has waited for the healer of its group instead of eating
         uint32_t absentTimer = 0;           // ... ms a member has not been in the dungeon
         std::array<uint32_t, 4> liveVisit{};    // what of its visit is in the sums of the visits that run: 1, minutes, pulls, bosses
         bool restedNext = false;            // its group has wiped: the next fight is begun rested, the ones after it as always
@@ -365,6 +367,8 @@ namespace Bots
         uint64_t firstPet = 0;
         uint64_t attackerPatrol = 0;        // ... and by a creature that walks around
         uint64_t attackerStanding = 0;      // ... or by one that stands at its place
+        std::array<uint64_t, 5> aimStats{}; // ways of groups to a boss: taken, no path, not nearer standing, not nearer walking, given up
+        std::array<uint64_t, 3> pullStats{};    // pulls: on the way to a boss, while everything is cleared, that became a fight
         uint64_t walkSkips = 0;             // ways of a group to a pack that it gave up as no way
         uint64_t membersSummoned = 0;       // members a party called to the door of its dungeon
         uint64_t wipes = 0;                 // times a whole group died in a dungeon
@@ -657,6 +661,8 @@ private:
     std::atomic<uint64_t> m_attackerStanding = 0;
     std::atomic<uint64_t> m_membersSummoned = 0;
     std::atomic<uint64_t> m_walkSkips = 0;
+    std::array<std::atomic<uint64_t>, 5> m_aimStats{};          // see Totals::aimStats
+    std::array<std::atomic<uint64_t>, 3> m_pullStats{};         // see Totals::pullStats
     std::atomic<uint64_t> m_wipes = 0;
     std::atomic<uint64_t> m_bossKills = 0;
     std::atomic<uint64_t> m_bossPulls = 0;

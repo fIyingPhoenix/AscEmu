@@ -32,6 +32,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Map/Visibility/SpatialIndex.hpp"
 #include "Movement/MovementDefines.h"
 #include "Movement/MovementManager.h"
+#include "Movement/PathGenerator.h"
 #include "Movement/Spline/MoveSpline.h"
 #include "Network/WorldPacket.hpp"
 #include "Objects/DynamicObject.hpp"
@@ -113,6 +114,9 @@ namespace
     constexpr uint32_t GroupFightLimit = 20000;     // ... and for a member that is in a fight the group does not see (what fights the group is fought, not waited for)
     constexpr uint32_t BehindWaitLimit = 8000;      // ... and for a member that is behind: one look back per pack, it is put next to the group if it does not come
     constexpr uint32_t InsideSummonAfter = 120000;  // ms a member is not in the dungeon of its party before it is called in
+    constexpr float OnWayMargin = 8.0f;             // yards beyond its aggro range within which a pack stands in the way a group walks
+    constexpr float WayAhead = 40.0f;               // yards of its way ahead that a group looks at for that
+    constexpr uint32_t HealWaitLimit = 8000;        // ms a hurt member waits for the healer of its group before it eats
     constexpr float OnWayRange = 25.0f;             // yards beyond its aggro range within which a pack stands in the way of a group that goes for a boss
     constexpr uint32_t RouteDetourLimit = 90000;    // ms a group that walks may not come nearer to its place: the way goes around something
     constexpr uint32_t IncompleteLimit = 300000;    // ms after which a party that never gets complete goes out again
@@ -371,6 +375,30 @@ namespace
         const float dx = point.x - (from.x + wayX * part);
         const float dy = point.y - (from.y + wayY * part);
         return std::sqrt(dx * dx + dy * dy);
+    }
+
+    // Is there a way on the ground from the bot to this place? Asked once when a group takes
+    // a boss as where it goes. (A way that ends before the place counts: it brings the group nearer.)
+    bool hasWayTo(Player& bot, Bots::RoutePoint const& point)
+    {
+        PathGenerator path(&bot);
+        path.calculatePath(point.x, point.y, point.z);
+        return (path.getPathType() & PATHFIND_NOPATH) == 0;
+    }
+
+    // The healer of its group stands near and has mana to spare: a hurt member is healed
+    // faster than it eats.
+    bool hasHealerWithMana(Player& bot, BotState const& state)
+    {
+        for (const uint64_t guid : state.healerGuids)
+        {
+            Player* healer = bot.getWorldMapPlayer(guid);
+            if (healer != nullptr && healer->IsInWorld() && healer->isAlive() && healer->getStandState() == STANDSTATE_STAND
+                && healer->getPowerPct(POWER_TYPE_MANA) >= 60 && bot.CalcDistance(healer) < 40.0f)
+                return true;
+        }
+
+        return false;
     }
 
     // The yards from which this creature attacks the bot when it sees it, by the rule of the
@@ -1493,6 +1521,8 @@ void BotMgr::update(uint32_t diff)
                 const uint64_t waiting = totals.groupTime[TimeWaitPatrol] + totals.groupTime[TimeWait] + totals.groupTime[TimeWaitEating] + totals.groupTime[TimeWaitDead] + totals.groupTime[TimeWaitBehind] + totals.groupTime[TimeWaitAbsent];
                 sLogger.info("TestBots : group time in dungeons: fighting {} %, pulling {} %, walking {} %, resting {} %, waiting for members {} %, other {} % of {} minutes (the time the one who goes first is dead is not in it)",
                     percent(TimeFight), percent(TimePull), (totals.groupTime[TimeWalk] + totals.groupTime[TimeWalkRoute]) * 100 / groupTime, percent(TimeRest), waiting * 100 / groupTime, percent(TimeOther), groupTime / 60000);
+                sLogger.info("TestBots : way to the bosses: taken {}, no path {}, not nearer while standing {}, not nearer while walking {}, boss given up with no place left {} | pulls on the way to a boss {}, pulls while everything is cleared {}, pulls that became a fight {}",
+                    totals.aimStats[0], totals.aimStats[1], totals.aimStats[2], totals.aimStats[3], totals.aimStats[4], totals.pullStats[0], totals.pullStats[1], totals.pullStats[2]);
                 sLogger.info("TestBots : walking in dungeons: to a pack in sight {} %, to the next place {} % of the group time, ways to a pack given up {}",
                     percent(TimeWalk), percent(TimeWalkRoute), totals.walkSkips);
                 sLogger.info("TestBots : waiting for members: eating {} %, dead {} %, behind {} %, not in the dungeon {} %, in a fight elsewhere {} %, for a creature that walks by {} % of the group time (resting is the one who goes first itself)",
@@ -1612,6 +1642,10 @@ Totals BotMgr::getTotals() const
     totals.attackerStanding = m_attackerStanding.load();
     totals.membersSummoned = m_membersSummoned.load();
     totals.walkSkips = m_walkSkips.load();
+    for (size_t i = 0; i < totals.aimStats.size(); ++i)
+        totals.aimStats[i] = m_aimStats[i].load();
+    for (size_t i = 0; i < totals.pullStats.size(); ++i)
+        totals.pullStats[i] = m_pullStats[i].load();
     for (size_t i = 0; i < totals.liveVisit.size(); ++i)
         totals.liveVisit[i] = std::max<int64_t>(m_liveVisit[i].load(), 0);
     for (size_t i = 0; i < totals.endedVisits.size(); ++i)
@@ -2014,6 +2048,9 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
         }
     }
 
+    if (bot.getHealthPct() >= restHealth)
+        state.healWait = 0;
+
     if (state.sitting)
     {
         // the one it follows fights: up, the meal is over
@@ -2030,8 +2067,12 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
             // It eats and drinks, see BotFood.hpp: the core gives health and mana while the
             // meal lasts. Nothing is set here.
             const bool usesMana = bot.getPowerType() == POWER_TYPE_MANA;
-            const bool wantsHealth = bot.getHealthPct() < std::max<uint8_t>(90, restHealth);
-            const bool wantsMana = usesMana && bot.getPowerPct(POWER_TYPE_MANA) < std::max<uint8_t>(85, restMana);
+            // (in a group until it is over what the group pulls with, with a little to spare:
+            // a meal that is eaten to its end costs the group half a minute per pack)
+            const uint32_t fullHealth = inGroup ? std::min<uint32_t>(100, restHealth + 8u) : std::max<uint32_t>(90, restHealth);
+            const uint32_t fullMana = inGroup ? std::min<uint32_t>(100, restMana + 15u) : std::max<uint32_t>(85, restMana);
+            const bool wantsHealth = bot.getHealthPct() < fullHealth;
+            const bool wantsMana = usesMana && bot.getPowerPct(POWER_TYPE_MANA) < fullMana;
 
             // Not for ever: one that has nothing to eat or drink gets up after a while when it
             // has half of what it sat down for, and so does not hold up its group.
@@ -2070,17 +2111,28 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
         && (bot.getHealthPct() < restHealth || (bot.getPowerType() == POWER_TYPE_MANA && bot.getPowerPct(POWER_TYPE_MANA) < restMana))
         && (!state.food.restOver || bot.getHealthPct() < restHealth / 2 || (bot.getPowerType() == POWER_TYPE_MANA && bot.getPowerPct(POWER_TYPE_MANA) < restMana / 2)))
     {
-        // in a dungeon not where the next pack sees it: back the way it came first
-        if (inGroup && retreatToRest(bot, state, thinkTime))
+        // Only its health is low and the healer of its group has mana: the healer does it,
+        // which is faster than a meal. For a moment, then it eats after all.
+        const bool isManaLow = bot.getPowerType() == POWER_TYPE_MANA && bot.getPowerPct(POWER_TYPE_MANA) < restMana;
+        if (inGroup && state.combatRole != CombatRole::Healer && !isManaLow && bot.getHealthPct() >= restHealth / 2
+            && state.healWait < HealWaitLimit && hasHealerWithMana(bot, state))
+        {
+            state.healWait += thinkTime;
+        }
+        else
+        {
+            // in a dungeon not where the next pack sees it: back the way it came first
+            if (inGroup && retreatToRest(bot, state, thinkTime))
+                return;
+
+            if (!bot.movespline->Finalized())
+                bot.stopMoving();
+
+            setMounted(bot, state, false);
+            state.eating = true;
+            setSitting(bot, state, true);
             return;
-
-        if (!bot.movespline->Finalized())
-            bot.stopMoving();
-
-        setMounted(bot, state, false);
-        state.eating = true;
-        setSitting(bot, state, true);
-        return;
+        }
     }
 
     // Between two fights: a mage makes water and food when it has run low, and hands some
@@ -3120,6 +3172,8 @@ void BotMgr::clearDungeonVisit(BotState& state)
     state.routeTimer = 0;
     state.routeBest = 0.0f;
     state.routeAims = false;
+    state.aimBlocked = 0xFFFF;
+    state.healWait = 0;
     state.visitPulls = 0;
     state.absentTimer = 0;
     state.dungeonQuit = false;
@@ -3645,6 +3699,39 @@ Creature* BotMgr::findPull(Player& bot, BotState& state, Creature*& walkTo)
     state.patrolNear = false;
     bool isPatrolNear = false;
 
+    // A group on its way to a boss: the next yards of the way it walks, and the level of its
+    // lowest member, which is the one a creature sees from furthest away.
+    thread_local std::vector<LocationVector> s_way;
+    s_way.clear();
+    s_way.push_back(bot.GetPosition());
+    float levelBonus = 0.0f;
+    if (state.routeAims)
+    {
+        if (!bot.movespline->Finalized())
+        {
+            const auto& points = bot.movespline->_Spline().getPoints();
+            const int32_t last = std::min<int32_t>(static_cast<int32_t>(bot.movespline->_Spline().last()), static_cast<int32_t>(points.size()) - 1);
+            float left = WayAhead;
+            for (int32_t i = std::max<int32_t>(bot.movespline->_currentSplineIdx() + 1, 0); i <= last && left > 0.0f; ++i)
+            {
+                const auto& point = points[static_cast<size_t>(i)];
+                const LocationVector step(point.x, point.y, point.z, 0.0f);
+                left -= distance2d(s_way.back(), step);
+                s_way.push_back(step);
+            }
+        }
+
+        uint32_t lowest = bot.getLevel();
+        for (const uint64_t guid : state.partyGuids)
+        {
+            Player* member = bot.getWorldMapPlayer(guid);
+            if (member != nullptr && member->IsInWorld())
+                lowest = std::min<uint32_t>(lowest, member->getLevel());
+        }
+
+        levelBonus = static_cast<float>(bot.getLevel() - lowest);
+    }
+
     // (what is further away is found on the way through the instance, see walkRoute())
     {
         s_ahead.clear();
@@ -3693,11 +3780,20 @@ Creature* BotMgr::findPull(Player& bot, BotState& state, Creature*& walkTo)
             const float distance = bot.CalcDistance(creature);
             const float aggro = aggroRangeOf(*creature, bot);
 
-            // A group on its way to a boss fights what stands in that way: what would see it
-            // as it walks by, with some yards to spare, what fights already, and the boss.
-            // The rest of the dungeon is left standing. (The way is where the group walks:
-            // a pack comes into this range when the group comes past it.)
-            const bool onWay = !state.routeAims || distance <= aggro + OnWayRange || creature->isInCombat() || (distance <= RouteReach + OnWayRange && Bots::isBoss(*creature));
+            // A group on its way to a boss fights what stands in that way: what would see its
+            // lowest member from the next yards of the way, with some yards to spare, what
+            // fights already, and the boss. The rest of the dungeon is left standing.
+            bool onWay = !state.routeAims || creature->isInCombat() || (distance <= RouteReach + OnWayRange && Bots::isBoss(*creature));
+            if (!onWay)
+            {
+                const LocationVector there = creature->GetPosition();
+                float wayDistance = distance2d(there, s_way.front());
+                for (size_t k = 1; k < s_way.size(); ++k)
+                    wayDistance = std::min(wayDistance, distanceToWay(there, s_way[k - 1], s_way[k]));
+
+                onWay = wayDistance <= aggro + levelBonus + OnWayMargin;
+            }
+
             s_packs.push_back({ creature, distance, distance, 1, aggro, onWay });
 
             // one that walks: where it is in a moment is not where it is now
@@ -3958,6 +4054,9 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
 
         if (state.hasPullPlace && bot.isInCombat())
         {
+            if (!state.pullFought)
+                ++m_pullStats[2];
+
             state.pullFought = true;
 
             // more came than the pack had: told once for the pull, looked for once a second
@@ -4182,6 +4281,7 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         ++m_pulls;
         if (state.visitPulls < 0xFFFF)
             ++state.visitPulls;
+        ++m_pullStats[state.routeAims ? 0 : 1];
 
         state.hasPullPlace = true;
         state.pullFought = false;
@@ -4350,6 +4450,9 @@ bool BotMgr::walkRoute(Player& bot, BotState& state, Bots::DungeonRoute const& r
         {
             bits |= bit;
             state.progressTimer = 0;
+
+            // (from here there may be a way to the boss that had none)
+            state.aimBlocked = 0xFFFF;
             continue;
         }
 
@@ -4383,13 +4486,71 @@ bool BotMgr::walkRoute(Player& bot, BotState& state, Bots::DungeonRoute const& r
     // where creatures stand. What it fights on the way is what stands in the way, see
     // findPull(). Only when no boss is left to go to it walks the other places, as before:
     // a boss that was not at its place can come with what happens there.
-    state.routeAims = aim != count;
-    if (state.routeAims)
+    //
+    // A boss it finds no way to (a door that opens when what stands before it is dead, a way
+    // over another floor) is not given up for that: the group clears toward it, the places
+    // between itself and the boss first, and asks for the way again from every place it has
+    // done. Only when no place is left the boss is.
+    state.routeAims = false;
+    if (aim != count)
     {
-        next = aim;
-        nextMeasure = aimMeasure;
-        nextIsBack = false;
-        second = count;
+        if (aim != state.aimBlocked && state.routeTarget != aim)
+        {
+            if (hasWayTo(bot, route.points[aim]))
+            {
+                ++m_aimStats[0];
+            }
+            else
+            {
+                state.aimBlocked = static_cast<uint16_t>(aim);
+                ++m_aimStats[1];
+            }
+        }
+
+        if (aim != state.aimBlocked)
+        {
+            state.routeAims = true;
+            next = aim;
+            nextMeasure = aimMeasure;
+            nextIsBack = false;
+            second = count;
+        }
+        else
+        {
+            Bots::RoutePoint const& boss = route.points[aim];
+            size_t toward = count;
+            float towardMeasure = 0.0f;
+            float towardOwn = 0.0f;
+            for (size_t i = 0; i < count; ++i)
+            {
+                Bots::RoutePoint const& point = route.points[i];
+                if (point.boss || (state.routeDone[i / 64] & (uint64_t{ 1 } << (i % 64))) != 0)
+                    continue;
+
+                const float fromOwn = std::sqrt((point.x - own.x) * (point.x - own.x) + (point.y - own.y) * (point.y - own.y)) + 3.0f * std::fabs(point.z - own.z);
+                const float toBoss = std::sqrt((point.x - boss.x) * (point.x - boss.x) + (point.y - boss.y) * (point.y - boss.y)) + 3.0f * std::fabs(point.z - boss.z);
+                if (toward == count || fromOwn + toBoss < towardMeasure)
+                {
+                    toward = i;
+                    towardMeasure = fromOwn + toBoss;
+                    towardOwn = fromOwn;
+                }
+            }
+
+            if (toward == count)
+            {
+                state.routeDone[aim / 64] |= uint64_t{ 1 } << (aim % 64);
+                state.aimBlocked = 0xFFFF;
+                state.routeTarget = 0xFFFF;
+                ++m_aimStats[4];
+                return true;
+            }
+
+            next = toward;
+            nextMeasure = towardOwn;
+            nextIsBack = false;
+            second = count;
+        }
     }
 
     // Two places about as near: the one where the groups before fought with less trouble
@@ -4450,6 +4611,16 @@ bool BotMgr::walkRoute(Player& bot, BotState& state, Bots::DungeonRoute const& r
         state.routeTimer += GroupLookTime;
         if (state.routeTimer >= (bot.movespline->Finalized() ? RouteStallLimit : RouteDetourLimit))
         {
+            // (the boss it goes for stays where the group wants to go, see above)
+            if (state.routeAims)
+            {
+                state.aimBlocked = static_cast<uint16_t>(next);
+                state.routeTarget = 0xFFFF;
+                ++m_aimStats[bot.movespline->Finalized() ? 2 : 3];
+                return true;
+            }
+
+            state.aimBlocked = 0xFFFF;
             state.routeDone[next / 64] |= uint64_t{ 1 } << (next % 64);
             state.routeTarget = 0xFFFF;
             return true;
