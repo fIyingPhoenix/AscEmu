@@ -431,6 +431,13 @@ public:
         uint32_t professionCraftPercent;    // share of the bots with a crafting profession
         uint32_t professionCraftsPerVisit;  // most items a bot makes in one visit to a town
         bool professionSkinning;        // bots with skinning skin what they killed
+
+        // the quests
+        bool questsEnabled;             // bots that hunt alone take quests, do them and hand them in
+        uint32_t questPercent;          // share of the bots that hunt alone and quest
+        uint32_t questMaxPerBot;        // quests a bot holds at once
+        float questGiverRange;          // yards around its hunting ground in which a bot looks for quest givers
+        uint32_t questAbandonMinutes;   // a quest without progress for this long is given up
     } bots;
 
     // world.conf - Map Partitioning

@@ -657,6 +657,12 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.professionCraftPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotProfessions", "CraftPercent", 40), 0, 100));
         bots.professionCraftsPerVisit = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotProfessions", "CraftsPerVisit", 5), 0, 50));
         bots.professionSkinning = file.getBoolDefault("BotProfessions", "Skinning", true);
+
+        bots.questsEnabled = file.getBoolDefault("BotQuests", "Enabled", true);
+        bots.questPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotQuests", "QuestPercent", 50), 0, 100));
+        bots.questMaxPerBot = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotQuests", "MaxQuests", 5), 1, 20));
+        bots.questGiverRange = std::clamp(file.getFloatDefault("BotQuests", "GiverRange", 400.0f), 50.0f, 2000.0f);
+        bots.questAbandonMinutes = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotQuests", "AbandonMinutes", 20), 5, 240));
     }
     if (layering.maxPlayersPerLayer == 0)
     {

@@ -8,6 +8,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "BotAuction.hpp"
 #include "BotCombat.hpp"
 #include "BotProfession.hpp"
+#include "BotQuest.hpp"
 #include "BotTravel.hpp"
 #include "Platform/SymbolVisibility.hpp"
 #include "Utilities/LocationVector.hpp"
@@ -48,8 +49,9 @@ class SpellInfo;
 //
 // A bot that comes to a town uses the auction house and the mailbox, see BotAuction.hpp.
 // Bots have professions: they gather herbs and ore, skin and craft, see BotProfession.hpp.
+// A share of the bots that hunt alone does quests, see BotQuest.hpp.
 //
-// This is a load and regression tool. The bots do not quest or trade with each other,
+// This is a load and regression tool. The bots do not trade with each other,
 // and there are no arenas (this core cannot start one). In a battleground they fight the
 // other side, they do not carry flags or take bases.
 
@@ -185,6 +187,9 @@ namespace Bots
 
         // gathering and crafting, see BotProfession.hpp
         ProfessionState profession;
+
+        // its quests, see BotQuest.hpp
+        QuestState quest;
     };
 
     struct Totals
@@ -227,6 +232,9 @@ namespace Bots
         uint64_t nodesGathered = 0;         // herbs and ore veins the bots gathered
         uint64_t corpsesSkinned = 0;        // corpses the bots skinned
         uint64_t itemsCrafted = 0;          // casts of a recipe that made an item
+        uint64_t questsAccepted = 0;        // quests the bots took from a giver
+        uint64_t questsCompleted = 0;       // quests the bots handed in
+        uint64_t questsAbandoned = 0;       // quests the bots gave up
         uint64_t packets = 0;               // what the server would have sent to the clients of the bots
         uint64_t packetBytes = 0;
     };

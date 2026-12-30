@@ -9,6 +9,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include <cstdint>
 #include <random>
+#include <span>
 #include <vector>
 
 class Player;
@@ -77,6 +78,15 @@ namespace Bots
         LocationVector pos;
     };
 
+    /// one creature or game object of the continents with its place, for the quests of the bots
+    struct SpawnRef
+    {
+        uint32_t entry = 0;
+        uint32_t mapId = 0;
+        LocationVector pos;
+        uint32_t friendly = 0;  // the teams it is a friend of
+    };
+
     class BotWorld
     {
     public:
@@ -101,6 +111,14 @@ namespace Bots
         /// the auctioneers and the mailboxes on the continents, for the trade of the bots
         [[nodiscard]] std::vector<AuctioneerSpot> const& auctioneers() const { return m_auctioneers; }
         [[nodiscard]] std::vector<MailboxSpot> const& mailboxes() const { return m_mailboxes; }
+        /// Every creature of the continents, sorted by entry, and the game objects that give
+        /// quests. Only kept when the bots quest, and only until their quest table is made.
+        [[nodiscard]] std::vector<SpawnRef> const& creatureSpawns() const { return m_creatureSpawns; }
+        [[nodiscard]] std::vector<SpawnRef> const& questObjectSpawns() const { return m_questObjectSpawns; }
+        /// the part of such a list with one entry
+        [[nodiscard]] static std::span<SpawnRef const> spawnsOf(std::vector<SpawnRef> const& spawns, uint32_t entry);
+        /// the quest table is made: the two lists are not needed any more
+        void releaseSpawnLists();
         [[nodiscard]] DungeonSpot const* pickDungeon(std::mt19937& rng) const;
         /// a raid that needs no quest or key to get in
         [[nodiscard]] DungeonSpot const* pickRaid(std::mt19937& rng) const;
@@ -132,6 +150,8 @@ namespace Bots
         std::vector<FlightMasterSpot> m_flightMasters;
         std::vector<AuctioneerSpot> m_auctioneers;
         std::vector<MailboxSpot> m_mailboxes;
+        std::vector<SpawnRef> m_creatureSpawns;
+        std::vector<SpawnRef> m_questObjectSpawns;
         std::vector<ClassSpell> m_classSpells[16];
         std::vector<GearItem> m_gear[32];       // by inventory type
     };

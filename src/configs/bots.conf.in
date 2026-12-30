@@ -6,8 +6,9 @@
 #    quotes, save the file and restart the world server.
 #
 #    A setting that is missing takes its default, so a line can be deleted.
-#    The file has nine blocks: Bots, BotActivities, BotCombat, BotBehaviour,
-#    BotGear, BotTravel, BotDungeonFinder, BotAuction, BotProfessions.
+#    The file has ten blocks: Bots, BotActivities, BotCombat, BotBehaviour,
+#    BotGear, BotTravel, BotDungeonFinder, BotAuction, BotProfessions,
+#    BotQuests.
 #    A setting only counts in the block it is listed under.
 #
 ################################################################################
@@ -514,3 +515,66 @@
                 CraftPercent   = "40"
                 CraftsPerVisit = "5"
                 Skinning       = "1">
+
+################################################################################
+# The quests of the bots
+#
+#    A share of the bots that hunt alone does quests the way a player does.
+#    Such a bot walks to a quest giver near its hunting ground and takes the
+#    quests that fit it: of its level (up to four levels below it and two
+#    above), for its race and class, with the quests before them done. It
+#    goes to where the creatures of the quest live, hunts those first and
+#    loots what the quest asks for, then goes to who takes the quest - on
+#    foot, or by flight master, ship and portal when that is far (see
+#    BotTravel) - picks its reward and takes the quests that follow. The
+#    reward it picks is the piece that makes it stronger (see BotGear), else
+#    the one the vendor pays most for. Experience, money and reputation are
+#    given by the server as for any player, so a bot gains levels this way.
+#    A bot that finds no quest hunts like the other bots.
+#
+#    The bots do the quests that ask them to kill creatures, to collect what
+#    creatures drop, to walk into an area or to bring word from one npc to
+#    another, with a giver that stands on a continent. They leave out quests
+#    for a group, dungeons, raids, pvp, holidays, repeatable and timed
+#    quests, and quests that need a script, a spell, an emote, a chest or
+#    another game object. The server writes to its log how many quests of
+#    the world database the bots can do, when the first bots start.
+#
+#    Enabled
+#        1: bots that hunt alone do quests.
+#        0: no bot takes a quest. A quest a bot has stays in its log.
+#        Default: 1
+#
+#    QuestPercent
+#        Share of the bots that hunt alone, in percent, that do quests. It is
+#        decided from the number of the bot, so the same bots quest in every
+#        run. The others hunt as before. Range 0 - 100.
+#        Default: 50
+#
+#    MaxQuests
+#        Quests a bot holds at once. It takes all it can get from a giver up
+#        to this number and looks for the next giver about once a minute
+#        while it has room. Range 1 - 20.
+#        Default: 5
+#
+#    GiverRange
+#        Yards around its hunting ground in which a bot looks for quest
+#        givers. With a higher value the bots find more quests and walk
+#        further for them. Range 50 - 2000.
+#        Default: 400
+#
+#    AbandonMinutes
+#        A bot works on one quest at a time. When that quest makes no
+#        progress for this many minutes (nothing killed or looted for it, or
+#        nobody there to take it), the bot gives it up and does not take it
+#        again until the server restarts. The time counts on over the logins
+#        of the bot. Range 5 - 240.
+#        Default: 20
+#
+################################################################################
+
+<BotQuests Enabled        = "1"
+           QuestPercent   = "50"
+           MaxQuests      = "5"
+           GiverRange     = "400"
+           AbandonMinutes = "20">

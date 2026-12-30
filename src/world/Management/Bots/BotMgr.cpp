@@ -9,6 +9,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "BotDungeonFinder.hpp"
 #include "BotGear.hpp"
 #include "BotProfession.hpp"
+#include "BotQuest.hpp"
 #include "BotTravel.hpp"
 #include "BotWorld.hpp"
 
@@ -263,6 +264,12 @@ uint32_t BotMgr::addBots(uint32_t count)
 
         if (s_world.isReady() && worldConfig.bots.professionsEnabled)
             sBotProfession.build();
+
+        // which quests a bot can do; the lists of all spawns were only kept for this
+        if (s_world.isReady())
+            sBotQuest.build(s_world, m_levelCap);
+
+        s_world.releaseSpawnLists();
     }
 
     uint32_t started = 0;
@@ -959,6 +966,9 @@ void BotMgr::update(uint32_t diff)
         if (m_realistic && worldConfig.bots.professionsEnabled)
             sLogger.info("TestBots : professions: nodes gathered {}, corpses skinned {}, items crafted {}", totals.nodesGathered, totals.corpsesSkinned, totals.itemsCrafted);
 
+        if (m_realistic && worldConfig.bots.questsEnabled)
+            sLogger.info("TestBots : quests: accepted {}, completed {}, abandoned {}", totals.questsAccepted, totals.questsCompleted, totals.questsAbandoned);
+
         if (m_realistic)
             sLogger.info("TestBots : deaths solo={} city={} party={} dungeon={} raid={} pvp={} | on the way={}",
                 m_deathsByRole[1].load(), m_deathsByRole[2].load(), m_deathsByRole[3].load(), m_deathsByRole[4].load(), m_deathsByRole[5].load(),
@@ -1060,6 +1070,11 @@ Totals BotMgr::getTotals() const
     totals.nodesGathered = profession.gathered;
     totals.corpsesSkinned = profession.skinned;
     totals.itemsCrafted = profession.crafted;
+
+    const QuestTotals quest = sBotQuest.getTotals();
+    totals.questsAccepted = quest.accepted;
+    totals.questsCompleted = quest.completed;
+    totals.questsAbandoned = quest.abandoned;
     totals.packets = m_packets.load();
     totals.packetBytes = m_packetBytes.load();
 
@@ -1716,6 +1731,12 @@ bool BotMgr::grindStep(Player& bot, BotState& state, bool searchNew, bool elites
 
 void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bool errands)
 {
+    // Its quests: to the giver, to where the creatures of a quest live, to who takes the quest.
+    // Asked before the next creature is picked, else a bot between many creatures never leaves.
+    if (errands && state.errand == 0 && !state.travelling && !state.anchored && state.targetGuid == 0 && state.lootGuid == 0
+        && !bot.isInCombat() && sBotQuest.step(bot, state))
+        return;
+
     // on the road only what attacks is fought
     if (grindStep(bot, state, !state.travelling, false))
         return;
@@ -2465,6 +2486,10 @@ void BotMgr::sellAndRepair(Player& bot)
         if (bot.getSession() != nullptr && bot.getSession()->getBotState() != nullptr && sBotProfession.isKeptTool(*bot.getSession()->getBotState(), item->getEntry()))
             continue;
 
+        // what a quest of the bot asks for or gave it
+        if (sBotQuest.keepsItem(bot, item->getEntry()))
+            continue;
+
         if (state != nullptr && keptUpgrades < MaxKeptUpgrades && item->getItemProperties() != nullptr
             && Bots::isGearUpgrade(bot, state->combatRole, *item->getItemProperties()))
         {
@@ -2543,12 +2568,16 @@ Unit* BotMgr::findTarget(Player& bot, bool onlyAttackers, bool elitesToo) const
     const uint32_t ownLevel = bot.getLevel();
     bool attacked = false;
 
+    // what the quests of the bot ask for, see BotQuest.hpp
+    QuestState const* quests = Bots::questTargetsOf(bot);
+
     for (Creature* creature : s_creatures)
     {
         if (creature == nullptr || !creature->IsInWorld() || !creature->isAlive() || creature->isPet())
             continue;
 
         const bool attacksBot = creature->getTargetGuid() == ownGuid && creature->isInCombat();
+        const bool forQuest = quests != nullptr && Bots::isQuestTarget(*quests, creature->getEntry());
 
         if (!attacksBot)
         {
@@ -2562,8 +2591,8 @@ Unit* BotMgr::findTarget(Player& bot, bool onlyAttackers, bool elitesToo) const
             if (!elitesToo && properties->Rank != 0)
                 continue;
 
-            // alone a player hunts what is at or below its own level
-            if (creature->getLevel() > ownLevel)
+            // alone a player hunts what is at or below its own level, for a quest a little above it
+            if (creature->getLevel() > ownLevel + (forQuest ? 2u : 0u))
                 continue;
 
             // somebody else fights it
@@ -2582,6 +2611,11 @@ Unit* BotMgr::findTarget(Player& bot, bool onlyAttackers, bool elitesToo) const
         {
             score -= 1000.0f;
             attacked = true;
+        }
+        else if (forQuest)
+        {
+            // a creature of a quest comes before one that only stands nearer
+            score *= 0.2f;
         }
 
         s_candidates.push_back({ creature, score });

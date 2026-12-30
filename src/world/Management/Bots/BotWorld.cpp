@@ -94,6 +94,9 @@ namespace Bots
         std::map<CellKey, GrindCell> grindCells;
         std::map<CellKey, TownSpot> townCells;
 
+        // the spawns by entry are only needed for the quests of the bots
+        const bool keepSpawns = worldConfig.bots.questsEnabled;
+
         for (const uint32_t mapId : Continents)
         {
             if (mapId >= sMySQLStore._creatureSpawnsStore.size() || sMapMgr.findBaseMap(mapId) == nullptr)
@@ -115,6 +118,10 @@ namespace Bots
 
                 const bool friendAlliance = factionTemplate->isFriendlyTo(*allianceTemplate) || allianceTemplate->isFriendlyTo(*factionTemplate);
                 const bool friendHorde = factionTemplate->isFriendlyTo(*hordeTemplate) || hordeTemplate->isFriendlyTo(*factionTemplate);
+
+                // where it stands: the quest table of the bots looks for givers and for what is hunted
+                if (keepSpawns)
+                    m_creatureSpawns.push_back({ spawn->entry, mapId, spawn->spawnPoint, (friendAlliance ? TeamBitAlliance : 0) | (friendHorde ? TeamBitHorde : 0) });
 
                 // a flight master: one stop of the flight network of its side
                 if ((properties->NPCFLags & UNIT_NPC_FLAG_TAXI) != 0)
@@ -201,7 +208,14 @@ namespace Bots
                     continue;
 
                 GameObjectProperties const* properties = sMySQLStore.getGameObjectProperties(spawn->entry);
-                if (properties == nullptr || properties->type != GAMEOBJECT_TYPE_MAILBOX)
+                if (properties == nullptr)
+                    continue;
+
+                // a board or a crate that gives or takes quests
+                if (keepSpawns && properties->type == GAMEOBJECT_TYPE_QUESTGIVER)
+                    m_questObjectSpawns.push_back({ spawn->entry, mapId, spawn->spawnPoint, TeamBitAlliance | TeamBitHorde });
+
+                if (properties->type != GAMEOBJECT_TYPE_MAILBOX)
                     continue;
 
                 MailboxSpot mailbox;
@@ -210,6 +224,10 @@ namespace Bots
                 m_mailboxes.push_back(mailbox);
             }
         }
+
+        const auto byEntry = [](SpawnRef const& left, SpawnRef const& right) { return left.entry < right.entry; };
+        std::stable_sort(m_creatureSpawns.begin(), m_creatureSpawns.end(), byEntry);
+        std::stable_sort(m_questObjectSpawns.begin(), m_questObjectSpawns.end(), byEntry);
 
         // a town in the same cell makes the place a town, not a hunting ground
         for (const auto& [key, cell] : grindCells)
@@ -382,6 +400,22 @@ namespace Bots
         m_ready = !m_grind.empty();
 
         sLogger.info("TestBots : world has {} hunting grounds, {} towns ({} cities), {} dungeons, {} raids, {} items to wear", m_grind.size(), m_towns.size(), m_cities.size(), m_dungeons.size(), m_raids.size(), gearCount);
+    }
+
+    std::span<SpawnRef const> BotWorld::spawnsOf(std::vector<SpawnRef> const& spawns, uint32_t entry)
+    {
+        const auto first = std::lower_bound(spawns.begin(), spawns.end(), entry, [](SpawnRef const& spawn, uint32_t value) { return spawn.entry < value; });
+        auto last = first;
+        while (last != spawns.end() && last->entry == entry)
+            ++last;
+
+        return std::span<SpawnRef const>(first, last);
+    }
+
+    void BotWorld::releaseSpawnLists()
+    {
+        std::vector<SpawnRef>().swap(m_creatureSpawns);
+        std::vector<SpawnRef>().swap(m_questObjectSpawns);
     }
 
     GrindSpot const* BotWorld::pickGrind(uint32_t teamBit, std::mt19937& rng, int32_t mapId /*= -1*/) const
