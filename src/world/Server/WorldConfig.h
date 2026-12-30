@@ -453,6 +453,13 @@ public:
         bool socialWhisperCommands;     // the player of its group gives it orders by whisper
         bool socialChatReplies;         // a short answer to a whisper now and then
         uint32_t socialLeaveAfterMinutes;   // minutes without the player on its map before a bot leaves the group
+
+        // what they learn
+        bool memoryEnabled;             // bots remember how dungeons, places, grounds, creatures, prices and quests went
+        uint32_t memoryLearnRate;       // percent a new outcome counts
+        uint32_t memoryExplorePercent;  // share of the decisions made without the memory
+        uint32_t memorySaveMinutes;     // minutes between two saves
+        bool memoryReset;               // forget everything at the start
     } bots;
 
     // world.conf - Map Partitioning

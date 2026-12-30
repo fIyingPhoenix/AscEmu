@@ -5,6 +5,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "BotDungeonFinder.hpp"
 #include "BotCombat.hpp"
+#include "BotMemory.hpp"
 #include "BotMgr.hpp"
 
 #include "Logging/Log.hpp"
@@ -56,6 +57,7 @@ namespace
         uint32_t id;
         uint32_t minLevel;
         uint32_t maxLevel;
+        uint32_t mapId;
     };
 
     // The dungeons the bots queue for: by name, not at random. A random one can be any
@@ -74,7 +76,7 @@ namespace
                 // a group of the finder enters on normal difficulty: no heroic ones
                 if (dungeon != nullptr && dungeon->type == LFG_TYPE_DUNGEON && dungeon->difficulty == 0 && dungeon->map > 0
                     && BotMgr::isDungeonForBots(static_cast<uint32_t>(dungeon->map)))
-                    list.push_back({ dungeon->ID, dungeon->minlevel, dungeon->maxlevel });
+                    list.push_back({ dungeon->ID, dungeon->minlevel, dungeon->maxlevel, static_cast<uint32_t>(dungeon->map) });
             }
             return list;
         }();
@@ -84,9 +86,32 @@ namespace
 
     /// The dungeons for this level, all of them: the finder puts bots together that have one
     /// in common, and bots of a few levels apart have. Returns one of them, 0: there is none.
+    ///
+    /// A dungeon that the groups of the bots gave up again and again is left out, see
+    /// BotMemory.hpp: every bot leaves out the same ones, so they still have the others in
+    /// common. Not when nothing else is there for the level, and not for a bot that explores.
     uint32_t pickDungeons(uint32_t level, LfgDungeonSet& dungeons)
     {
+        const bool usesMemory = sBotMemory.isEnabled() && !sBotMemory.explores();
+
         uint32_t first = 0;
+        for (FinderDungeon const& dungeon : finderDungeons())
+        {
+            if (dungeon.minLevel > level || level > dungeon.maxLevel)
+                continue;
+
+            if (usesMemory && sBotMemory.isBadDungeon(dungeon.mapId, 0))
+                continue;
+
+            dungeons.insert(dungeon.id);
+            if (first == 0)
+                first = dungeon.id;
+        }
+
+        if (first != 0 || !usesMemory)
+            return first;
+
+        // the memory has left nothing: all of them, as without it
         for (FinderDungeon const& dungeon : finderDungeons())
         {
             if (dungeon.minLevel > level || level > dungeon.maxLevel)

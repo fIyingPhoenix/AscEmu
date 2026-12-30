@@ -8,6 +8,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "BotCombat.hpp"
 #include "BotDungeonFinder.hpp"
 #include "BotGear.hpp"
+#include "BotMemory.hpp"
 #include "BotProfession.hpp"
 #include "BotQuest.hpp"
 #include "BotSocial.hpp"
@@ -125,6 +126,8 @@ namespace
     constexpr size_t PackChainLimit = 24;
     constexpr uint32_t MembersOutLimit = 150000;    // ms the leader waits for its party to come out before it resets the dungeon
     constexpr float PackRange = 12.0f;              // creatures this close to each other come together
+    constexpr float PlaceTrouble = 60.0f;           // yards a place counts as further away where every fight of the groups before was lost
+    constexpr float GroundSpotRange = 300.0f;       // a bot this near to the hunting ground it chose hunts there
     constexpr float PackPenalty = 6.0f;             // yards a pack counts as further away for each creature in it
     constexpr float GroupFightRange = 40.0f;        // yards in which a member helps against what fights the group
     constexpr uint32_t WalkLimit = 45000;           // ms on the way to one creature before another one is tried
@@ -271,6 +274,56 @@ namespace
     }
 }
 
+namespace
+{
+    /// One of three dungeons for a new party: the one the groups before it did best in, see
+    /// BotMemory.hpp. `first` when the memory knows nothing that tells them apart.
+    DungeonSpot const* preferDungeon(DungeonSpot const& first, uint32_t seed)
+    {
+        std::mt19937 rng(seed * 69069u + 5u);
+        const std::array<DungeonSpot const*, 3> spots = { &first, s_world.pickDungeon(rng), s_world.pickDungeon(rng) };
+
+        std::array<float, 3> scores{};
+        for (size_t i = 0; i < spots.size(); ++i)
+            scores[i] = spots[i] != nullptr ? sBotMemory.dungeonScore(spots[i]->mapId, 0) : -1.0f;
+
+        const size_t chosen = sBotMemory.choose(scores);
+        return chosen < spots.size() && spots[chosen] != nullptr ? spots[chosen] : &first;
+    }
+
+    /// One of up to three places near the bot: the one where bots of its level kill most and
+    /// die least, see BotMemory.hpp. The first one when the memory knows nothing of them.
+    GrindSpot const* preferGround(Player& bot, uint32_t teamBit, std::mt19937& rng)
+    {
+        GrindSpot const* first = s_world.pickGrindNear(bot.GetMapId(), bot.GetPosition(), bot.getLevel(), teamBit, rng);
+        if (first == nullptr || !sBotMemory.isEnabled())
+            return first;
+
+        const std::array<GrindSpot const*, 3> spots =
+        {
+            first,
+            s_world.pickGrindNear(bot.GetMapId(), bot.GetPosition(), bot.getLevel(), teamBit, rng),
+            s_world.pickGrindNear(bot.GetMapId(), bot.GetPosition(), bot.getLevel(), teamBit, rng)
+        };
+
+        const uint8_t band = Bots::BotMemory::levelBand(bot.getLevel());
+        std::array<float, 3> scores{};
+        for (size_t i = 0; i < spots.size(); ++i)
+            scores[i] = spots[i] != nullptr ? sBotMemory.groundScore(Bots::BotMemory::groundKey(spots[i]->mapId, spots[i]->pos.x, spots[i]->pos.y), band) : -1.0f;
+
+        const size_t chosen = sBotMemory.choose(scores);
+        return chosen < spots.size() && spots[chosen] != nullptr ? spots[chosen] : first;
+    }
+
+    /// the hunting ground of a bot that hunts alone, as the memory knows it
+    uint32_t groundKeyOf(Player& bot, BotState const& state)
+    {
+        const bool isAtSpot = state.hasGroundSpot && distance2d(state.home, state.groundSpot) < GroundSpotRange;
+        const LocationVector& at = isAtSpot ? state.groundSpot : state.home;
+        return Bots::BotMemory::groundKey(bot.GetMapId(), at.x, at.y);
+    }
+}
+
 BotMgr& BotMgr::getInstance()
 {
     static BotMgr mInstance;
@@ -356,6 +409,17 @@ uint32_t BotMgr::addBots(uint32_t count)
     std::lock_guard<std::recursive_mutex> guard(m_mutex);
     if (m_stopped || !m_initialized)
         return 0;
+
+    // what the bots have learned: read when the first bots are asked for (once, see start())
+    {
+        Bots::MemorySettings memory;
+        memory.enabled = worldConfig.bots.memoryEnabled && m_realistic;
+        memory.learnRate = worldConfig.bots.memoryLearnRate;
+        memory.explorePercent = worldConfig.bots.memoryExplorePercent;
+        memory.saveMinutes = worldConfig.bots.memorySaveMinutes;
+        memory.reset = worldConfig.bots.memoryReset;
+        sBotMemory.start(memory);
+    }
 
     if (m_realistic && !s_world.isReady())
     {
@@ -699,7 +763,8 @@ void BotMgr::makePlan(Record& record, uint32_t index)
         // that go to a dungeon. A bot joins a party of its side that has a place for its
         // class and goes where that party goes. A block alone has about five bots of a side,
         // of any class: too few for a tank, a healer and three more.
-        if (dungeon != nullptr && worldConfig.bots.classPlay && joinRoleParty(record, *dungeon, false, info->cl))
+        // (a new one of these parties goes where the groups before it did best, see preferDungeon())
+        if (dungeon != nullptr && worldConfig.bots.classPlay && joinRoleParty(record, *preferDungeon(*dungeon, block), false, info->cl))
             return;
 
         const uint32_t partyKey = block * 2 + team + 1;
@@ -992,6 +1057,9 @@ void BotMgr::update(uint32_t diff)
     // the auctions the bots bought, and what is on offer in the houses they visit
     sBotAuction.update(diff);
 
+    // what the bots have learned is saved now and then
+    sBotMemory.update(diff);
+
     {
         std::lock_guard<std::recursive_mutex> guard(m_mutex);
         if (m_stopped || !m_initialized)
@@ -1176,6 +1244,9 @@ void BotMgr::update(uint32_t diff)
         if (m_realistic)
             sLogger.info("TestBots : dungeons: pulls {}, unplanned fights {}, wipes {}, bosses pulled {}, bosses killed {}, bosses not available {}, party dungeons finished {}, party dungeons left with bosses alive {}, party dungeons given up {}, places skipped {}",
                 totals.pulls, totals.unplannedFights, totals.wipes, totals.bossPulls, totals.bossKills, totals.bossesNotAvailable, totals.dungeonsFinished, totals.dungeonsBossesLeft, totals.dungeonsGivenUp, totals.placesSkipped);
+
+        if (m_realistic && sBotMemory.isEnabled())
+            sLogger.info("{}", sBotMemory.describe());
 
         if (m_realistic)
             sLogger.info("TestBots : deaths solo={} city={} party={} dungeon={} raid={} pvp={} | on the way={}",
@@ -1821,6 +1892,7 @@ bool BotMgr::handleDeath(Player& bot, BotState& state, uint32_t thinkTime)
         ++m_deathsByRole[static_cast<size_t>(state.plan.role)];
         if (!state.hasHome)
             ++m_deathsOnTheWay;
+        noteSoloDeath(bot, state);
         bot.eventAttackStop();
         state.targetGuid = 0;
         state.lootGuid = 0;
@@ -2010,6 +2082,10 @@ bool BotMgr::grindStep(Player& bot, BotState& state, bool searchNew, bool elites
         {
             ++m_kills;
 
+            // (one that hunts alone: its memory is told of the fight and of the kill at its hunting ground)
+            if (state.plan.role == Role::Solo)
+                noteSoloKill(bot, state, *static_cast<Creature*>(victim));
+
             // (a boss a bot kills outside of a group that plays a dungeon; such a group
             // counts its bosses at one place, see findPull())
             if (Bots::isBoss(*victim) && !isInDungeonGroup(bot, state))
@@ -2074,6 +2150,13 @@ bool BotMgr::grindStep(Player& bot, BotState& state, bool searchNew, bool elites
             return true;
     }
 
+    // since when it fights this one: what the bots learn of a creature has the length of the fight
+    if (state.memoryFightGuid != victim->getGuid())
+    {
+        state.memoryFightGuid = victim->getGuid();
+        state.memoryFightAt = Util::getMSTime();
+    }
+
     setSitting(bot, state, false);
     setMounted(bot, state, false);
     if (classPlay)
@@ -2105,6 +2188,7 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
         state.travelling = false;
         setMounted(bot, state, false);
         state.home = bot.GetPosition();
+        state.groundSince = 0;
 
         if (state.errand == 1)
         {
@@ -2184,10 +2268,12 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
         state.travelTimer = 240000 + Util::getRandomUInt(480000);
 
         std::mt19937 rng(Util::getRandomUInt(0x7FFFFFFF));
-        if (GrindSpot const* next = s_world.pickGrindNear(bot.GetMapId(), bot.GetPosition(), bot.getLevel(), state.plan.teamBit, rng))
+        if (GrindSpot const* next = preferGround(bot, state.plan.teamBit, rng))
         {
             state.travelling = true;
             state.travelTarget = next->pos;
+            state.hasGroundSpot = true;
+            state.groundSpot = next->pos;
             return;
         }
     }
@@ -2606,6 +2692,13 @@ void BotMgr::clearDungeonVisit(BotState& state)
     state.bossWait = 0;
     state.hasPulled = false;
     state.pullCounted = false;
+    state.visitStartedAt = 0;
+    state.visitWipes = 0;
+    state.visitNoted = false;
+    state.visitExplores = false;
+    state.hasPullPlace = false;
+    state.pullFought = false;
+    state.pullSize = 0;
     state.routeDone.fill(0);
     state.routeTarget = 0xFFFF;
     state.routeTimer = 0;
@@ -2758,7 +2851,10 @@ void BotMgr::playDungeon(Player& bot, BotState& state, uint32_t thinkTime)
                 }
 
                 if (isLowestHere)
+                {
                     countGiveUp(GiveUp::GuideGone);
+                    noteDungeonOutcome(bot, state, DungeonOutcome::GivenUp);
+                }
             }
 
             state.dungeonQuit = true;
@@ -2843,6 +2939,73 @@ void BotMgr::countGiveUp(GiveUp cause)
     ++m_giveUps[static_cast<size_t>(cause)];
 }
 
+void BotMgr::noteDungeonOutcome(Player& bot, BotState& state, DungeonOutcome outcome) const
+{
+    if (state.visitNoted)
+        return;
+
+    state.visitNoted = true;
+
+    WorldMap* map = bot.getWorldMap();
+    const uint8_t difficulty = map != nullptr ? static_cast<uint8_t>(map->getDifficulty()) : uint8_t{ 0 };
+    const uint32_t minutes = state.visitStartedAt != 0 ? (Util::getMSTime() - state.visitStartedAt) / 60000 : 0;
+    sBotMemory.noteDungeonVisit(bot.GetMapId(), difficulty, outcome, state.visitWipes, minutes);
+}
+
+void BotMgr::noteSoloKill(Player& bot, BotState& state, Creature& victim) const
+{
+    if (!sBotMemory.isEnabled() || !onContinent(bot))
+        return;
+
+    const uint32_t now = Util::getMSTime();
+    const uint32_t level = bot.getLevel();
+
+    const uint32_t seconds = state.memoryFightGuid == victim.getGuid() ? (now - state.memoryFightAt) / 1000 : 0;
+    sBotMemory.noteFight(victim.getEntry(), level, seconds, false);
+
+    // its hunting ground: where it stays. Not the town of an errand, and not the road.
+    if (!state.hasHome || state.errand != 0 || state.travelling)
+        return;
+
+    // the minutes since the last kill that was told come with this one
+    uint32_t minutes = 0;
+    if (state.groundSince == 0)
+    {
+        state.groundSince = now;
+    }
+    else
+    {
+        minutes = (now - state.groundSince) / 60000;
+        state.groundSince += minutes * 60000;
+    }
+
+    sBotMemory.noteGround(groundKeyOf(bot, state), Bots::BotMemory::levelBand(level), 1, 0, minutes);
+}
+
+void BotMgr::noteSoloDeath(Player& bot, BotState& state) const
+{
+    if (!sBotMemory.isEnabled() || state.plan.role != Role::Solo || !onContinent(bot))
+        return;
+
+    const uint32_t level = bot.getLevel();
+
+    // what it fought when it fell
+    if (state.targetGuid != 0)
+    {
+        Unit* killer = bot.getWorldMapUnit(state.targetGuid);
+        if (killer != nullptr && killer->isCreature())
+        {
+            const uint32_t seconds = state.memoryFightGuid == state.targetGuid ? (Util::getMSTime() - state.memoryFightAt) / 1000 : 0;
+            sBotMemory.noteFight(killer->getEntry(), level, seconds, true);
+        }
+    }
+
+    state.memoryFightGuid = 0;
+
+    if (state.hasHome && state.errand == 0 && !state.travelling)
+        sBotMemory.noteGround(groundKeyOf(bot, state), Bots::BotMemory::levelBand(level), 0, 1, 0);
+}
+
 void BotMgr::noteBossPull(BotState& state, uint64_t bossGuid)
 {
     if (std::find(state.bossPulled.begin(), state.bossPulled.end(), bossGuid) != state.bossPulled.end())
@@ -2911,6 +3074,7 @@ void BotMgr::noteBossKill(Player& bot, BotState& state, Creature& boss)
         ++state.bossKills;
 
     ++m_bossKills;
+    sBotMemory.noteKillAt(bot.GetMapId(), Bots::BotMemory::placeKey(boss.GetSpawnX(), boss.GetSpawnY()), true);
 
     // its place on the way through the instance: the one where it stood
     Bots::DungeonRoute const* route = s_world.routeOf(bot.GetMapId());
@@ -2938,6 +3102,7 @@ Creature* BotMgr::findPull(Player& bot, BotState& state, Creature*& walkTo)
         Creature* creature;
         float distance;
         float score;
+        uint32_t size;      // creatures that come with it, itself included
     };
     thread_local std::vector<Pack> s_packs;
     s_packs.clear();
@@ -2991,7 +3156,7 @@ Creature* BotMgr::findPull(Player& bot, BotState& state, Creature*& walkTo)
                 continue;
 
             const float distance = bot.CalcDistance(creature);
-            s_packs.push_back({ creature, distance, distance });
+            s_packs.push_back({ creature, distance, distance, 1 });
 
             // one that walks: where it is in a moment is not where it is now
             if (distance < PatrolRange && !creature->isInCombat() && !creature->movespline->Finalized())
@@ -3048,6 +3213,8 @@ Creature* BotMgr::findPull(Player& bot, BotState& state, Creature*& walkTo)
             }
         }
 
+        pack.size = static_cast<uint32_t>(s_chain.size());
+
         // (after a wipe the smaller pack counts for more: the group tries another one first)
         pack.score = pack.distance + PackPenalty * static_cast<float>(1 + std::min<uint8_t>(state.wipes, 3)) * company;
 
@@ -3068,7 +3235,10 @@ Creature* BotMgr::findPull(Player& bot, BotState& state, Creature*& walkTo)
     {
         Pack const& pack = s_packs[i];
         if (pack.distance <= worldConfig.bots.searchRange && !pack.creature->isInEvadeMode() && bot.IsWithinLOSInMap(pack.creature))
+        {
+            state.pullSize = static_cast<uint8_t>(std::min<uint32_t>(pack.size, 255));
             return pack.creature;
+        }
     }
 
     // nothing to pull yet and something walks around here: it is waited for, see leadDungeon()
@@ -3200,7 +3370,22 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
             state.hasPulled = true;
             ++m_unplannedFights;
         }
+
+        if (state.hasPullPlace && bot.isInCombat())
+            state.pullFought = true;
         return;
+    }
+
+    // The fight with the pack the group chose is over and the one who goes first stands: won,
+    // at that place. (A boss is told where it is counted, see noteBossKill(). A pull that never
+    // came to a fight is neither won nor lost.)
+    if (state.hasPullPlace)
+    {
+        if (state.pullFought && !state.pullBoss)
+            sBotMemory.noteKillAt(bot.GetMapId(), state.pullPlace, false);
+
+        state.hasPullPlace = false;
+        state.pullFought = false;
     }
 
     state.pullCounted = false;
@@ -3212,6 +3397,18 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
 
     // a group of the dungeon finder is finished and left by the rules of the finder
     const bool isParty = !Bots::BotDungeonFinder::isInside(state);
+
+    // The visit begins for the memory of the bots, see BotMemory.hpp. Whether it is played
+    // without the memory is decided once: a group that changes its mind at every look gets nowhere.
+    if (state.visitStartedAt == 0)
+    {
+        state.visitStartedAt = std::max<uint32_t>(Util::getMSTime(), 1);
+        state.visitExplores = sBotMemory.explores();
+    }
+
+    // (the finder says when the dungeon of its group is done)
+    if (!isParty && state.finderFinished)
+        noteDungeonOutcome(bot, state, DungeonOutcome::Finished);
 
     // Nothing is pulled before the group is ready: who has not come in yet comes in, the dead
     // are brought back, who is far comes up, who is hurt eats. A group that does not get
@@ -3264,6 +3461,7 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
             if (isParty && state.groupWait >= IncompleteLimit)
             {
                 countGiveUp(GiveUp::Incomplete);
+                noteDungeonOutcome(bot, state, DungeonOutcome::GivenUp);
                 state.dungeonQuit = true;
             }
             return;
@@ -3281,7 +3479,10 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
             // The other case is no give-up: the leader makes the dungeon new and the party
             // comes again, see updateDungeonLeader().
             if (state.bossKills != 0)
+            {
                 ++m_dungeonsFinished;
+                noteDungeonOutcome(bot, state, DungeonOutcome::Finished);
+            }
 
             state.dungeonQuit = true;
         }
@@ -3293,7 +3494,11 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
     {
         // a boss is not begun half rested: the group is waited for, for a while
         const bool isBossPull = Bots::isBoss(*pull);
-        if (isBossPull && state.bossWait < BossRestLimit && checkGroup(bot, state, true) != GroupNeed::Ready)
+        const uint32_t pullPlace = Bots::BotMemory::placeKey(pull->GetSpawnX(), pull->GetSpawnY());
+
+        // ... and neither is a pack at a place where the groups before wiped again and again
+        const bool needsRest = isBossPull || (!state.visitExplores && sBotMemory.isDeadlyPlace(bot.GetMapId(), pullPlace));
+        if (needsRest && state.bossWait < BossRestLimit && checkGroup(bot, state, true) != GroupNeed::Ready)
         {
             state.bossWait += GroupLookTime;
             state.clearTimer = 0;
@@ -3321,6 +3526,11 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         state.pullCounted = true;
         state.hasPulled = true;
         ++m_pulls;
+
+        state.hasPullPlace = true;
+        state.pullFought = false;
+        state.pullPlace = pullPlace;
+        sBotMemory.notePull(bot.GetMapId(), pullPlace, state.pullSize, isBossPull);
         return;
     }
 
@@ -3363,6 +3573,7 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         if (isParty && state.stuckTimer >= StuckLimit)
         {
             countGiveUp(GiveUp::NoWay);
+            noteDungeonOutcome(bot, state, state.bossKills != 0 ? DungeonOutcome::BossesLeft : DungeonOutcome::GivenUp);
             state.dungeonQuit = true;
             return;
         }
@@ -3391,6 +3602,7 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         if (state.progressTimer >= ProgressLimit)
         {
             countGiveUp(GiveUp::Stuck);
+            noteDungeonOutcome(bot, state, state.bossKills != 0 ? DungeonOutcome::BossesLeft : DungeonOutcome::GivenUp);
             state.dungeonQuit = true;
         }
         return;
@@ -3428,6 +3640,7 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         else
             sBotDungeonFinder.countCleared();
 
+        noteDungeonOutcome(bot, state, isBossLeft ? DungeonOutcome::BossesLeft : state.bossKills == 0 ? DungeonOutcome::GivenUp : DungeonOutcome::Finished);
         state.dungeonQuit = true;
     }
 }
@@ -3441,6 +3654,8 @@ bool BotMgr::walkRoute(Player& bot, BotState& state, Bots::DungeonRoute const& r
     size_t next = count;
     float nextMeasure = 0.0f;
     bool nextIsBack = false;
+    size_t second = count;      // the one after it
+    float secondMeasure = 0.0f;
     for (size_t i = 0; i < count; ++i)
     {
         uint64_t& bits = state.routeDone[i / 64];
@@ -3475,9 +3690,32 @@ bool BotMgr::walkRoute(Player& bot, BotState& state, Bots::DungeonRoute const& r
         const float measure = flat + 3.0f * height + (waitsForBoss && (wasSeen || isReached) ? 100000.0f : 0.0f);
         if (next == count || measure < nextMeasure)
         {
+            second = next;
+            secondMeasure = nextMeasure;
             next = i;
             nextMeasure = measure;
             nextIsBack = isReached && wasSeen;
+        }
+        else if (second == count || measure < secondMeasure)
+        {
+            second = i;
+            secondMeasure = measure;
+        }
+    }
+
+    // Two places about as near: the one where the groups before fought with less trouble
+    // first, see BotMemory.hpp. Two questions a look, for the two nearest. (Not for the place
+    // of a boss the group only comes back to: that one stays last.)
+    if (second != count && secondMeasure < 100000.0f && !state.visitExplores && sBotMemory.isEnabled())
+    {
+        const uint32_t mapId = bot.GetMapId();
+        const float nextScore = sBotMemory.placeScore(mapId, Bots::BotMemory::placeKey(route.points[next].x, route.points[next].y));
+        const float secondScore = sBotMemory.placeScore(mapId, Bots::BotMemory::placeKey(route.points[second].x, route.points[second].y));
+        if (secondMeasure + PlaceTrouble * (1.0f - secondScore) < nextMeasure + PlaceTrouble * (1.0f - nextScore))
+        {
+            next = second;
+            nextMeasure = secondMeasure;
+            nextIsBack = false;
         }
     }
 
@@ -3687,9 +3925,24 @@ bool BotMgr::handleDungeonDeath(Player& bot, BotState& state, uint32_t thinkTime
         bool leads = false;
         const bool isGuide = dungeonGuide(bot, state, leads) == nullptr && leads;
 
+        // wipes in a row after which the place is left out: fewer where the groups before wiped
+        // again and again, see BotMemory.hpp
+        uint32_t wipeLimit = worldConfig.bots.maxWipes;
+
         // What kind of fight it was: the one who goes first knows what it pulled.
         if (isGuide)
         {
+            // what the memory is told: where the pack stood that the group chose, else where it fell
+            const uint32_t wipePlace = state.hasPullPlace ? state.pullPlace : Bots::BotMemory::placeKey(fell.x, fell.y);
+            sBotMemory.noteWipeAt(bot.GetMapId(), wipePlace);
+            state.hasPullPlace = false;
+            state.pullFought = false;
+            if (state.visitWipes < 255)
+                ++state.visitWipes;
+
+            if (!state.visitExplores)
+                wipeLimit = sBotMemory.wipeLimitAt(bot.GetMapId(), wipePlace, wipeLimit);
+
             // (a fight of its own, chosen or not, in the last minute: it lies here for some
             // seconds already. Without one it fell, drowned or died of something unknown.)
             const bool hadFight = state.lastFightAt != 0 && Util::getMSTime() - state.lastFightAt < 60000;
@@ -3725,12 +3978,13 @@ bool BotMgr::handleDungeonDeath(Player& bot, BotState& state, uint32_t thinkTime
                 if (distance2d(fell, state.avoidSpots[i]) < AvoidRange)
                 {
                     ++m_dungeonsBossesLeft;
+                    noteDungeonOutcome(bot, state, DungeonOutcome::BossesLeft);
                     state.dungeonQuit = true;
                 }
             }
         }
 
-        if (state.wipes >= worldConfig.bots.maxWipes && isGuide && !state.dungeonQuit)
+        if (state.wipes >= wipeLimit && isGuide && !state.dungeonQuit)
         {
             if (state.avoidCount < state.avoidSpots.size())
             {
@@ -3754,6 +4008,7 @@ bool BotMgr::handleDungeonDeath(Player& bot, BotState& state, uint32_t thinkTime
             else
             {
                 countGiveUp(GiveUp::MaxWipes);
+                noteDungeonOutcome(bot, state, state.bossKills != 0 ? DungeonOutcome::BossesLeft : DungeonOutcome::GivenUp);
                 state.dungeonQuit = true;
             }
         }
@@ -4365,6 +4620,7 @@ Unit* BotMgr::findTarget(Player& bot, bool onlyAttackers, bool elitesToo) const
     {
         Creature* creature;
         float score;
+        bool forQuest;
     };
     thread_local std::vector<Candidate> s_candidates;
     s_candidates.clear();
@@ -4423,7 +4679,7 @@ Unit* BotMgr::findTarget(Player& bot, bool onlyAttackers, bool elitesToo) const
             score *= 0.2f;
         }
 
-        s_candidates.push_back({ creature, score });
+        s_candidates.push_back({ creature, score, forQuest });
     }
 
     // a creature that stands with others brings them along: the ones that stand alone first
@@ -4448,17 +4704,32 @@ Unit* BotMgr::findTarget(Player& bot, bool onlyAttackers, bool elitesToo) const
 
     std::sort(s_candidates.begin(), s_candidates.end(), [](Candidate const& left, Candidate const& right) { return left.score < right.score; });
 
+    // Alone, a creature that kills bots of this level far more often than the others do is
+    // left where it is, see BotMemory.hpp: the next one is taken. Asked for the few that are
+    // looked at here only. When nothing else is there the bot fights it all the same.
+    const bool isAlone = bot.getGroup() == nullptr;
+    Creature* avoided = nullptr;
+
     uint32_t checked = 0;
     for (const Candidate& candidate : s_candidates)
     {
-        if (candidate.score < 0.0f || bot.IsWithinLOSInMap(candidate.creature))
+        if (candidate.score < 0.0f)
             return candidate.creature;
+
+        if (bot.IsWithinLOSInMap(candidate.creature))
+        {
+            if (!isAlone || candidate.forQuest || !sBotMemory.isDangerous(candidate.creature->getEntry(), ownLevel))
+                return candidate.creature;
+
+            if (avoided == nullptr)
+                avoided = candidate.creature;
+        }
 
         if (++checked >= 3)
             break;
     }
 
-    return nullptr;
+    return avoided;
 }
 
 void BotMgr::moveNear(Player& bot, BotState& state, Unit const& target, float distance)

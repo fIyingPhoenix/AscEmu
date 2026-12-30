@@ -5,6 +5,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "BotAuction.hpp"
 #include "BotGear.hpp"
+#include "BotMemory.hpp"
 #include "BotMgr.hpp"
 #include "BotWorld.hpp"
 
@@ -35,6 +36,8 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <string>
 #include <utility>
@@ -70,6 +73,21 @@ namespace
 
     // money goes through mails and packets with 32 bit, up to the client of 4.x
     constexpr uint64_t HighestPrice = static_cast<uint64_t>(std::numeric_limits<int32_t>::max());
+
+    /// A mail of the auction house that a bot has emptied: what it says of the price of the
+    /// item, for the memory of the bots. The subject is "item:0:kind", kind 2: the auction of
+    /// the bot was sold, 3: nobody wanted it.
+    void noteAuctionMail(std::string const& subject)
+    {
+        char* rest = nullptr;
+        const unsigned long item = std::strtoul(subject.c_str(), &rest, 10);
+        if (item == 0 || rest == nullptr || std::strncmp(rest, ":0:", 3) != 0)
+            return;
+
+        const unsigned long kind = std::strtoul(rest + 3, nullptr, 10);
+        if (kind == 2 || kind == 3)
+            sBotMemory.noteAuction(static_cast<uint32_t>(item), 0, kind == 2);
+    }
 
     float distance2d(LocationVector const& left, LocationVector const& right)
     {
@@ -709,6 +727,11 @@ void BotAuction::postAuctions(Player& bot, BotState const& state, ItemInterface&
         if (spread > 0.0f)
             pricePerPiece *= 1.0 + static_cast<double>(Util::getRandomFloat(-spread, spread)) / 100.0;
 
+        // The price the bots have learned for it, see BotMemory.hpp: a little above what it was
+        // sold at, clearly below what nobody wanted. Now and then the rule above gets its try.
+        if (const uint64_t learned = sBotMemory.priceOf(properties->ItemId); learned != 0)
+            pricePerPiece = static_cast<double>(learned);
+
         // the same item is in the house: a little below the cheapest
         if (const uint64_t lowest = lowestBuyout(&house, market, properties->ItemId); lowest != 0)
         {
@@ -757,6 +780,7 @@ void BotAuction::postAuctions(Player& bot, BotState const& state, ItemInterface&
         house.addAuction(std::move(auction));
 
         notePosted(&house, properties->ItemId, std::max<uint64_t>(1, buyout / stackCount), bot.getGuidLow());
+        sBotMemory.noteAuctionPosted(properties->ItemId, std::max<uint64_t>(1, buyout / stackCount));
         ++ownAuctions;
         ++botAuctions;
         m_posted.fetch_add(1, std::memory_order_relaxed);
@@ -924,6 +948,7 @@ void BotAuction::takeMail(Player& bot)
             // a moment ago is not written again after its removal.
             mailbox->DeleteMessage(messageId, false);
             CharacterDatabase.execute("DELETE FROM mailbox WHERE message_id = %u", messageId);
+            noteAuctionMail(copy.subject);
 
             ++taken;
             m_mails.fetch_add(1, std::memory_order_relaxed);

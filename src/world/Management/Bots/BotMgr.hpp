@@ -7,6 +7,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "BotAuction.hpp"
 #include "BotCombat.hpp"
+#include "BotMemory.hpp"
 #include "BotProfession.hpp"
 #include "BotQuest.hpp"
 #include "BotSocial.hpp"
@@ -239,6 +240,21 @@ namespace Bots
         uint32_t dungeonPause = 0;          // leader: ms outside before the party goes in again
         bool dungeonReset = false;          // leader: the dungeon is reset before the party goes in again
 
+        // what the memory of the bots is told and asked, see BotMemory.hpp
+        uint32_t visitStartedAt = 0;        // the one who goes first: ms time of its first look in this visit, 0: none yet
+        uint8_t visitWipes = 0;             // ... wipes of the group in this visit
+        bool visitNoted = false;            // ... how the visit ended is told
+        bool visitExplores = false;         // ... this visit is played without the memory
+        bool hasPullPlace = false;          // ... the place of the pack it pulled last is set
+        bool pullFought = false;            // ... and the group has fought there
+        uint32_t pullPlace = 0;             // ... that place
+        uint8_t pullSize = 0;               // ... creatures in the pack that findPull() returned last
+        uint64_t memoryFightGuid = 0;       // the creature it fights
+        uint32_t memoryFightAt = 0;         // ... ms time since when
+        uint32_t groundSince = 0;           // alone: ms time up to which its minutes at the hunting ground are told, 0: none yet
+        bool hasGroundSpot = false;         // alone: the hunting ground it chose last is set
+        LocationVector groundSpot;          // ... that one
+
         // the dungeon finder, see BotDungeonFinder.hpp
         uint8_t finderStage = 0;            // Bots::FinderStage, 0: the bot does not use the finder
         uint32_t finderTimer = 0;           // ms until the next look at the finder
@@ -395,6 +411,10 @@ public:
     /// forgets what a bot remembers of its visit to a dungeon (map thread of the bot)
     static void clearDungeonVisit(Bots::BotState& state);
 
+    /// How the visit of its group to a dungeon ended, for the memory of the bots: told once
+    /// per visit, by the one who goes first. (map thread of the bot)
+    void noteDungeonOutcome(Player& bot, Bots::BotState& state, Bots::DungeonOutcome outcome) const;
+
     /// a dungeon the parties of the bots go to: one a group of bots can fight in (any thread)
     [[nodiscard]] static bool isDungeonForBots(uint32_t mapId);
 
@@ -483,6 +503,8 @@ private:
     void noteBossKill(Player& bot, Bots::BotState& state, Creature& boss);
     void noteBossPull(Bots::BotState& state, uint64_t bossGuid);
     void countGiveUp(Bots::GiveUp cause);
+    void noteSoloKill(Player& bot, Bots::BotState& state, Creature& victim) const;
+    void noteSoloDeath(Player& bot, Bots::BotState& state) const;
     bool openWay(Player& bot);
     [[nodiscard]] Unit* findGroupTarget(Player& bot, Bots::BotState const& state) const;
     [[nodiscard]] bool isLastBossDead(Player& bot) const;

@@ -5,6 +5,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "BotQuest.hpp"
 #include "BotGear.hpp"
+#include "BotMemory.hpp"
 #include "BotMgr.hpp"
 #include "BotWorld.hpp"
 
@@ -867,7 +868,7 @@ void BotQuest::refresh(Player& bot, QuestState& quest, uint32_t now)
     }
 }
 
-bool BotQuest::canTake(Player& bot, BotState const& state, QuestPlan const& plan) const
+bool BotQuest::canTake(Player& bot, BotState const& state, QuestPlan const& plan, bool* avoided /*= nullptr*/) const
 {
     if ((plan.teams & state.plan.teamBit) == 0)
         return false;
@@ -886,10 +887,34 @@ bool BotQuest::canTake(Player& bot, BotState const& state, QuestPlan const& plan
 
     // race, class, skill, reputation, the quests before it, not done and not in the log
     const uint32_t status = sQuestMgr.PlayerMeetsReqs(&bot, plan.quest, false);
-    return status == QuestStatus::Available || status == QuestStatus::AvailableChat;
+    if (status != QuestStatus::Available && status != QuestStatus::AvailableChat)
+        return false;
+
+    // (asked last, for the quests the bot could take only)
+    if (avoided != nullptr && sBotMemory.isBadQuest(plan.quest->id))
+    {
+        *avoided = true;
+        return false;
+    }
+
+    return true;
 }
 
+// The giver of a quest for the bot. The quests that bots give up again and again are left
+// out, see BotMemory.hpp: unless nothing else is there, and not for a bot that explores.
 bool BotQuest::findGiver(Player& bot, BotState const& state, uint32_t& giverIndex) const
+{
+    if (!sBotMemory.isEnabled() || sBotMemory.explores())
+        return searchGiver(bot, state, giverIndex, nullptr);
+
+    bool avoided = false;
+    if (searchGiver(bot, state, giverIndex, &avoided))
+        return true;
+
+    return avoided && searchGiver(bot, state, giverIndex, nullptr);
+}
+
+bool BotQuest::searchGiver(Player& bot, BotState const& state, uint32_t& giverIndex, bool* avoided) const
 {
     const float range = worldConfig.bots.questGiverRange;
     const LocationVector centre = state.hasHome ? state.home : bot.GetPosition();
@@ -919,7 +944,7 @@ bool BotQuest::findGiver(Player& bot, BotState const& state, uint32_t& giverInde
 
                 for (const uint32_t planIndex : giver.plans)
                 {
-                    if (canTake(bot, state, m_plans[planIndex]))
+                    if (canTake(bot, state, m_plans[planIndex], avoided))
                     {
                         found = true;
                         nearest = distance;
@@ -1301,13 +1326,31 @@ void BotQuest::acceptFrom(Player& bot, BotState& state, Giver const& giver, Obje
     QuestState& quest = state.quest;
     const uint32_t now = Util::getMSTime();
 
+    // The quests that bots give up again and again stay with the giver, see BotMemory.hpp:
+    // unless it has no other one for the bot, and not for a bot that explores.
+    bool takesAll = !sBotMemory.isEnabled() || sBotMemory.explores();
+    if (!takesAll)
+    {
+        takesAll = true;
+        for (const uint32_t planIndex : giver.plans)
+        {
+            bool avoided = false;
+            if (canTake(bot, state, m_plans[planIndex], &avoided))
+            {
+                takesAll = false;
+                break;
+            }
+        }
+    }
+
     for (const uint32_t planIndex : giver.plans)
     {
         if (quest.heldCount >= worldConfig.bots.questMaxPerBot || quest.heldCount >= MaxHeldQuests || static_cast<uint32_t>(bot.getFreeQuestSlot()) >= bot.getMaxQuestSlots())
             break;
 
         QuestPlan const& plan = m_plans[planIndex];
-        if (!canTake(bot, state, plan))
+        bool avoided = false;
+        if (!canTake(bot, state, plan, takesAll ? nullptr : &avoided))
             continue;
 
         const uint32_t questId = plan.quest->id;
@@ -1323,7 +1366,9 @@ void BotQuest::acceptFrom(Player& bot, BotState& state, Giver const& giver, Obje
         {
             hold(quest, questId, planIndex, now);
             quest.held[quest.heldCount - 1].progress = progressOf(bot, plan);
+            quest.held[quest.heldCount - 1].acceptedAt = std::max<uint32_t>(now, 1);
             m_accepted.fetch_add(1, std::memory_order_relaxed);
+            sBotMemory.noteQuest(questId, QuestOutcome::Accepted, 0);
         }
         else
         {
@@ -1429,6 +1474,10 @@ void BotQuest::complete(Player& bot, BotState& state, uint32_t heldIndex)
     }
 
     m_completed.fetch_add(1, std::memory_order_relaxed);
+
+    // (the minutes it took, when it was taken in this login)
+    const uint32_t acceptedAt = quest.held[heldIndex].acceptedAt;
+    sBotMemory.noteQuest(questId, QuestOutcome::Completed, acceptedAt != 0 ? (Util::getMSTime() - acceptedAt) / 60000 : 0);
     drop(quest, heldIndex);
 
     // the reward may be something to wear
@@ -1487,6 +1536,7 @@ void BotQuest::abandon(Player& bot, BotState& state, uint32_t heldIndex)
     }
 
     m_abandoned.fetch_add(1, std::memory_order_relaxed);
+    sBotMemory.noteQuest(questId, QuestOutcome::Abandoned, 0);
     drop(quest, heldIndex);
 
     // not taken again, in this login and in the next ones

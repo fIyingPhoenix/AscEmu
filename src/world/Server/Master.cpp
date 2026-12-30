@@ -18,6 +18,7 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "Management/Bots/BotMemory.hpp"
 #include "Management/Bots/BotMgr.hpp"
 #include "Server/Master.h"
 #include "Server/PacketBroadcast.hpp"
@@ -614,6 +615,9 @@ bool Master::run(int /*argc*/, char** /*argv*/)
     sMapMgr.stopMapThreads();
 
     sWorld.saveAllPlayersToDb();
+
+    // (queued like the saves above, and nothing when the server ran no bots)
+    sBotMemory.shutdown();
 
     sLogger.info("Database : Clearing all pending queries...");
     databaseCharacter->endThreads();

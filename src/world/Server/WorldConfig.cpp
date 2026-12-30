@@ -676,6 +676,12 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.socialWhisperCommands = file.getBoolDefault("BotSocial", "WhisperCommands", true);
         bots.socialChatReplies = file.getBoolDefault("BotSocial", "ChatReplies", true);
         bots.socialLeaveAfterMinutes = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotSocial", "LeaveAfterMinutes", 5), 1, 60));
+
+        bots.memoryEnabled = file.getBoolDefault("BotMemory", "Enabled", true);
+        bots.memoryLearnRate = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotMemory", "LearnRate", 15), 1, 50));
+        bots.memoryExplorePercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotMemory", "ExplorePercent", 10), 0, 50));
+        bots.memorySaveMinutes = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotMemory", "SaveMinutes", 5), 1, 60));
+        bots.memoryReset = file.getBoolDefault("BotMemory", "Reset", false);
     }
     if (layering.maxPlayersPerLayer == 0)
     {

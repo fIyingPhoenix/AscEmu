@@ -70,6 +70,7 @@ namespace Bots
         uint32_t planIndex = 0;         // into the table
         uint32_t progress = 0;          // what was counted at the last look
         uint32_t progressAt = 0;        // ms time of the last progress
+        uint32_t acceptedAt = 0;        // ms time at which it was taken, 0: in a login before this one
         uint8_t failures = 0;           // tries to hand it in that failed
     };
 
@@ -231,7 +232,10 @@ namespace Bots
         void refresh(Player& bot, QuestState& quest, uint32_t now);
         [[nodiscard]] uint32_t progressOf(Player& bot, QuestPlan const& plan) const;
         [[nodiscard]] bool isGoalDone(Player& bot, QuestPlan const& plan, Goal const& goal) const;
-        [[nodiscard]] bool canTake(Player& bot, BotState const& state, QuestPlan const& plan) const;
+        /// `avoided`: asked with the memory of the bots. A quest it could take and that bots
+        /// give up again and again is not taken, and `avoided` is set.
+        [[nodiscard]] bool canTake(Player& bot, BotState const& state, QuestPlan const& plan, bool* avoided = nullptr) const;
+        [[nodiscard]] bool searchGiver(Player& bot, BotState const& state, uint32_t& giverIndex, bool* avoided) const;
         [[nodiscard]] bool findGiver(Player& bot, BotState const& state, uint32_t& giverIndex) const;
         bool goTo(Player& bot, BotState& state, uint32_t mapId, LocationVector const& target) const;
         bool work(Player& bot, BotState& state, uint32_t now);

@@ -6,9 +6,9 @@
 #    quotes, save the file and restart the world server.
 #
 #    A setting that is missing takes its default, so a line can be deleted.
-#    The file has twelve blocks: Bots, BotActivities, BotCombat, BotDungeons,
+#    The file has thirteen blocks: Bots, BotActivities, BotCombat, BotDungeons,
 #    BotBehaviour, BotGear, BotTravel, BotDungeonFinder, BotAuction,
-#    BotProfessions, BotQuests, BotSocial.
+#    BotProfessions, BotQuests, BotSocial, BotMemory.
 #    A setting only counts in the block it is listed under.
 #
 ################################################################################
@@ -713,3 +713,48 @@
            WhisperCommands   = "1"
            ChatReplies       = "1"
            LeaveAfterMinutes = "5">
+
+################################################################################
+# BotMemory
+#
+#    The bots remember how things went and decide by it: which dungeons
+#    groups finish, where in a dungeon they wipe, which hunting grounds give
+#    kills without deaths, which creatures kill them, at which price an item
+#    sells, which quests get done. It is kept in the character database
+#    (tables bot_memory_*, made by the server) and survives a restart.
+#    The memory only puts an order into what the rules allow: a bot that
+#    would be left without a choice decides by its rules alone.
+#
+#    Enabled
+#        0: nothing is remembered, the bots decide by their rules alone.
+#        Default: 1
+#
+#    LearnRate
+#        Percent a new outcome counts against what was known. High: the bots
+#        follow the last outcomes and change their mind fast. Low: they
+#        change slowly and one bad run matters little.
+#        Range 1 - 50. Default: 15
+#
+#    ExplorePercent
+#        Share of the decisions made without the memory, so that a place
+#        with a bad record gets another try. 0: the bots never try again
+#        what went badly.
+#        Range 0 - 50. Default: 10
+#
+#    SaveMinutes
+#        Minutes between two saves. A crash loses what was learned since
+#        the last one.
+#        Range 1 - 60. Default: 5
+#
+#    Reset
+#        1: everything is forgotten at the start of the server. Set it back
+#        to 0 afterwards.
+#        Default: 0
+#
+################################################################################
+
+<BotMemory Enabled        = "1"
+           LearnRate      = "15"
+           ExplorePercent = "10"
+           SaveMinutes    = "5"
+           Reset          = "0">
