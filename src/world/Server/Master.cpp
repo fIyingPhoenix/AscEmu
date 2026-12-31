@@ -42,6 +42,8 @@
 #include "Logging/Logger.hpp"
 #include "Logging/MessageType.hpp"
 #include "Logging/Severity.hpp"
+#include "MapDefines.h"
+#include "MMapManager.h"
 #include "Management/AddonMgr.h"
 #include "Management/AuctionMgr.hpp"
 #include "Management/GameEventMgr.hpp"
@@ -254,6 +256,19 @@ namespace
         return true;
     }
 
+    void checkMovementMapVersion(const std::string& directory)
+    {
+        const MMAP::MMapFileCount files = MMAP::MMapManager::countMapFiles(directory);
+        if (files.outdated == 0)
+            return;
+
+        sLogger.failure("{} of {} movement maps in {} are not of version {}. Creatures on these maps move without pathfinding. "
+            "Run the mmaps_generator of this version again, maps and vmaps can stay.", files.outdated, files.total, directory, MMAP_VERSION);
+
+        // Give user a chance to read the error message
+        std::this_thread::sleep_for(std::chrono::milliseconds(2000));
+    }
+
     void checkAdditionalDirs()
     {
         std::vector<std::string> additionalDirs;
@@ -298,6 +313,9 @@ namespace
             if (fs::exists(additionalPath))
             {
                 sLogger.info("Required dir {} found!", additionalPath.generic_string());
+
+                if (dir == "mmaps")
+                    checkMovementMapVersion(additionalPath.string());
             }
             else
             {
