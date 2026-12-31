@@ -125,6 +125,7 @@ public:
 
 private:
     uint32_t m_opcode{0};
+    uint32_t m_rawOpcode{0};    // as the client sent it, also known for a message without an entry in the opcode table
     uint32_t m_remaining{0};
     uint32_t m_size{0};
 

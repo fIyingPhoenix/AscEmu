@@ -317,7 +317,7 @@ bool WorldSocket::processRc4Packet()
     m_rc4HeaderReady = false;
 
     const uint32_t opcode = Version::opcodeIdForHex(m_rc4PacketOpcode, m_protocol);
-    sWorldPacketLog.logPacket(m_rc4PacketSize, static_cast<uint16_t>(opcode), m_rc4PacketSize ? packet->contents() : nullptr, 0, (m_session ? m_session->GetAccountId() : 0), m_protocol.expansion);
+    sWorldPacketLog.logPacket(m_rc4PacketSize, static_cast<uint16_t>(opcode), m_rc4PacketSize ? packet->contents() : nullptr, 0, (m_session ? m_session->GetAccountId() : 0), m_protocol.expansion, m_rc4PacketOpcode);
 
     if (opcode == CMSG_AUTH_SESSION)
     {
