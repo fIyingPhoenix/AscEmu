@@ -460,7 +460,7 @@ bool WorldSocket::processAesPacket()
     if (payloadSize != 0)
         std::memcpy(packet->contents(), data.data() + AesWorld::OpcodeSize<Profile>, payloadSize);
 
-    sWorldPacketLog.logPacket(payloadSize, static_cast<uint16_t>(opcode), payloadSize ? packet->contents() : nullptr, 0, (m_session ? m_session->GetAccountId() : 0), m_protocol.expansion);
+    sWorldPacketLog.logPacket(payloadSize, static_cast<uint16_t>(opcode), payloadSize ? packet->contents() : nullptr, 0, (m_session ? m_session->GetAccountId() : 0), m_protocol.expansion, rawOpcode);
 
     if (opcode == CMSG_AUTH_SESSION)
     {

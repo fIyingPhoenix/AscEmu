@@ -335,13 +335,13 @@ void WorldSocket::onRead()
         if (m_remaining > 0 && readBuffer.GetSize() < m_remaining)
             return;
 
-        auto packet = std::make_unique<WorldPacket>(Version::opcodeHexFor(m_opcode, m_protocol), m_size);
+        auto packet = std::make_unique<WorldPacket>(m_rawOpcode, m_size);
         packet->resize(m_size);
 
         if (m_remaining > 0)
             readBuffer.Read(packet->contents(), m_remaining);
 
-        sWorldPacketLog.logPacket(m_size, static_cast<uint16_t>(m_opcode), m_size ? packet->contents() : nullptr, 0, (m_session ? m_session->GetAccountId() : 0), m_protocol.expansion);
+        sWorldPacketLog.logPacket(m_size, static_cast<uint16_t>(m_opcode), m_size ? packet->contents() : nullptr, 0, (m_session ? m_session->GetAccountId() : 0), m_protocol.expansion, m_rawOpcode);
 
         m_remaining = m_size = 0;
 
@@ -763,6 +763,7 @@ bool WorldSocket::processHeader()
 
         m_remaining = m_size = size;
         m_opcode = MSG_VERIFY_CONNECTIVITY;
+        m_rawOpcode = Version::opcodeHexFor(m_opcode, m_protocol);
         m_handshakeReceived = true;
 
         sLogger.debug("WorldSocket::processHeader(): Received handshake header. Raw: {:02X} {:02X}, size: {}",
@@ -792,19 +793,17 @@ bool WorldSocket::processHeader()
         }
 
         m_remaining = m_size = header.getMopPayloadSize();
-        m_opcode = Version::opcodeIdForHex(header.getMopOpcode(), m_protocol);
+        m_rawOpcode = header.getMopOpcode();
+        m_opcode = Version::opcodeIdForHex(m_rawOpcode, m_protocol);
 
         const auto opcodeState = Version::opcodeState(m_opcode);
 
         if (opcodeState == OpcodeDevelopmentState::NotUsed)
         {
             m_opcode = MSG_NULL_ACTION;
+            m_rawOpcode = Version::opcodeHexFor(m_opcode, m_protocol);
             return true;
         }
-
-        if (m_opcode == 0)
-            sLogger.debugFlag(AscEmu::Logging::LF_OPCODE, "WorldSocket::processHeader(): Unmapped MoP opcode 0x{:04X} (payload size {}) - falling back to MSG_NULL_ACTION.",
-                header.getMopOpcode(), header.getMopPayloadSize());
 
         return true;
     }
@@ -831,7 +830,8 @@ bool WorldSocket::processHeader()
         m_remaining = m_size = header.size - 4;
     }
 
-    m_opcode = Version::opcodeIdForHex(static_cast<uint16_t>(header.cmd), m_protocol);
+    m_rawOpcode = static_cast<uint16_t>(header.cmd);
+    m_opcode = Version::opcodeIdForHex(m_rawOpcode, m_protocol);
     return true;
 }
 
@@ -1116,13 +1116,16 @@ void WorldPacketLog::logPacket(uint32_t const len, uint16_t const opcode, const 
     logPacket(len, opcode, data, direction, accountId, WoW::getServerExpansion());
 }
 
-void WorldPacketLog::logPacket(uint32_t len, uint16_t opcode, const uint8_t* data, uint8_t direction, uint32_t accountId, WoW::Expansion expansion /*= WoW::Expansion::Unknown*/)
+void WorldPacketLog::logPacket(uint32_t len, uint16_t opcode, const uint8_t* data, uint8_t direction, uint32_t accountId, WoW::Expansion expansion /*= WoW::Expansion::Unknown*/, uint32_t rawOpcode /*= 0*/)
 {
     // Fallback to active server expansion if unknown
     if (expansion == WoW::Expansion::Unknown)
     {
         expansion = WoW::getServerExpansion();
     }
+
+    // a message that is not in the opcode table is only known by the number the client sent
+    const uint32_t hexOpcode = opcode == 0 ? rawOpcode : Version::opcodeHexFor(opcode, expansion);
 
     switch (opcode)
     {
@@ -1143,7 +1146,7 @@ void WorldPacketLog::logPacket(uint32_t len, uint16_t opcode, const uint8_t* dat
                                     direction ? "SERVER" : "CLIENT",
                                     direction ? "sent" : "received",
                                     Version::opcodeNameForId(opcode, expansion),
-                                    Version::opcodeHexFor(opcode, expansion),
+                                    hexOpcode,
                                     len);
             } break;
     }
@@ -1157,7 +1160,7 @@ void WorldPacketLog::logPacket(uint32_t len, uint16_t opcode, const uint8_t* dat
         uint16_t lenght = static_cast<uint16_t>(len);
 
         fprintf(mPacketLogFile, "{%s} Packet: (0x%04X) %s PacketSize = %u stamp = %u accountid = %u\n", (direction ? "SERVER" : "CLIENT"), 
-            Version::opcodeHexFor(opcode, expansion),
+            hexOpcode,
             Version::opcodeNameForId(opcode, expansion).c_str(), lenght, Util::getMSTime(), accountId);
 
         fprintf(mPacketLogFile, "|------------------------------------------------|----------------|\n");
