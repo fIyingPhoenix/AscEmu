@@ -2341,6 +2341,12 @@ void GameObject_Ritual::onUse(Player* player)
     if (!isUseable())
         return;
 
+    if (gameobject_properties->summoning_ritual.ritual_persistent != 0 && getUnitOwner() == nullptr && getSpellId() == 0)
+    {
+        useAltar(player);
+        return;
+    }
+
     SpellCastTargets targets;
     Spell* spell = nullptr;
 
@@ -2452,6 +2458,57 @@ void GameObject_Ritual::onUse(Player* player)
             destroy();
         }
     }
+}
+
+void GameObject_Ritual::useAltar(Player* player)
+{
+    constexpr float memberRange = 15.0f;
+
+    auto* const ritual = GetRitual();
+
+    const auto stopChannel = [](Player* member)
+    {
+        member->setChannelSpellId(0);
+        member->setChannelObjectGuid(0);
+    };
+
+    // a member who walked away, died or left the map does not count any more
+    for (uint32_t i = 0; i < ritual->GetMaxMembers(); ++i)
+    {
+        const auto memberGuid = ritual->GetMemberGUIDBySlot(i);
+        if (memberGuid == 0)
+            continue;
+
+        Player* member = getWorldMapPlayer(memberGuid);
+        if (member != nullptr && member->isAlive() && getDistance(member) <= memberRange)
+            continue;
+
+        ritual->RemoveMember(memberGuid);
+        if (member != nullptr)
+            stopChannel(member);
+    }
+
+    if (ritual->HasMember(player->getGuidLow()))
+    {
+        ritual->RemoveMember(player->getGuidLow());
+        stopChannel(player);
+        return;
+    }
+
+    ritual->AddMember(player->getGuidLow());
+    player->setChannelSpellId(gameobject_properties->summoning_ritual.anim_spell);
+    player->setChannelObjectGuid(getGuid());
+
+    if (ritual->HasFreeSlots())
+        return;
+
+    for (uint32_t i = 0; i < ritual->GetMaxMembers(); ++i)
+        if (Player* member = getWorldMapPlayer(ritual->GetMemberGUIDBySlot(i)))
+            stopChannel(member);
+
+    // the altar stays and can be used again
+    ritual->Reset();
+    player->castSpell(player, gameobject_properties->summoning_ritual.spell_id, true);
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////
