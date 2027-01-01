@@ -703,3 +703,20 @@ void InstanceScript::setGameObjectStateForEntry(uint32_t entry, uint8_t state)
             gameobject->setState(state);
     }
 }
+
+// a bit of its own that players are not in
+static constexpr uint32_t HiddenObjectPhase = 0x80000000;
+
+void InstanceScript::setGameObjectHidden(GameObject* gameObject, bool hidden)
+{
+    if (gameObject == nullptr || isGameObjectHidden(gameObject) == hidden)
+        return;
+
+    gameObject->Phase(PHASE_SET, hidden ? HiddenObjectPhase : 1);
+    mInstance->refreshVisibilityForObject(gameObject);
+}
+
+bool InstanceScript::isGameObjectHidden(GameObject const* gameObject)
+{
+    return gameObject->GetPhase() == HiddenObjectPhase;
+}
