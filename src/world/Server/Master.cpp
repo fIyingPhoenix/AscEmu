@@ -103,7 +103,7 @@ namespace
 {
     // DB version
     constexpr std::string_view REQUIRED_CHAR_DB_VERSION = "20261204-00_character_trait_config";
-    constexpr std::string_view REQUIRED_WORLD_DB_VERSION = "20261206-01_gameobject_spawns";
+    constexpr std::string_view REQUIRED_WORLD_DB_VERSION = "20270101-00_vanilla_quest_givers";
 
     void printBanner()
     {
