@@ -103,7 +103,7 @@ namespace
 {
     // DB version
     constexpr std::string_view REQUIRED_CHAR_DB_VERSION = "20270101-00_pet_loyalty";
-    constexpr std::string_view REQUIRED_WORLD_DB_VERSION = "20270101-13_gnomeregan";
+    constexpr std::string_view REQUIRED_WORLD_DB_VERSION = "20270101-14_maraudon";
 
     void printBanner()
     {
