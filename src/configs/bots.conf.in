@@ -558,6 +558,12 @@
 #        has none. Range 0 - 100.
 #        Default: 40
 #
+#    SecondaryPercent
+#        Share of the bots, in percent, that have cooking, first aid and
+#        fishing besides. They make bandages and meals in a town out of what
+#        they looted. Without a fire nearby they light one. Range 0 - 100.
+#        Default: 70
+#
 #    CraftsPerVisit
 #        Most casts of a recipe a bot makes in one visit to a town, smelting
 #        ore included. It takes the recipe with the highest required skill
@@ -580,8 +586,45 @@
                 GatherRange    = "40"
                 GatherPercent  = "60"
                 CraftPercent   = "40"
+                SecondaryPercent = "70"
                 CraftsPerVisit = "5"
                 Skinning       = "1">
+
+################################################################################
+# BotFishing
+#
+#    Only for bots with the secondary professions (BotProfessions,
+#    SecondaryPercent). A bot that hunts alone or stands in a city walks to
+#    water nearby now and then, takes its fishing pole into its hands and
+#    fishes for a while. When something attacks it, it takes its weapon back.
+#
+#    Enabled
+#        Default: 1
+#
+#    EveryMinutes
+#        The average time between two times a bot fishes. Range 1 - 1440.
+#        Default: 20
+#
+#    SearchRange
+#        Yards around the bot in which it looks for water. Range 20 - 200.
+#        Default: 90
+#
+#    CastsMin, CastsMax
+#        How often it casts each time. Range 1 - 100.
+#        Default: 6, 14
+#
+#    AtMaxSkillPercent
+#        Chance that a bot that cannot learn more at its level fishes all the
+#        same. Range 0 - 100. Default: 25
+#
+################################################################################
+
+<BotFishing Enabled           = "1"
+            EveryMinutes      = "20"
+            SearchRange       = "90"
+            CastsMin          = "6"
+            CastsMax          = "14"
+            AtMaxSkillPercent = "25">
 
 ################################################################################
 # The quests of the bots

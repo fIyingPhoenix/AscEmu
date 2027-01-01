@@ -440,6 +440,16 @@ public:
         uint32_t professionGatherPercent;   // share of the bots with a gathering profession
         uint32_t professionCraftPercent;    // share of the bots with a crafting profession
         uint32_t professionCraftsPerVisit;  // most items a bot makes in one visit to a town
+        uint32_t professionSecondaryPercent;    // share of the bots with cooking, first aid and fishing
+
+        // block BotFishing
+        bool fishingEnabled;
+        uint32_t fishingEveryMinutes;   // minutes between two times a bot fishes
+        float fishingSearchRange;       // yards around the bot in which it looks for water
+        uint32_t fishingCastsMin;
+        uint32_t fishingCastsMax;
+        uint32_t fishingAtMaxPercent;   // chance that one that learns nothing more fishes all the same
+
         bool professionSkinning;        // bots with skinning skin what they killed
 
         // the quests

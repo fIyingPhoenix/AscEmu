@@ -77,11 +77,16 @@ namespace
     constexpr uint32_t CastTime = 20000;        // ms a cast on a node or a corpse may take
     constexpr uint32_t SkinTime = 30000;        // ms a skinner waits for a corpse to be looted
 
+    constexpr uint16_t SecondarySkills[] = { SKILL_FIRST_AID, SKILL_COOKING, SKILL_FISHING };
+
     constexpr uint32_t CraftTime = 120000;      // ms a bot crafts in one visit at most
     // yards around the bot in which it looks for an anvil or a forge
     constexpr float FocusRange = 150.0f;
     // the bot stands this close to one before it uses it
     constexpr float FocusReach = 4.0f;
+    // a fire the bot has lit itself is used for this long and this near to it
+    constexpr uint32_t FireTime = 60000;
+    constexpr float FireReach = 5.0f;
 
     // tools of one profession that a bot carries at most: they take room in its backpack,
     // and a backpack that is nearly full sends the bot to a town
@@ -107,6 +112,33 @@ namespace
 
         const auto* const skillLine = sSkillLineStore.lookupEntry(skill);
         return skillLine != nullptr && skillLine->type == SKILL_TYPE_PROFESSION;
+    }
+
+    bool isSecondaryProfession(uint32_t skill)
+    {
+        return skill == SKILL_COOKING || skill == SKILL_FIRST_AID || skill == SKILL_FISHING;
+    }
+
+    /// one the bots learn
+    bool isTaughtProfession(uint32_t skill)
+    {
+        return isPrimaryProfession(skill) || isSecondaryProfession(skill);
+    }
+
+    /// the spell focus that a spell puts on the ground (a cooking fire), 0: none
+    uint32_t litFocus(SpellInfo const& spell)
+    {
+        for (uint8_t i = 0; i < MAX_SPELL_EFFECTS; ++i)
+        {
+            if (spell.getEffect(i) != SPELL_EFFECT_SUMMON_OBJECT)
+                continue;
+
+            GameObjectProperties const* properties = sMySQLStore.getGameObjectProperties(static_cast<uint32_t>(spell.getEffectMiscValue(i)));
+            if (properties != nullptr && properties->type == GAMEOBJECT_TYPE_SPELL_FOCUS)
+                return properties->spell_focus.focus_id;
+        }
+
+        return 0;
     }
 
     /// the lock type of the nodes of a gathering skill, 0: the skill has no nodes
@@ -223,7 +255,7 @@ void BotProfession::build()
                         continue;
 
                     const auto skill = static_cast<uint32_t>(spell->getEffectMiscValue(i));
-                    if (!isPrimaryProfession(skill))
+                    if (!isTaughtProfession(skill))
                         continue;
 
                     rankSkill = skill;
@@ -237,7 +269,7 @@ void BotProfession::build()
             {
                 for (const auto& [skillLine, step] : sSpellMgr.getExtraSkillSteps(trainerSpell.castSpell->getId()))
                 {
-                    if (!isPrimaryProfession(skillLine))
+                    if (!isTaughtProfession(skillLine))
                         continue;
 
                     rankSkill = skillLine;
@@ -301,10 +333,10 @@ void BotProfession::build()
 
             const auto* const skillEntry = sSpellMgr.getFirstSkillEntryForSpell(taught->getId());
             uint32_t recipeSkill = trainerSpell.requiredSkillLine;
-            if (!isPrimaryProfession(recipeSkill))
+            if (!isTaughtProfession(recipeSkill))
                 recipeSkill = skillEntry != nullptr ? skillEntry->skilline : 0;
 
-            if (!isPrimaryProfession(recipeSkill) || !seenRecipes.insert(taught->getId()).second)
+            if (!isTaughtProfession(recipeSkill) || !seenRecipes.insert(taught->getId()).second)
                 continue;
 
             Recipe recipe;
@@ -347,6 +379,17 @@ void BotProfession::build()
         auto& spells = profession.gatherSpells;
         std::sort(spells.begin(), spells.end(), [](SpellInfo const* left, SpellInfo const* right) { return left->getId() > right->getId(); });
         spells.erase(std::unique(spells.begin(), spells.end()), spells.end());
+    }
+
+    // a cook lights its own fire
+    for (const auto& [_, skillEntry] : sSpellMgr.getSkillEntryRangeForSkill(SKILL_COOKING))
+    {
+        SpellInfo const* spell = skillEntry != nullptr ? sSpellMgr.getSpellInfo(skillEntry->spell) : nullptr;
+        if (spell == nullptr || litFocus(*spell) == 0)
+            continue;
+
+        if (m_fireSpell == nullptr || spell->getId() < m_fireSpell->getId())
+            m_fireSpell = spell;
     }
 
     // The tools. A spell names the item itself or a kind of tool; for a kind the plainest
@@ -449,6 +492,9 @@ void BotProfession::build()
         for (SpellInfo const* spell : profession.gatherSpells)
             addTools(profession, *spell, 0);
 
+        if (skill == SKILL_COOKING && m_fireSpell != nullptr)
+            addTools(profession, *m_fireSpell, 0);
+
         for (Recipe const& recipe : profession.recipes)
         {
             addTools(profession, *recipe.spell, recipe.requiredSkill);
@@ -464,6 +510,29 @@ void BotProfession::build()
             m_toolItems.insert(tool.item);
 
         recipeCount += profession.recipes.size();
+    }
+
+    // the plainest fishing pole: what the vendor of fishing supplies has
+    if (const auto fishing = m_professions.find(SKILL_FISHING); fishing != m_professions.end())
+    {
+        ItemProperties const* pole = nullptr;
+        for (const auto& [entry, properties] : *sMySQLStore.getItemPropertiesStore())
+        {
+            if (properties.Class != ITEM_CLASS_WEAPON || properties.SubClass != ITEM_SUBCLASS_WEAPON_FISHING_POLE || properties.Quality != ITEM_QUALITY_NORMAL
+                || properties.RequiredLevel > 1 || properties.RequiredSkillRank > 1 || properties.BuyPrice == 0)
+            {
+                continue;
+            }
+
+            if (pole == nullptr || std::tie(properties.ItemLevel, properties.ItemId) < std::tie(pole->ItemLevel, pole->ItemId))
+                pole = &properties;
+        }
+
+        if (pole != nullptr)
+        {
+            fishing->second.tools.push_back({ pole->ItemId, 0 });
+            m_toolItems.insert(pole->ItemId);
+        }
     }
 
     // the nodes: chests with a lock that herbalism or mining opens
@@ -549,7 +618,7 @@ BotProfession::Profession const* BotProfession::professionOf(uint16_t skill) con
 
 bool BotProfession::isKeptTool(BotState const& state, uint32_t itemEntry) const
 {
-    if (state.profession.gatherSkill == 0 && state.profession.craftSkill == 0)
+    if (state.profession.gatherSkill == 0 && state.profession.craftSkill == 0 && !state.profession.hasSecondary)
         return false;
 
     return m_built.load() && m_toolItems.contains(itemEntry);
@@ -653,6 +722,21 @@ void BotProfession::prepare(Player& bot, BotState& state) const
     if (craftSkill != 0 && learn(bot, craftSkill, wantedSkillValue(level, bot.getGuidLow(), false)))
         profession.craftSkill = craftSkill;
 
+    // what everybody may learn besides: cooking, first aid and fishing
+    uint32_t hash = (bot.getGuidLow() + 1) * 2246822519u;
+    hash ^= hash >> 13;
+    if (hash % 100 < worldConfig.bots.professionSecondaryPercent)
+    {
+        for (const uint16_t skill : SecondarySkills)
+        {
+            if (skill == SKILL_FISHING && !worldConfig.bots.fishingEnabled)
+                continue;
+
+            if (learn(bot, skill, wantedSkillValue(level, bot.getGuidLow(), false)))
+                profession.hasSecondary = true;
+        }
+    }
+
     // not all bots look for nodes in the same update
     profession.scanAt = Util::getMSTime() + Util::getRandomUInt(ScanTime);
 }
@@ -660,7 +744,7 @@ void BotProfession::prepare(Player& bot, BotState& state) const
 bool BotProfession::learn(Player& bot, uint16_t skill, uint32_t wantedValue) const
 {
     // a new profession needs a free place for it
-    if (!bot.hasSkillLine(skill) && bot.getFreePrimaryProfessionPoints() == 0)
+    if (isPrimaryProfession(skill) && !bot.hasSkillLine(skill) && bot.getFreePrimaryProfessionPoints() == 0)
         return false;
 
     train(bot, skill, wantedValue);
@@ -743,6 +827,9 @@ void BotProfession::train(Player& bot, uint16_t skill, uint32_t wantedValue) con
             bot.addSpell(recipe.spell->getId());
     }
 
+    if (skill == SKILL_COOKING && m_fireSpell != nullptr && !bot.hasSpell(m_fireSpell->getId()))
+        bot.addSpell(m_fireSpell->getId());
+
     // the tools its spells ask for
     ItemInterface* items = bot.getItemInterface();
     if (items == nullptr)
@@ -755,6 +842,25 @@ void BotProfession::train(Player& bot, uint16_t skill, uint32_t wantedValue) con
 
         if (!bot.hasItem(tool.item))
             items->AddItemById(tool.item, 1, 0);
+    }
+
+    // on a 1.x server a fire needs wood: bought here, enough for one
+    if (skill == SKILL_COOKING && m_fireSpell != nullptr)
+    {
+        for (uint8_t i = 0; i < MAX_SPELL_REAGENTS; ++i)
+        {
+            if (m_fireSpell->getReagent(i) <= 0 || m_fireSpell->getReagentCount(i) == 0)
+                continue;
+
+            const auto entry = static_cast<uint32_t>(m_fireSpell->getReagent(i));
+            const uint32_t count = m_fireSpell->getReagentCount(i);
+            ItemProperties const* wood = sMySQLStore.getItemProperties(entry);
+            if (wood == nullptr || items->GetItemCount(entry) >= count || !bot.hasEnoughCoinage(static_cast<uint64_t>(wood->BuyPrice) * count))
+                continue;
+
+            if (items->AddItemById(entry, count, 0))
+                bot.modCoinage(-static_cast<int64_t>(static_cast<uint64_t>(wood->BuyPrice) * count));
+        }
     }
 }
 
@@ -1156,12 +1262,16 @@ void BotProfession::beginVisit(Player& /*bot*/, BotState& state) const
     if (!worldConfig.bots.professionsEnabled || !m_built.load() || m_stopped.load())
         return;
 
-    if (profession.gatherSkill == 0 && profession.craftSkill == 0)
+    if (profession.gatherSkill == 0 && profession.craftSkill == 0 && !profession.hasSecondary)
         return;
 
     profession.craft = CraftStage::Begin;
     profession.craftUntil = Util::getMSTime() + CraftTime;
     profession.craftsLeft = worldConfig.bots.professionCraftsPerVisit;
+    // bandages and meals besides what its craft makes
+    if (profession.hasSecondary && profession.craftSkill != 0)
+        profession.craftsLeft *= 2;
+    profession.fireUntil = 0;
     profession.craftSpell = 0;
     profession.failedSpell = 0;
 }
@@ -1169,7 +1279,7 @@ void BotProfession::beginVisit(Player& /*bot*/, BotState& state) const
 void BotProfession::beginCityVisit(Player& bot, BotState& state) const
 {
     ProfessionState& profession = state.profession;
-    if (profession.craftSkill == 0 || profession.craft != CraftStage::None)
+    if ((profession.craftSkill == 0 && !profession.hasSecondary) || profession.craft != CraftStage::None)
         return;
 
     const uint32_t now = Util::getMSTime();
@@ -1214,6 +1324,12 @@ bool BotProfession::craftStep(Player& bot, BotState& state)
         for (const uint16_t skill : { profession.gatherSkill, profession.craftSkill })
         {
             if (skill != 0)
+                train(bot, skill, bot.getSkillLineCurrent(skill, false));
+        }
+
+        for (const uint16_t skill : SecondarySkills)
+        {
+            if (profession.hasSecondary && bot.hasSkillLine(skill))
                 train(bot, skill, bot.getSkillLineCurrent(skill, false));
         }
 
@@ -1263,6 +1379,13 @@ bool BotProfession::craftStep(Player& bot, BotState& state)
         // at the anvil: the recipe is picked again, with what is in the bags now
         profession.craft = CraftStage::Pick;
     }
+    else if (profession.craft == CraftStage::Lighting)
+    {
+        // it stands before its fire
+        profession.fireUntil = now + FireTime;
+        profession.firePos = bot.GetPosition();
+        profession.craft = CraftStage::Pick;
+    }
 
     if (profession.craftsLeft == 0)
     {
@@ -1271,7 +1394,8 @@ bool BotProfession::craftStep(Player& bot, BotState& state)
     }
 
     FocusSpot const* focus = nullptr;
-    Recipe const* recipe = pickRecipe(bot, profession, focus);
+    bool needsFire = false;
+    Recipe const* recipe = pickRecipe(bot, profession, focus, needsFire);
     if (recipe == nullptr)
     {
         profession.craft = CraftStage::None;
@@ -1294,6 +1418,25 @@ bool BotProfession::craftStep(Player& bot, BotState& state)
     if (!bot.movespline->Finalized())
         bot.stopMoving();
 
+    if (needsFire)
+    {
+        // the recipe is picked again when the fire burns
+        if (bot.castSpell(&bot, m_fireSpell, false) == SPELL_CAST_SUCCESS)
+        {
+            profession.craft = CraftStage::Lighting;
+            return true;
+        }
+
+        if (profession.failedSpell != 0)
+        {
+            profession.craft = CraftStage::None;
+            return false;
+        }
+
+        profession.failedSpell = recipe->spell->getId();
+        return true;
+    }
+
     profession.craftSpell = recipe->spell->getId();
     profession.craftItem = recipe->item;
     profession.craftItemCount = items->GetItemCount(recipe->item);
@@ -1315,9 +1458,10 @@ bool BotProfession::craftStep(Player& bot, BotState& state)
     return true;
 }
 
-BotProfession::Recipe const* BotProfession::pickRecipe(Player& bot, ProfessionState const& profession, FocusSpot const*& focus) const
+BotProfession::Recipe const* BotProfession::pickRecipe(Player& bot, ProfessionState const& profession, FocusSpot const*& focus, bool& needsFire) const
 {
     focus = nullptr;
+    needsFire = false;
 
     ItemInterface* items = bot.getItemInterface();
     if (items == nullptr)
@@ -1404,9 +1548,17 @@ BotProfession::Recipe const* BotProfession::pickRecipe(Player& bot, ProfessionSt
     // bars before what is made of them: the recipes of the gathering profession come first.
     Recipe const* fallback = nullptr;
     FocusSpot const* fallbackFocus = nullptr;
+    bool fallbackNeedsFire = false;
 
-    for (const uint16_t skill : { profession.gatherSkill, profession.craftSkill })
+    // a fire of its own: it burns, or the bot can light one
+    const uint32_t fireFocus = m_fireSpell != nullptr ? litFocus(*m_fireSpell) : 0;
+    const bool burns = profession.fireUntil != 0 && !isReached(Util::getMSTime(), profession.fireUntil) && distance2d(bot.GetPosition(), profession.firePos) <= FireReach;
+
+    for (const uint16_t skill : { profession.gatherSkill, profession.craftSkill, static_cast<uint16_t>(SKILL_FIRST_AID), static_cast<uint16_t>(SKILL_COOKING) })
     {
+        if (isSecondaryProfession(skill) && (!profession.hasSecondary || !bot.hasSkillLine(skill)))
+            continue;
+
         Profession const* known = professionOf(skill);
         if (known == nullptr)
             continue;
@@ -1429,24 +1581,32 @@ BotProfession::Recipe const* BotProfession::pickRecipe(Player& bot, ProfessionSt
                 continue;
 
             FocusSpot const* spot = nullptr;
-            if (recipe.focus != 0)
+            bool lightsFire = false;
+            if (recipe.focus != 0 && !(burns && recipe.focus == fireFocus))
             {
                 spot = nearestFocus(bot, recipe.focus);
                 if (spot == nullptr)
-                    continue;
+                {
+                    lightsFire = recipe.focus == fireFocus && bot.hasSpell(m_fireSpell->getId()) && hasReagents(*m_fireSpell) && hasTools(*m_fireSpell);
+                    if (!lightsFire)
+                        continue;
+                }
             }
 
             if (teaches)
             {
+                needsFire = lightsFire;
                 focus = spot;
                 return &recipe;
             }
 
             fallback = &recipe;
             fallbackFocus = spot;
+            fallbackNeedsFire = lightsFire;
         }
     }
 
+    needsFire = fallbackNeedsFire;
     focus = fallbackFocus;
     return fallback;
 }

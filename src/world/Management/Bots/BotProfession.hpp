@@ -26,6 +26,10 @@ struct Loot;
 // (blacksmithing, engineering, jewelcrafting, alchemy, inscription, leatherworking,
 // tailoring). BotProfessions.GatherPercent and CraftPercent say how many bots have one.
 //
+// Besides, SecondaryPercent of the bots learn cooking, first aid and fishing. They make
+// bandages and meals in a town like a crafter, on a fire they light themselves when there is
+// none. How they fish is in BotFishing.hpp.
+//
 // When a bot is set up it learns its professions the way a trainer teaches them: the ranks
 // its level allows, a skill value that fits its level, the recipes of the trainers up to
 // that value, and the tools the spells ask for. From there on the skill grows by use, and
@@ -74,6 +78,7 @@ namespace Bots
         Begin,          // has arrived: the trainer first
         Pick,           // looks for a recipe it has the reagents for
         ToFocus,        // walks to the anvil or the forge of the recipe
+        Lighting,       // lights a fire to cook on
         Casting         // makes the item
     };
 
@@ -83,6 +88,7 @@ namespace Bots
         bool checked = false;                   // the professions were looked at in this session
         uint16_t gatherSkill = 0;               // skill line of its gathering profession, 0: none
         uint16_t craftSkill = 0;                // skill line of its crafting profession, 0: none
+        bool hasSecondary = false;              // has cooking, first aid or fishing
         SpellInfo const* gatherSpell = nullptr; // what it casts on a node or on a corpse
 
         // a node or a corpse
@@ -107,6 +113,8 @@ namespace Bots
         uint32_t craftItemCount = 0;            // ... and how many of it the bot had before
         uint32_t failedSpell = 0;               // a recipe that did not work in this visit
         LocationVector focusPos;                // the anvil or forge it walks to
+        LocationVector firePos;                 // the fire it has lit
+        uint32_t fireUntil = 0;                 // ms time until which it uses it, 0: none
 
         // a bot in a city
         bool clockSet = false;                  // nextCityCraftAt is set
@@ -165,6 +173,9 @@ namespace Bots
 
         /// The bot needs this item for a profession it has: it does not sell it.
         [[nodiscard]] bool isKeptTool(BotState const& state, uint32_t itemEntry) const;
+
+        /// The bot takes what is in the open loot window, rolls for what the party rolls for.
+        void takeItems(Player& bot, BotState& state, Loot& loot) const;
 
         [[nodiscard]] ProfessionTotals getTotals() const;
 
@@ -231,9 +242,8 @@ namespace Bots
         void queueGatherTask(Player& bot, GatherStage stage) const;
         void startCast(Player& bot, BotState& state);
         void takeLoot(Player& bot, BotState& state);
-        void takeItems(Player& bot, BotState& state, Loot& loot) const;
 
-        [[nodiscard]] Recipe const* pickRecipe(Player& bot, ProfessionState const& profession, FocusSpot const*& focus) const;
+        [[nodiscard]] Recipe const* pickRecipe(Player& bot, ProfessionState const& profession, FocusSpot const*& focus, bool& needsFire) const;
         [[nodiscard]] FocusSpot const* nearestFocus(Player const& bot, uint32_t focus) const;
 
         std::atomic<bool> m_built = false;
@@ -243,6 +253,7 @@ namespace Bots
         std::unordered_map<uint16_t, Profession> m_professions;         // by skill line
         std::unordered_map<uint32_t, Node> m_nodes;                     // by game object entry
         std::unordered_map<uint32_t, std::vector<FocusSpot>> m_focusSpots;  // by spell focus
+        SpellInfo const* m_fireSpell = nullptr;                         // lights a cooking fire
         std::unordered_set<uint32_t> m_toolItems;                       // every item a bot gets as a tool
 
         std::atomic<uint64_t> m_gathered = 0;

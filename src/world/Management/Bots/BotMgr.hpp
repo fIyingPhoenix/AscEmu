@@ -12,6 +12,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "BotProfession.hpp"
 #include "BotQuest.hpp"
 #include "BotDuel.hpp"
+#include "BotFishing.hpp"
 #include "BotHuman.hpp"
 #include "BotSocial.hpp"
 #include "BotSurvival.hpp"
@@ -313,6 +314,9 @@ namespace Bots
         // its duels, see BotDuel.hpp
         DuelState duel;
 
+        // its fishing, see BotFishing.hpp
+        FishingState fishing;
+
         bool routeAims = false;             // the one who goes first: it is on its way to a boss, and fights only what stands in that way
         uint16_t visitPulls = 0;            // ... packs it pulled in this visit
         uint16_t aimBlocked = 0xFFFF;       // ... the place of a boss it finds no way to from where it is, 0xFFFF: none
@@ -448,6 +452,7 @@ namespace Bots
         Bots::SurvivalTotals survival;      // what they used to stay alive
         Bots::HumanTotals human;            // breaks, answered emotes, lines in a group
         Bots::DuelTotals duels;
+        uint64_t fishCaught = 0;            // times a bot took something off the hook
         Bots::WalkTotals walk;              // long ways on foot
         uint64_t questsAccepted = 0;        // quests the bots took from a giver
         uint64_t questsCompleted = 0;       // quests the bots handed in
@@ -466,6 +471,7 @@ class SERVER_DECL BotMgr
     friend class Bots::BotSocial;
     friend class Bots::BotHuman;
     friend class Bots::BotDuel;
+    friend class Bots::BotFishing;
 
 private:
     BotMgr() = default;

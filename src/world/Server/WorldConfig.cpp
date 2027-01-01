@@ -667,6 +667,14 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.professionGatherPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotProfessions", "GatherPercent", 60), 0, 100));
         bots.professionCraftPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotProfessions", "CraftPercent", 40), 0, 100));
         bots.professionCraftsPerVisit = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotProfessions", "CraftsPerVisit", 5), 0, 50));
+        bots.professionSecondaryPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotProfessions", "SecondaryPercent", 70), 0, 100));
+
+        bots.fishingEnabled = file.getBoolDefault("BotFishing", "Enabled", true);
+        bots.fishingEveryMinutes = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotFishing", "EveryMinutes", 20), 1, 1440));
+        bots.fishingSearchRange = std::clamp(file.getFloatDefault("BotFishing", "SearchRange", 90.0f), 20.0f, 200.0f);
+        bots.fishingCastsMin = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotFishing", "CastsMin", 6), 1, 100));
+        bots.fishingCastsMax = std::max(bots.fishingCastsMin, static_cast<uint32_t>(std::clamp(file.getIntDefault("BotFishing", "CastsMax", 14), 1, 100)));
+        bots.fishingAtMaxPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotFishing", "AtMaxSkillPercent", 25), 0, 100));
         bots.professionSkinning = file.getBoolDefault("BotProfessions", "Skinning", true);
 
         bots.questsEnabled = file.getBoolDefault("BotQuests", "Enabled", true);

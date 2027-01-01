@@ -1532,8 +1532,8 @@ void BotMgr::update(uint32_t diff)
                 totals.survival.breaks, totals.survival.flees, totals.survival.fleesSurvived);
 
         if (m_realistic && worldConfig.bots.humanEnabled)
-            sLogger.info("TestBots : breaks {}, emotes answered {}, lines in a group with a player {} | duels accepted {}, declined {}, challenges of bots {}", totals.human.breaks, totals.human.emotes, totals.human.partyLines,
-                totals.duels.accepted, totals.duels.declined, totals.duels.challenges);
+            sLogger.info("TestBots : breaks {}, emotes answered {}, lines in a group with a player {} | duels accepted {}, declined {}, challenges of bots {} | fish caught {}", totals.human.breaks, totals.human.emotes, totals.human.partyLines,
+                totals.duels.accepted, totals.duels.declined, totals.duels.challenges, totals.fishCaught);
 
         if (m_realistic)
             sLogger.info("TestBots : food: eaten {}, drunk {}, bought {}, conjured {}, given by members {}, trips to a vendor {}, rests without food {}, free rest steps {} | nothing to eat or to drink: no item {}, no money {}, on cooldown {}, item not usable {}",
@@ -1825,6 +1825,7 @@ Totals BotMgr::getTotals() const
     totals.human = sBotHuman.getTotals();
     totals.duels = sBotDuel.getTotals();
     totals.walk = sBotWalk.getTotals();
+    totals.fishCaught = sBotFishing.getCaught();
 
     const ProfessionTotals profession = sBotProfession.getTotals();
     totals.nodesGathered = profession.gathered;
@@ -2771,6 +2772,10 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
         return;
     }
 
+    // now and then it fishes where it is
+    if (sBotFishing.step(bot, state, errands && !state.travelling && state.errand == 0))
+        return;
+
     // Nothing to eat or to drink: to a vendor first. Asked before the next creature is picked
     // and before its quests, else a bot between many creatures never leaves and rests
     // without food for ever.
@@ -2907,6 +2912,9 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
 
 void BotMgr::updateCity(Player& bot, BotState& state)
 {
+    if (sBotFishing.step(bot, state, !state.travelling && state.idleTimer == 0 && state.auction.stage == AuctionStage::None && state.profession.craft == CraftStage::None))
+        return;
+
     if (grindStep(bot, state, false, false))
         return;
 
