@@ -235,6 +235,11 @@ public:
 
     void setGameObjectStateForEntry(uint32_t entry, uint8_t state);
 
+    // puts an object into a phase no player is in or brings it back from there
+    // not from OnGameObjectPushToWorld, the object is not fully in the world yet
+    void setGameObjectHidden(GameObject* gameObject, bool hidden);
+    static bool isGameObjectHidden(GameObject const* gameObject);
+
 private:
     bool mSpawnsCreated = false;
 
