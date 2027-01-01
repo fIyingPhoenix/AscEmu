@@ -18,6 +18,7 @@ struct PlayerStablePet
     uint32_t level;
     utf8_string name;
     uint32_t displayId = 0;
+    uint8_t loyalty = 1;
 };
 
 namespace AscEmu::Packets
@@ -87,7 +88,7 @@ namespace AscEmu::Packets
                 packet << stablePet.level;
                 packet << stablePet.name;
                 if (m_protocol.isClassic())
-                    packet << uint32_t(1);      // loyalty level
+                    packet << uint32_t(stablePet.loyalty);
                 // Seems to be some kind of flag; 1 for active pet, 2 or 3 for stabled pet. Any other value breaks the stable window.
                 // TODO: verify values for cata
                 packet << uint8_t(slot < PET_SLOT_MAX_ACTIVE_SLOT ? 1 : 2);

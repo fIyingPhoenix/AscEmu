@@ -473,6 +473,7 @@ void WorldSession::sendStabledPetList(uint64_t npcguid)
         stablePet.level = cachedPet->level;
         stablePet.name.assign(cachedPet->name);
         stablePet.displayId = cachedPet->model;
+        stablePet.loyalty = cachedPet->loyalty;
         stableList.emplace(cachedPet->slot, stablePet);
     }
 
