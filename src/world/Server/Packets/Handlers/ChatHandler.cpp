@@ -276,6 +276,10 @@ void WorldSession::handleMessageChatOpcode(WorldPacket& recvPacket)
                     }
                 }
                 sLogger.info("[party] {}: {}", _player->getName(), srlPacket.message);
+
+                // the test bots of the group have no client that shows it
+                if (messageLanguage != static_cast<uint32_t>(LANG_ADDON))
+                    sBotSocial.onPartyChat(*_player, srlPacket.message);
             }
         } break;
         case CHAT_MSG_GUILD:
@@ -571,6 +575,10 @@ void WorldSession::handleTextEmoteOpcode(WorldPacket& recvPacket)
 
         _player->updateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_DO_EMOTE, srlPacket.text_emote, 0, 0, unit);
         sQuestMgr.OnPlayerEmote(_player, srlPacket.text_emote, rawGuid);
+
+        // a test bot has no client that shows it: its own code answers
+        if (unit && unit->isPlayer())
+            sBotSocial.onTextEmote(*static_cast<Player*>(unit), *_player, srlPacket.text_emote);
     }
 }
 

@@ -1523,6 +1523,9 @@ void BotMgr::update(uint32_t diff)
                 totals.survival.healthItems, totals.survival.manaItems, totals.survival.buffItems, totals.survival.trinkets, totals.survival.racials,
                 totals.survival.breaks, totals.survival.flees, totals.survival.fleesSurvived);
 
+        if (m_realistic && worldConfig.bots.humanEnabled)
+            sLogger.info("TestBots : breaks {}, emotes answered {}, lines in a group with a player {}", totals.human.breaks, totals.human.emotes, totals.human.partyLines);
+
         if (m_realistic)
             sLogger.info("TestBots : food: eaten {}, drunk {}, bought {}, conjured {}, given by members {}, trips to a vendor {}, rests without food {}, free rest steps {} | nothing to eat or to drink: no item {}, no money {}, on cooldown {}, item not usable {}",
                 totals.food.eaten, totals.food.drunk, totals.food.bought, totals.food.conjured, totals.food.shared, totals.food.trips, totals.food.restsWithoutFood, totals.food.freeRestSteps,
@@ -1810,6 +1813,7 @@ Totals BotMgr::getTotals() const
 
     totals.food = sBotFood.getTotals();
     totals.survival = sBotSurvival.getTotals();
+    totals.human = sBotHuman.getTotals();
 
     const ProfessionTotals profession = sBotProfession.getTotals();
     totals.nodesGathered = profession.gathered;
@@ -2136,6 +2140,10 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
             return;
         }
     }
+
+    // the moment after a fight, or a dance with a player
+    if (sBotHuman.pauseStep(bot, state))
+        return;
 
     // Sits down to eat and drink like a player after a fight. Food gives back about four
     // percent of health and mana with every bite.
@@ -2741,6 +2749,10 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
         state.food.soloTrip = false;
         sBotFood.noteTripReplaced();
     }
+
+    // now and then somebody is away from the keyboard
+    if (errands && sBotHuman.breakStep(bot, state))
+        return;
 
     // Nothing to eat or to drink: to a vendor first. Asked before the next creature is picked
     // and before its quests, else a bot between many creatures never leaves and rests
@@ -3830,6 +3842,10 @@ void BotMgr::noteBossKill(Player& bot, BotState& state, Creature& boss)
             }
         }
     }
+
+    // (read by a player of the group, when there is one)
+    if (state.lastBossKilled)
+        sBotHuman.say(bot, state, Bots::PartyLine::Farewell, 50);
 
     // its place on the way through the instance: the one where it stood
     Bots::DungeonRoute const* route = s_world.routeOf(bot.GetMapId());

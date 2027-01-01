@@ -4,6 +4,7 @@ This file is released under the MIT license. See README-MIT for more information
 */
 
 #include "BotSocial.hpp"
+#include "BotHuman.hpp"
 #include "BotCombat.hpp"
 #include "BotMgr.hpp"
 
@@ -65,6 +66,7 @@ namespace
     constexpr uint32_t LootOrderTime = 30000;       // ms an order to loot lasts
     constexpr uint32_t ReleaseWait = 60000;         // ms a dead bot waits next to the player before it releases
     constexpr float ReleaseRange = 100.0f;          // ... and how near the player has to be
+    constexpr uint32_t GreetPercent = 70;           // chance that a bot says hello in a group it comes into
     constexpr uint32_t ReplyEverySeconds = 120;     // small talk for the same player, not more often
 
     const char* const ChatReplies[] =
@@ -219,6 +221,60 @@ void BotSocial::onDuelRequest(BotState& state, uint32_t challengerGuid) const
     request.type = SocialRequestType::Duel;
     request.senderGuid = challengerGuid;
     push(state, std::move(request), 1500 + Util::getRandomUInt(2000));
+}
+
+void BotSocial::onTextEmote(Player& bot, Player& sender, uint32_t textEmote) const
+{
+    WorldSession* botSession = bot.getSession();
+    WorldSession* senderSession = sender.getSession();
+    if (!worldConfig.bots.humanEnabled || !worldConfig.bots.humanEmotes || botSession == nullptr || senderSession == nullptr || senderSession->isBot())
+        return;
+
+    BotState* state = botSession->getBotState();
+    const uint32_t answer = BotHuman::answerTo(textEmote);
+    if (state == nullptr || answer == 0)
+        return;
+
+    SocialRequest request;
+    request.type = SocialRequestType::Emote;
+    request.senderGuid = sender.getGuidLow();
+    request.value = answer;
+    push(*state, std::move(request), 1000 + Util::getRandomUInt(2000));
+}
+
+void BotSocial::onPartyChat(Player& sender, std::string const& text) const
+{
+    WorldSession* senderSession = sender.getSession();
+    Group* group = sender.getGroup();
+    PartyLine line = PartyLine::Greeting;
+    if (!worldConfig.bots.humanEnabled || !worldConfig.bots.humanPartyChat || group == nullptr || senderSession == nullptr || senderSession->isBot()
+        || !BotHuman::findAnswer(text, line))
+    {
+        return;
+    }
+
+    // one or two of them answer, not a choir
+    uint32_t answers = 0;
+    group->Lock();
+    if (auto* const subGroup = group->GetSubGroup(sender.getSubGroupSlot()))
+    {
+        for (auto* const member : subGroup->getGroupMembers())
+        {
+            Player* player = member != nullptr ? sObjectMgr.getPlayer(member->guid) : nullptr;
+            WorldSession* session = player != nullptr ? player->getSession() : nullptr;
+            BotState* state = session != nullptr ? session->getBotState() : nullptr;
+            if (state == nullptr || answers >= 2 || (answers != 0 && Util::getRandomUInt(1) != 0))
+                continue;
+
+            SocialRequest request;
+            request.type = SocialRequestType::PartyLine;
+            request.senderGuid = sender.getGuidLow();
+            request.value = static_cast<uint32_t>(line);
+            push(*state, std::move(request), 1500 + Util::getRandomUInt(3500));
+            ++answers;
+        }
+    }
+    group->Unlock();
 }
 
 void BotSocial::onTradeRequest(BotState& state, uint32_t traderGuid) const
@@ -431,6 +487,15 @@ void BotSocial::answer(Player& bot, BotState& state, SocialRequest const& reques
 
         case SocialRequestType::Summon:
             answerSummon(bot, state, request);
+            break;
+
+        case SocialRequestType::Emote:
+            if (Player* player = bot.getWorldMapPlayer(WoWGuid(request.senderGuid, 0, HIGHGUID_TYPE_PLAYER).getRawGuid()))
+                sBotHuman.emoteBack(bot, state, *player, request.value);
+            break;
+
+        case SocialRequestType::PartyLine:
+            sBotHuman.say(bot, state, static_cast<PartyLine>(request.value), 100);
             break;
     }
 }
@@ -838,6 +903,16 @@ void BotSocial::begin(Player& bot, BotState& state, uint32_t inviterGuid)
 
     touchSeat(bot.getGuidLow());
     applyRoles(bot, state);
+
+    // says hello when it has come in, not in the same moment
+    if (inviterGuid != 0 && Util::getRandomUInt(99) < GreetPercent)
+    {
+        SocialRequest request;
+        request.type = SocialRequestType::PartyLine;
+        request.senderGuid = inviterGuid;
+        request.value = static_cast<uint32_t>(PartyLine::Greeting);
+        push(state, std::move(request), 2000 + Util::getRandomUInt(3000));
+    }
 }
 
 void BotSocial::backToPlan(BotState& state) const
@@ -854,6 +929,9 @@ void BotSocial::leave(Player& bot, BotState& state)
 
     if (Group* group = bot.getGroup())
     {
+        if (social.stage == SocialStage::Following)
+            sBotHuman.say(bot, state, PartyLine::Farewell, 100);
+
         // The core keeps a group of the dungeon finder when its last member has left. The
         // last one out takes the group along.
         const bool isFinderGroup = group->isLFGGroup();
@@ -1450,6 +1528,9 @@ bool BotSocial::handleDeath(Player& bot, BotState const& state) const
 
             player->resurrect();
             player->setMoveRoot(false);
+
+            if (BotState* botState = player->getSession() != nullptr ? player->getSession()->getBotState() : nullptr)
+                sBotHuman.say(*player, *botState, PartyLine::Thanks, 80);
         });
         return true;
     }

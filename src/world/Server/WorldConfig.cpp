@@ -712,6 +712,32 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.survivalFleeEnemyPercent = static_cast<uint8_t>(survival("FleeEnemyPercent", 25, 100));
         bots.survivalFleeSeconds = survival("FleeSeconds", 10, 60);
         bots.survivalFleePauseSeconds = survival("FleePauseSeconds", 60, 3600);
+
+        const auto human = [&file](const char* key, int fallback, int highest) { return static_cast<uint32_t>(std::clamp(file.getIntDefault("BotHuman", key, fallback), 0, highest)); };
+        const auto lines = [&file](const char* key, const char* fallback)
+        {
+            std::vector<std::string> list;
+            std::stringstream text(file.getStringDefault("BotHuman", key, fallback));
+            std::string line;
+            while (std::getline(text, line, ';'))
+            {
+                if (!line.empty())
+                    list.push_back(line);
+            }
+            return list;
+        };
+        bots.humanEnabled = file.getBoolDefault("BotHuman", "Enabled", true);
+        bots.humanPauseMin = human("PauseMin", 400, 60000);
+        bots.humanPauseMax = human("PauseMax", 2500, 60000);
+        bots.humanBreakMinutes = human("BreakEveryMinutes", 25, 1440);
+        bots.humanBreakMinSeconds = human("BreakMinSeconds", 20, 3600);
+        bots.humanBreakMaxSeconds = human("BreakMaxSeconds", 90, 3600);
+        bots.humanEmotes = file.getBoolDefault("BotHuman", "Emotes", true);
+        bots.humanPartyChat = file.getBoolDefault("BotHuman", "PartyChat", true);
+        bots.humanGreetings = lines("GreetingLines", "hi;hey;hello;hi all;heya");
+        bots.humanFarewells = lines("FarewellLines", "gg;ty gg;thanks all;ty;bye");
+        bots.humanThanks = lines("ThanksLines", "ty;thanks;thx");
+        bots.humanWelcomes = lines("WelcomeLines", "np;yw;sure");
     }
     if (layering.maxPlayersPerLayer == 0)
     {

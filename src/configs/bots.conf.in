@@ -951,3 +951,53 @@
              FleeEnemyPercent    = "25"
              FleeSeconds         = "10"
              FleePauseSeconds    = "60">
+
+################################################################################
+# BotHuman
+#
+#    The small things that make a bot look like somebody at a keyboard.
+#
+#    Enabled
+#        0: none of the following.
+#        Default: 1
+#
+#    PauseMin, PauseMax
+#        Milliseconds a bot does nothing after a fight, a random time between
+#        the two. Not in dungeons, and not a healer of a group.
+#        PauseMax 0: no pause. Range 0 - 60000. Default: 400 and 2500
+#
+#    BreakEveryMinutes
+#        A bot that hunts alone stops now and then and stands or sits for a
+#        while. This is the average time between two breaks, a break comes
+#        after half of it to one and a half. 0: no breaks.
+#        Range 0 - 1440. Default: 25
+#
+#    BreakMinSeconds, BreakMaxSeconds
+#        How long a break lasts. Range 0 - 3600. Default: 20 and 90
+#
+#    Emotes
+#        1: a bot answers the emote of a player (wave, bow, dance, thank ...).
+#        Default: 1
+#
+#    PartyChat
+#        1: in the group of a player a bot says hello, thanks for a
+#        resurrection, goodbye, and answers a greeting or a thank you.
+#        Default: 1
+#
+#    GreetingLines, FarewellLines, ThanksLines, WelcomeLines
+#        What it says, one of them by chance. Separated by semicolons.
+#
+################################################################################
+
+<BotHuman Enabled           = "1"
+          PauseMin          = "400"
+          PauseMax          = "2500"
+          BreakEveryMinutes = "25"
+          BreakMinSeconds   = "20"
+          BreakMaxSeconds   = "90"
+          Emotes            = "1"
+          PartyChat         = "1"
+          GreetingLines     = "hi;hey;hello;hi all;heya"
+          FarewellLines     = "gg;ty gg;thanks all;ty;bye"
+          ThanksLines       = "ty;thanks;thx"
+          WelcomeLines      = "np;yw;sure">

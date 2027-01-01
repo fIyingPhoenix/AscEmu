@@ -64,7 +64,9 @@ namespace Bots
         Charter,
         ReadyCheck,
         RoleCheck,
-        Summon
+        Summon,
+        Emote,          // somebody did an emote at it, `value`: the one it answers with
+        PartyLine       // a line in its group, `value`: Bots::PartyLine
     };
 
     /// something a player asked of a bot
@@ -145,6 +147,13 @@ namespace Bots
         void onWhisper(Player& bot, Player& sender, std::string const& text);
 
         void onDuelRequest(BotState& state, uint32_t challengerGuid) const;
+
+        /// a player did an emote with the bot as its target
+        void onTextEmote(Player& bot, Player& sender, uint32_t textEmote) const;
+
+        /// a player said something in its group
+        void onPartyChat(Player& sender, std::string const& text) const;
+
         void onTradeRequest(BotState& state, uint32_t traderGuid) const;
         void onGuildInvite(BotState& state, uint32_t inviterGuid) const;
 

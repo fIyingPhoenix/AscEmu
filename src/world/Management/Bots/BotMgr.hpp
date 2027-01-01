@@ -11,6 +11,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "BotMemory.hpp"
 #include "BotProfession.hpp"
 #include "BotQuest.hpp"
+#include "BotHuman.hpp"
 #include "BotSocial.hpp"
 #include "BotSurvival.hpp"
 #include "BotTravel.hpp"
@@ -301,6 +302,9 @@ namespace Bots
         // potions, trinkets, racial abilities and running away, see BotSurvival.hpp
         SurvivalState survival;
 
+        // pauses, breaks and what it says, see BotHuman.hpp
+        HumanState human;
+
         bool routeAims = false;             // the one who goes first: it is on its way to a boss, and fights only what stands in that way
         uint16_t visitPulls = 0;            // ... packs it pulled in this visit
         uint16_t aimBlocked = 0xFFFF;       // ... the place of a boss it finds no way to from where it is, 0xFFFF: none
@@ -434,6 +438,7 @@ namespace Bots
         uint64_t itemsCrafted = 0;          // casts of a recipe that made an item
         Bots::FoodTotals food;              // what the bots ate, drank, bought and conjured
         Bots::SurvivalTotals survival;      // what they used to stay alive
+        Bots::HumanTotals human;            // breaks, answered emotes, lines in a group
         uint64_t questsAccepted = 0;        // quests the bots took from a giver
         uint64_t questsCompleted = 0;       // quests the bots handed in
         uint64_t questsAbandoned = 0;       // quests the bots gave up
@@ -449,6 +454,7 @@ class SERVER_DECL BotMgr
 {
     // a bot in the group of a player hunts, loots and moves with the code of the manager
     friend class Bots::BotSocial;
+    friend class Bots::BotHuman;
 
 private:
     BotMgr() = default;

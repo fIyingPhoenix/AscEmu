@@ -489,6 +489,20 @@ public:
         uint8_t survivalFleeEnemyPercent;       // ... and not from a single enemy with less health than this
         uint32_t survivalFleeSeconds;   // ... for this long
         uint32_t survivalFleePauseSeconds;      // ... and not again before this has passed
+
+        // block BotHuman
+        bool humanEnabled;              // pauses, breaks, emotes, lines in a group
+        uint32_t humanPauseMin;         // ms a bot does nothing after a fight, at least
+        uint32_t humanPauseMax;         // ... and at most, 0: no pause
+        uint32_t humanBreakMinutes;     // minutes between two breaks of a bot that hunts alone, 0: none
+        uint32_t humanBreakMinSeconds;
+        uint32_t humanBreakMaxSeconds;
+        bool humanEmotes;               // answers the emote of a player
+        bool humanPartyChat;            // says something in the group of a player
+        std::vector<std::string> humanGreetings;
+        std::vector<std::string> humanFarewells;
+        std::vector<std::string> humanThanks;
+        std::vector<std::string> humanWelcomes;
     } bots;
 
     // world.conf - Map Partitioning
