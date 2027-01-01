@@ -9,7 +9,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Objects/Units/Creatures/Pet.h"
 #include "Objects/Units/Players/Player.hpp"
 #include "Spell/SpellAura.hpp"
-#include "WorldPacket.h"
+#include "Network/WorldPacket.hpp"
 
 namespace AscEmu::Packets
 {
