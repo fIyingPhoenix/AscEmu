@@ -93,6 +93,11 @@ enum QuestFlag
 /// flag of a quest a group takes together, e.g. an escort: when one member accepts it, the members nearby are asked to take it as well
 constexpr uint32_t QUEST_FLAGS_PARTY_ACCEPT = 0x00000002;
 
+enum QuestSpecialFlag : uint32_t
+{
+    QUEST_SPECIAL_FLAG_REPUTATION_GOAL = 0x00000100     /// the required reputation is the goal of the quest, not a condition to get it
+};
+
 enum FAILED_REASON
 {
     FAILED_REASON_FAILED            = 0,
