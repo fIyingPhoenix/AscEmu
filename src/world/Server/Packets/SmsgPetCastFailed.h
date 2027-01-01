@@ -46,7 +46,11 @@ namespace AscEmu::Packets
                 return true;
             }
 
-            packet << unk << spellId;
+            // 1.x: spell, 2 for a failed cast, reason
+            if (m_protocol.isClassic())
+                packet << spellId << uint8_t(2);
+            else
+                packet << unk << spellId;
             packet << uint8_t(SpellFailureClient::castResultFor(m_protocol, reason));
             return true;
         }
