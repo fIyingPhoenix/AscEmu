@@ -503,6 +503,12 @@ public:
         std::vector<std::string> humanFarewells;
         std::vector<std::string> humanThanks;
         std::vector<std::string> humanWelcomes;
+
+        // block BotDuel
+        uint32_t duelAcceptPercent;     // chance that a bot with time for it accepts a duel
+        bool duelChallenge;             // bots challenge other bots
+        bool duelChallengePlayers;      // ... and players
+        uint32_t duelChallengeMinutes;  // minutes between two challenges of a bot that stands around
     } bots;
 
     // world.conf - Map Partitioning

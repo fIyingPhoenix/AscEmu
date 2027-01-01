@@ -1524,7 +1524,8 @@ void BotMgr::update(uint32_t diff)
                 totals.survival.breaks, totals.survival.flees, totals.survival.fleesSurvived);
 
         if (m_realistic && worldConfig.bots.humanEnabled)
-            sLogger.info("TestBots : breaks {}, emotes answered {}, lines in a group with a player {}", totals.human.breaks, totals.human.emotes, totals.human.partyLines);
+            sLogger.info("TestBots : breaks {}, emotes answered {}, lines in a group with a player {} | duels accepted {}, declined {}, challenges of bots {}", totals.human.breaks, totals.human.emotes, totals.human.partyLines,
+                totals.duels.accepted, totals.duels.declined, totals.duels.challenges);
 
         if (m_realistic)
             sLogger.info("TestBots : food: eaten {}, drunk {}, bought {}, conjured {}, given by members {}, trips to a vendor {}, rests without food {}, free rest steps {} | nothing to eat or to drink: no item {}, no money {}, on cooldown {}, item not usable {}",
@@ -1814,6 +1815,7 @@ Totals BotMgr::getTotals() const
     totals.food = sBotFood.getTotals();
     totals.survival = sBotSurvival.getTotals();
     totals.human = sBotHuman.getTotals();
+    totals.duels = sBotDuel.getTotals();
 
     const ProfessionTotals profession = sBotProfession.getTotals();
     totals.nodesGathered = profession.gathered;
@@ -2140,6 +2142,9 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
             return;
         }
     }
+
+    if (sBotDuel.step(bot, state))
+        return;
 
     // the moment after a fight, or a dance with a player
     if (sBotHuman.pauseStep(bot, state))
@@ -2752,7 +2757,10 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
 
     // now and then somebody is away from the keyboard
     if (errands && sBotHuman.breakStep(bot, state))
+    {
+        sBotDuel.challengeStep(bot, state);
         return;
+    }
 
     // Nothing to eat or to drink: to a vendor first. Asked before the next creature is picked
     // and before its quests, else a bot between many creatures never leaves and rests
@@ -2907,7 +2915,8 @@ void BotMgr::updateCity(Player& bot, BotState& state)
 
     if (state.idleTimer != 0)
     {
-        chatter(bot, state);
+        if (!sBotDuel.challengeStep(bot, state))
+            chatter(bot, state);
         return;
     }
 

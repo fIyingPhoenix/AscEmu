@@ -738,6 +738,11 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.humanFarewells = lines("FarewellLines", "gg;ty gg;thanks all;ty;bye");
         bots.humanThanks = lines("ThanksLines", "ty;thanks;thx");
         bots.humanWelcomes = lines("WelcomeLines", "np;yw;sure");
+
+        bots.duelAcceptPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotDuel", "AcceptPercent", 100), 0, 100));
+        bots.duelChallenge = file.getBoolDefault("BotDuel", "Challenge", false);
+        bots.duelChallengePlayers = file.getBoolDefault("BotDuel", "ChallengePlayers", false);
+        bots.duelChallengeMinutes = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotDuel", "ChallengeEveryMinutes", 10), 1, 1440));
     }
     if (layering.maxPlayersPerLayer == 0)
     {

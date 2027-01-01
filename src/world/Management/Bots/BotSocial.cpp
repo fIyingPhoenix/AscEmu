@@ -4,6 +4,7 @@ This file is released under the MIT license. See README-MIT for more information
 */
 
 #include "BotSocial.hpp"
+#include "BotDuel.hpp"
 #include "BotHuman.hpp"
 #include "BotCombat.hpp"
 #include "BotMgr.hpp"
@@ -24,7 +25,6 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/PacketBroadcast.hpp"
 #include "Server/Packets/MsgPetitionDecline.h"
 #include "Server/Packets/MsgRaidReadyCheckConfirm.h"
-#include "Server/Packets/SmsgDuelComplete.h"
 #include "Server/Packets/SmsgGroupDecline.h"
 #include "Server/Packets/SmsgMessageChat.h"
 #include "Server/Packets/SmsgRaidReadyCheckCompleted.h"
@@ -461,7 +461,7 @@ void BotSocial::answer(Player& bot, BotState& state, SocialRequest const& reques
             break;
 
         case SocialRequestType::Duel:
-            answerDuel(bot);
+            sBotDuel.answer(bot, state);
             break;
 
         case SocialRequestType::Trade:
@@ -691,21 +691,6 @@ void BotSocial::answerChat(Player& bot, SocialRequest const& request)
 
     constexpr uint32_t replyCount = static_cast<uint32_t>(sizeof(ChatReplies) / sizeof(ChatReplies[0]));
     whisper(bot, request.senderGuid, ChatReplies[Util::getRandomUInt(replyCount - 1)]);
-}
-
-void BotSocial::answerDuel(Player& bot) const
-{
-    // what the decline button does: both are told that the duel is over, the flag goes
-    Player* challenger = bot.getDuelPlayer();
-    if (challenger == nullptr || bot.getDuelState() == DUEL_STATE_STARTED)
-        return;
-
-    SmsgDuelComplete completePacket(1);
-    bot.getSession()->sendManagedPacket(completePacket);
-    if (WorldSession* session = challenger->getSession())
-        session->sendManagedPacket(completePacket);
-
-    bot.cancelDuel();
 }
 
 void BotSocial::answerGuildInvite(Player& bot, SocialRequest const& request) const

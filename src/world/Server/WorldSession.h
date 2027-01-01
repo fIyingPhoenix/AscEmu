@@ -474,8 +474,12 @@ protected:
         void handleCanDuelOpcode(WorldPacket& recvPacket);
 
     private:
+    public:
+        // also used by the test bots, which have no client to send the answer
         void performDuelAccept();
         void performDuelCancel();
+
+    protected:
 
     protected:
         //////////////////////////////////////////////////////////////////////////////////////////

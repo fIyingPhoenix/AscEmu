@@ -33,8 +33,8 @@ struct LfgRoleCheck;
 // dps, loot, leave, help.
 //
 // Everything else a player can ask of a bot gets the answer of a polite player, so that
-// nothing waits for ever on the client of the player: a duel, a trade, a guild invitation
-// and a guild charter are declined, a ready check and the role check and the proposal of
+// nothing waits for ever on the client of the player: a duel is answered (see BotDuel.hpp), a
+// trade, a guild invitation and a guild charter are declined, a ready check and the role check and the proposal of
 // the dungeon finder are answered, a summon and a resurrection are accepted.
 //
 // What a player asks arrives on the thread of that player. There it is only written into
@@ -201,7 +201,6 @@ namespace Bots
         void answerGroupInvite(Player& bot, BotState& state, SocialRequest const& request);
         void answerCommand(Player& bot, BotState& state, SocialRequest const& request);
         void answerChat(Player& bot, SocialRequest const& request);
-        void answerDuel(Player& bot) const;
         void answerGuildInvite(Player& bot, SocialRequest const& request) const;
         void answerCharter(Player& bot, SocialRequest const& request) const;
         void answerReadyCheck(Player& bot, SocialRequest const& request) const;

@@ -653,8 +653,8 @@
 #    another role. When the player goes to another map, into a dungeon or is
 #    teleported, the bot comes after it once the player has arrived. It
 #    accepts a summon and a resurrection, answers a ready check and the role
-#    check and the proposal of the dungeon finder, and declines a duel, a
-#    trade, a guild invitation and a guild charter.
+#    check and the proposal of the dungeon finder, answers a duel (see BotDuel),
+#    and declines a trade, a guild invitation and a guild charter.
 #
 #    The bot leaves the group when the player removes it, the group is
 #    disbanded, no player of the group is online any more, or the player
@@ -1001,3 +1001,32 @@
           FarewellLines     = "gg;ty gg;thanks all;ty;bye"
           ThanksLines       = "ty;thanks;thx"
           WelcomeLines      = "np;yw;sure">
+
+################################################################################
+# BotDuel
+#
+#    AcceptPercent
+#        Chance in percent that a bot accepts a duel. One that is in a fight,
+#        in the dungeon finder, in an instance or below 80 percent of its
+#        health always declines. 0: every bot declines.
+#        Range 0 - 100. Default: 100
+#
+#    Challenge
+#        1: a bot that stands in a city or takes a break challenges another
+#        bot of its side within 15 yards now and then.
+#        Default: 0
+#
+#    ChallengePlayers
+#        1: with Challenge, players are challenged too.
+#        Default: 0
+#
+#    ChallengeEveryMinutes
+#        The average time between two challenges of a bot. Range 1 - 1440.
+#        Default: 10
+#
+################################################################################
+
+<BotDuel AcceptPercent         = "100"
+         Challenge             = "0"
+         ChallengePlayers      = "0"
+         ChallengeEveryMinutes = "10">
