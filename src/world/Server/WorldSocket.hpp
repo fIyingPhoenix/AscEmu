@@ -102,12 +102,14 @@ protected:
     void handlePing(std::unique_ptr<WorldPacket> recvPacket);
     void handleMsgVerifyConnection(std::unique_ptr<WorldPacket> recvPacket);
 
+public:
     // creates the session of an authenticated account, shared by all login paths
     void completeAuthentication(uint32_t accountId, const std::string& accountName, std::string gmFlags, uint8_t accountFlags, const std::string& lang, uint32_t muted);
 
     // the old session of the account did not end in time
     void refuseWaitingLogin();
 
+protected:
     //////////////////////////////////////////////////////////////////////////////////////////
     // used by LogonCommClient
 public:
