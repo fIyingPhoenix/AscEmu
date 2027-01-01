@@ -304,6 +304,9 @@ namespace Bots
         uint32_t absentTimer = 0;           // ... ms a member has not been in the dungeon
         std::array<uint32_t, 4> liveVisit{};    // what of its visit is in the sums of the visits that run: 1, minutes, pulls, bosses
         uint16_t routeAim = 0xFFFF;         // the one who goes first: the place of the boss it goes to, kept until that one is dead or has no way. 0xFFFF: none
+        uint16_t aimArrived = 0xFFFF;       // ... the place of a boss it came to and has not fought at yet
+        bool aimFar = false;                // ... the place it goes to is near in a straight line and far on the ground
+        uint32_t aimFarAskedAt = 0;         // ... ms time at which that was asked. 0: not asked
         uint16_t aimLastFor = 0xFFFF;       // ... the place aimLast is for
         uint32_t aimWalked = 0;             // ... ms it has walked toward it
         uint32_t aimAskedAt = 0;            // ... ms time at which it last asked for the ways to the bosses. 0: asks at its next look
@@ -390,6 +393,8 @@ namespace Bots
         std::array<uint64_t, 7> aimEnds{};      // aims of groups ended: boss killed, at its place without a fight, not nearer, walked too long, (free) | taken with a whole way, with a cut way
         int64_t aimGain = 0;                    // tenths of yards the ones who go first came nearer to their aim, in a straight line
         std::array<uint64_t, 2> turnBacks{};    // seconds the ones who go first walked back: to rest, for a member behind
+        std::array<uint64_t, 4> eatWaits{};     // seconds a group waited for a member that rests: sits with a meal, sits with nothing, stands with low health, with low mana
+        std::array<uint64_t, 4> restedWaits{};  // seconds a group was waited for to be rested: before a boss, a big pack, where it wiped, where groups before wiped
         uint64_t walkSkips = 0;             // ways of a group to a pack that it gave up as no way
         uint64_t membersSummoned = 0;       // members a party called to the door of its dungeon
         uint64_t wipes = 0;                 // times a whole group died in a dungeon
@@ -408,7 +413,7 @@ namespace Bots
         uint64_t finishedBossKnown = 0;     // ... of this many that stood on their way
         uint64_t leftBossKills = 0;         // the same for the visits that ended with bosses alive
         uint64_t leftBossKnown = 0;
-        std::array<uint64_t, 14> groupTime{}; // ms of the groups in dungeons, by what they did: see TimeKind in BotMgr.cpp
+        std::array<uint64_t, 15> groupTime{}; // ms of the groups in dungeons, by what they did: see TimeKind in BotMgr.cpp
         std::array<int64_t, 16> census{};   // bots by what they are now, see updateCensus()
         std::array<int64_t, 4> liveVisit{};     // the visits that run now: how many, the sum of their minutes, pulls, bosses killed
         std::array<uint64_t, 5> endedVisits{};  // the visits that ended: how many, ms, pulls, bosses killed, bosses that stood there
@@ -578,7 +583,7 @@ private:
     void leadDungeon(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     bool walkRoute(Player& bot, Bots::BotState& state, Bots::DungeonRoute const& route);
     bool chooseAim(Player& bot, Bots::BotState& state, Bots::DungeonRoute const& route, bool& isBossLeft);
-    void noteWalkSample(Player& bot, Bots::BotState const& state, Bots::DungeonRoute const& route);
+    void noteWalkSample(Player& bot, Bots::BotState const& state, uint8_t doing);
     void followInDungeon(Player& bot, Bots::BotState& state, Player& guide, uint32_t thinkTime);
     void quitDungeon(Player& bot, Bots::BotState& state);
     /// what the one who goes first waits for, for the statistics and for how long it waits
@@ -586,6 +591,7 @@ private:
     {
         uint8_t kind = 0;           // what the wait is counted as, see TimeKind in BotMgr.cpp
         bool isAbsent = false;      // a member is not on the map of the group
+        uint8_t eatCause = 0;       // a member rests: it sits with a meal 0, sits with nothing 1, stands with low health 2, with low mana 3
     };
 
     [[nodiscard]] GroupNeed checkGroup(Player& bot, Bots::BotState const& state, bool rested, GroupWaitInfo* info = nullptr) const;
@@ -684,6 +690,8 @@ private:
     std::atomic<uint64_t> m_attackerStanding = 0;
     std::atomic<uint64_t> m_membersSummoned = 0;
     std::atomic<uint64_t> m_walkSkips = 0;
+    std::array<std::atomic<uint64_t>, 4> m_eatWaits{};          // see Totals::eatWaits
+    std::array<std::atomic<uint64_t>, 4> m_restedWaits{};       // see Totals::restedWaits
     std::array<std::atomic<uint64_t>, 7> m_aimEnds{};           // see Totals::aimEnds
     std::atomic<int64_t> m_aimGain = 0;
     std::array<std::atomic<uint64_t>, 2> m_turnBacks{};
@@ -703,6 +711,11 @@ private:
         uint32_t visitMs = 0;
         uint32_t pulls = 0;
         uint32_t kills = 0;
+        uint32_t at = 0;            // ms time of the look
+        uint32_t waited = 0;        // ms it waits for its group
+        uint8_t doing = 0;          // what it did since the look before, see TimeKind in BotMgr.cpp
+        uint8_t eatCause = 0;
+        bool isInCombat = false;
     };
     mutable std::mutex m_sampleMutex;           // m_sample. Leaf.
     WalkSample m_sample;
@@ -729,7 +742,7 @@ private:
     std::atomic<uint64_t> m_finishedBossKnown = 0;
     std::atomic<uint64_t> m_leftBossKills = 0;
     std::atomic<uint64_t> m_leftBossKnown = 0;
-    std::array<std::atomic<uint64_t>, 14> m_groupTime{};         // index: what the group does, see BotMgr.cpp
+    std::array<std::atomic<uint64_t>, 15> m_groupTime{};         // index: what the group does, see BotMgr.cpp
     std::array<std::atomic<int64_t>, 16> m_census{};            // index: the bit of BotState::censusMask
     std::array<std::atomic<int64_t>, 4> m_liveVisit{};          // see Totals::liveVisit
     std::array<std::atomic<uint64_t>, 5> m_endedVisits{};       // see Totals::endedVisits
