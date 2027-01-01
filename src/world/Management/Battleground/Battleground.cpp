@@ -165,6 +165,7 @@ PvpLogDataInput Battleground::buildPvPLogDataInput()
             entry.gender = itr->getGender();
             entry.race = itr->getRace();
             entry.playerClass = itr->getClass();
+            entry.pvpRank = itr->getPvpRank();
 
             const BGScore& bs = itr->m_bgScore;
             entry.killingBlows = bs.KillingBlows;
