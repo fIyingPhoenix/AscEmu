@@ -142,6 +142,9 @@ namespace AscEmu::Packets
                 packet >> auctionSubCategory;
                 packet >> quality;
                 packet >> usable;
+                if (m_protocol.isClassic())
+                    return true;
+
                 packet >> getAll;
 
                 // sorting is not implemented yet
