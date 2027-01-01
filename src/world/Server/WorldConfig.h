@@ -472,6 +472,23 @@ public:
         bool mageConjures;              // a mage makes its own food and water
         bool foodStartItems;            // a bot without food or drink has some when it is seen first
         uint8_t freeRestPercent;        // percent of health and mana a resting bot gets per step without food, 0: none
+
+        // block BotSurvival
+        bool survivalEnabled;           // potions, trinkets, racial abilities, running away
+        uint8_t survivalHealthPotionPercent;    // below this health a bot uses a potion or a healthstone
+        uint8_t survivalManaPotionPercent;      // ... and below this mana a mana potion
+        uint32_t survivalStartPotions;  // potions of each kind a bot has when it is seen first
+        uint32_t survivalKeepStacks;    // stacks of potions, scrolls and elixirs a bot does not sell
+        bool survivalTrinkets;          // uses its trinkets
+        bool survivalRacials;           // ... the abilities of its race
+        uint8_t survivalRacialHealPercent;      // ... those that heal or protect below this health
+        bool survivalBreakControl;      // ends a stun, a fear or a root when it can
+        bool survivalBuffItems;         // uses scrolls and elixirs it carries
+        bool survivalFlee;              // alone and nearly dead: runs away
+        uint8_t survivalFleeHealthPercent;      // ... below this health
+        uint8_t survivalFleeEnemyPercent;       // ... and not from a single enemy with less health than this
+        uint32_t survivalFleeSeconds;   // ... for this long
+        uint32_t survivalFleePauseSeconds;      // ... and not again before this has passed
     } bots;
 
     // world.conf - Map Partitioning

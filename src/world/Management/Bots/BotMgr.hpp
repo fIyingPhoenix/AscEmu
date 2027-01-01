@@ -12,6 +12,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "BotProfession.hpp"
 #include "BotQuest.hpp"
 #include "BotSocial.hpp"
+#include "BotSurvival.hpp"
 #include "BotTravel.hpp"
 #include "Platform/SymbolVisibility.hpp"
 #include "Utilities/LocationVector.hpp"
@@ -119,7 +120,6 @@ namespace Bots
         uint32_t deadTimer = 0;             // ms the bot has been dead
         uint32_t lootTimer = 0;             // ms left to reach the corpse
         uint32_t healTimer = 0;             // ms until the bot may heal itself again
-        uint32_t potionTimer = 0;
         uint64_t targetGuid = 0;
         uint64_t lootGuid = 0;
         uint32_t spellCursor = 0;
@@ -297,6 +297,10 @@ namespace Bots
 
         // what it eats and drinks, see BotFood.hpp
         FoodState food;
+
+        // potions, trinkets, racial abilities and running away, see BotSurvival.hpp
+        SurvivalState survival;
+
         bool routeAims = false;             // the one who goes first: it is on its way to a boss, and fights only what stands in that way
         uint16_t visitPulls = 0;            // ... packs it pulled in this visit
         uint16_t aimBlocked = 0xFFFF;       // ... the place of a boss it finds no way to from where it is, 0xFFFF: none
@@ -429,6 +433,7 @@ namespace Bots
         uint64_t corpsesSkinned = 0;        // corpses the bots skinned
         uint64_t itemsCrafted = 0;          // casts of a recipe that made an item
         Bots::FoodTotals food;              // what the bots ate, drank, bought and conjured
+        Bots::SurvivalTotals survival;      // what they used to stay alive
         uint64_t questsAccepted = 0;        // quests the bots took from a giver
         uint64_t questsCompleted = 0;       // quests the bots handed in
         uint64_t questsAbandoned = 0;       // quests the bots gave up

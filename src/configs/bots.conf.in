@@ -869,3 +869,85 @@
          StartItems      = "1"
          MageConjures    = "1"
          FreeRestPercent = "0">
+
+################################################################################
+# BotSurvival
+#
+#    What a bot does in a fight to stay alive, besides the spells of its class.
+#
+#    Enabled
+#        0: none of the following.
+#        Default: 1
+#
+#    HealthPotionPercent, ManaPotionPercent
+#        A bot in a fight with less health (mana) than this percentage uses
+#        the best potion or healthstone in its bags that its level allows. The
+#        server takes the item and keeps its cooldown as for a player. A bot
+#        without one gets nothing.
+#        Range 0 - 100. Default: 35 and 20
+#
+#    StartPotions
+#        A bot that is seen for the first time in a server run and carries no
+#        potion gets this many healing potions for its level, and as many mana
+#        potions when it has mana. After that it has what it loots.
+#        0: none.
+#        Range 0 - 20. Default: 5
+#
+#    KeepStacks
+#        Stacks of potions, scrolls and elixirs a bot keeps when it sells what
+#        is in its backpack.
+#        Range 0 - 16. Default: 4
+#
+#    Trinkets
+#        1: a bot uses its trinkets: one for more damage against a player, an
+#        elite, a boss, several enemies or when it is hurt, one that heals or
+#        protects below RacialHealPercent, one that gives mana when it runs
+#        low.
+#        Default: 1
+#
+#    Racials
+#        1: a bot uses the abilities of its race: more damage and hits in a
+#        fight as above, a stun around it with several enemies next to it, a
+#        silence on a caster next to it, a heal or a protection below
+#        RacialHealPercent.
+#        Default: 1
+#
+#    RacialHealPercent
+#        Range 0 - 100. Default: 60
+#
+#    BreakControl
+#        1: a bot that is stunned, feared, charmed or rooted uses the ability
+#        of its race or the trinket that ends it.
+#        Default: 1
+#
+#    BuffItems
+#        1: a bot uses the scrolls, elixirs and flasks it carries when it
+#        fights.
+#        Default: 1
+#
+#    Flee
+#        1: a bot without a group, outside of dungeons and battlegrounds, runs
+#        away from creatures when it has less than FleeHealthPercent of its
+#        health, unless a single enemy with less than FleeEnemyPercent of its
+#        health is left. It runs for FleeSeconds, away from who attacks it and
+#        where the fewest other enemies stand, then it fights again. It does
+#        not run again before FleePauseSeconds have passed.
+#        Default: 1, 20 percent, 25 percent, 10 seconds and 60 seconds
+#
+################################################################################
+
+<BotSurvival Enabled             = "1"
+             HealthPotionPercent = "35"
+             ManaPotionPercent   = "20"
+             StartPotions        = "5"
+             KeepStacks          = "4"
+             Trinkets            = "1"
+             Racials             = "1"
+             RacialHealPercent   = "60"
+             BreakControl        = "1"
+             BuffItems           = "1"
+             Flee                = "1"
+             FleeHealthPercent   = "20"
+             FleeEnemyPercent    = "25"
+             FleeSeconds         = "10"
+             FleePauseSeconds    = "60">

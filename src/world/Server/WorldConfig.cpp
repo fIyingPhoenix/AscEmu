@@ -695,6 +695,23 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.mageConjures = file.getBoolDefault("BotFood", "MageConjures", true);
         bots.foodStartItems = file.getBoolDefault("BotFood", "StartItems", true);
         bots.freeRestPercent = static_cast<uint8_t>(std::clamp(file.getIntDefault("BotFood", "FreeRestPercent", 0), 0, 25));
+
+        const auto survival = [&file](const char* key, int fallback, int highest) { return static_cast<uint32_t>(std::clamp(file.getIntDefault("BotSurvival", key, fallback), 0, highest)); };
+        bots.survivalEnabled = file.getBoolDefault("BotSurvival", "Enabled", true);
+        bots.survivalHealthPotionPercent = static_cast<uint8_t>(survival("HealthPotionPercent", 35, 100));
+        bots.survivalManaPotionPercent = static_cast<uint8_t>(survival("ManaPotionPercent", 20, 100));
+        bots.survivalStartPotions = survival("StartPotions", 5, 20);
+        bots.survivalKeepStacks = survival("KeepStacks", 4, 16);
+        bots.survivalTrinkets = file.getBoolDefault("BotSurvival", "Trinkets", true);
+        bots.survivalRacials = file.getBoolDefault("BotSurvival", "Racials", true);
+        bots.survivalRacialHealPercent = static_cast<uint8_t>(survival("RacialHealPercent", 60, 100));
+        bots.survivalBreakControl = file.getBoolDefault("BotSurvival", "BreakControl", true);
+        bots.survivalBuffItems = file.getBoolDefault("BotSurvival", "BuffItems", true);
+        bots.survivalFlee = file.getBoolDefault("BotSurvival", "Flee", true);
+        bots.survivalFleeHealthPercent = static_cast<uint8_t>(survival("FleeHealthPercent", 20, 100));
+        bots.survivalFleeEnemyPercent = static_cast<uint8_t>(survival("FleeEnemyPercent", 25, 100));
+        bots.survivalFleeSeconds = survival("FleeSeconds", 10, 60);
+        bots.survivalFleePauseSeconds = survival("FleePauseSeconds", 60, 3600);
     }
     if (layering.maxPlayersPerLayer == 0)
     {

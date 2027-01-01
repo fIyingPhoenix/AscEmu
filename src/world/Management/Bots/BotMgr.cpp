@@ -13,6 +13,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "BotProfession.hpp"
 #include "BotQuest.hpp"
 #include "BotSocial.hpp"
+#include "BotSurvival.hpp"
 #include "BotTravel.hpp"
 #include "BotWorld.hpp"
 
@@ -710,6 +711,7 @@ uint32_t BotMgr::addBots(uint32_t count)
         if (s_world.isReady())
         {
             sBotFood.build();
+            sBotSurvival.build();
             s_world.keepFoodVendors([](uint32_t entry, uint32_t& foodLevel, uint32_t& drinkLevel) { return sBotFood.isSoldBy(entry, foodLevel, drinkLevel); });
         }
 
@@ -1516,6 +1518,11 @@ void BotMgr::update(uint32_t diff)
         if (m_realistic && worldConfig.bots.professionsEnabled)
             sLogger.info("TestBots : professions: nodes gathered {}, corpses skinned {}, items crafted {}", totals.nodesGathered, totals.corpsesSkinned, totals.itemsCrafted);
 
+        if (worldConfig.bots.survivalEnabled)
+            sLogger.info("TestBots : survival: health potions {}, mana potions {}, scrolls and elixirs {}, trinkets {}, racial abilities {}, broke free {}, ran away {} and lived {}",
+                totals.survival.healthItems, totals.survival.manaItems, totals.survival.buffItems, totals.survival.trinkets, totals.survival.racials,
+                totals.survival.breaks, totals.survival.flees, totals.survival.fleesSurvived);
+
         if (m_realistic)
             sLogger.info("TestBots : food: eaten {}, drunk {}, bought {}, conjured {}, given by members {}, trips to a vendor {}, rests without food {}, free rest steps {} | nothing to eat or to drink: no item {}, no money {}, on cooldown {}, item not usable {}",
                 totals.food.eaten, totals.food.drunk, totals.food.bought, totals.food.conjured, totals.food.shared, totals.food.trips, totals.food.restsWithoutFood, totals.food.freeRestSteps,
@@ -1802,6 +1809,7 @@ Totals BotMgr::getTotals() const
     totals.mailsTaken = auction.mails;
 
     totals.food = sBotFood.getTotals();
+    totals.survival = sBotSurvival.getTotals();
 
     const ProfessionTotals profession = sBotProfession.getTotals();
     totals.nodesGathered = profession.gathered;
@@ -1953,7 +1961,6 @@ void BotMgr::updateBot(Player& bot, BotState& state, uint32_t diff)
     countDown(state.moveTimer, diff);
     countDown(state.lootTimer, diff);
     countDown(state.healTimer, diff);
-    countDown(state.potionTimer, diff);
 
     if (state.thinkTimer > diff)
     {
@@ -2098,6 +2105,7 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
             {
                 sBotFood.giveStartMoney(bot);
                 sBotFood.giveStartItems(bot);
+                sBotSurvival.giveStartItems(bot);
                 bot.setHealth(bot.getMaxHealth());
                 if (bot.getPowerType() == POWER_TYPE_MANA)
                     bot.setPower(POWER_TYPE_MANA, bot.getMaxPower(POWER_TYPE_MANA));
@@ -2620,11 +2628,13 @@ bool BotMgr::grindStep(Player& bot, BotState& state, bool searchNew, bool elites
         state.healTimer = 2000;
     }
 
-    // a healing potion when it gets close, once a minute
-    if (bot.getHealthPct() < 35 && state.potionTimer == 0 && bot.isInCombat())
+    // potions, trinkets, the abilities of its race, and away when the fight is lost
+    if (sBotSurvival.step(bot, state))
     {
-        state.potionTimer = 40000;
-        bot.setHealth(std::min(bot.getMaxHealth(), bot.getHealth() + bot.getMaxHealth() / 2));
+        setSitting(bot, state, false);
+        if (classPlay)
+            updatePet(bot, state, nullptr);
+        return true;
     }
 
     Unit* victim = state.targetGuid != 0 ? bot.getWorldMapUnit(state.targetGuid) : nullptr;
@@ -6563,6 +6573,9 @@ void BotMgr::sellAndRepair(Player& bot)
     uint32_t foodHave = sBotFood.countOf(bot, 1);
     uint32_t drinkHave = sBotFood.countOf(bot, 2);
 
+    // ... and some of the potions, scrolls and elixirs it may use (see BotSurvival.KeepStacks)
+    uint32_t keptPotions = 0;
+
     // everything else in the backpack but the hearthstone goes to the vendor
     for (int16_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
     {
@@ -6580,6 +6593,9 @@ void BotMgr::sellAndRepair(Player& bot)
 
         // what a quest of the bot asks for or gave it
         if (sBotQuest.keepsItem(bot, item->getEntry()))
+            continue;
+
+        if (sBotSurvival.keepsItem(bot, *item, keptPotions))
             continue;
 
         if (const uint8_t kind = sBotFood.kindFor(bot, item->getEntry()); kind != 0)
