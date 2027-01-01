@@ -23,6 +23,7 @@
 
 #include "Object.hpp"
 
+#include <algorithm>
 #include <vector>
 #include "GameObjectDefines.hpp"
 #include "Management/Loot/Loot.hpp"
@@ -626,6 +627,15 @@ public:
 
         void Finish() { SpellID = 0; }
 
+        void Reset()
+        {
+            CasterGUID = 0;
+            TargetGUID = 0;
+            SpellID = 0;
+            CurrentMembers = 0;
+            std::fill(Members.begin(), Members.end(), 0);
+        }
+
         bool IsFinished()
         {
             if (SpellID == 0)
@@ -638,6 +648,9 @@ public:
     RitualStruct* GetRitual() const { return Ritual.get(); }
 
 private:
+    // an altar of the world has no summoner, the players who use it start the ritual themselves
+    void useAltar(Player* player);
+
     std::unique_ptr<RitualStruct> Ritual;
 };
 
