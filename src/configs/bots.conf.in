@@ -789,7 +789,9 @@
 #        left, and not while two others of its group are away from the door.
 #        In an instance nobody buys anything. A mage makes
 #        its own and hands some to the members of its group (see
-#        MageConjures). Food and drink a bot loots are kept.
+#        MageConjures). Every other member hands some of what it has more
+#        of than BuyAtCount to a member next to it that has nothing left.
+#        Food and drink a bot loots are kept.
 #        0: no bot uses food or drink. Then a resting bot only gets what the
 #        server gives a sitting player, and what FreeRestPercent gives.
 #        Default: 1

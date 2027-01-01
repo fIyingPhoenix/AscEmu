@@ -132,8 +132,9 @@ namespace Bots
         /// A mage that has run low makes its own. true: it casts, the step of the bot is used.
         bool conjureStep(Player& bot, BotState& state);
 
-        /// A mage of a group hands food and water to a member next to it that has none, and
-        /// walks the few steps to it. true: the step of the bot is used.
+        /// A mage of a group hands food and water to a member next to it that has little, any
+        /// other member some of what it can spare to one that has nothing, and walks the few
+        /// steps to it. true: the step of the bot is used.
         bool shareStep(Player& bot, BotState& state);
 
         /// A bot that is seen for the first time has the money of a character of its level:

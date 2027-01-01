@@ -845,8 +845,12 @@ uint32_t BotFood::give(Player& bot, Player& taker, bool drink)
 
 bool BotFood::shareStep(Player& bot, BotState& state)
 {
-    if (!m_isBuilt || !worldConfig.bots.eatAndDrink || !worldConfig.bots.mageConjures || bot.getClass() != MAGE || state.partyGuids.empty())
+    if (!m_isBuilt || !worldConfig.bots.eatAndDrink || state.partyGuids.empty())
         return false;
+
+    // A mage makes what it gives and gives to who has little. Everybody else gives of what it
+    // has more of than it needs, to a member that has nothing left: in an instance nobody buys.
+    const bool isMage = worldConfig.bots.mageConjures && bot.getClass() == MAGE;
 
     FoodState& food = state.food;
     const uint32_t now = Util::getMSTime();
@@ -887,14 +891,14 @@ bool BotFood::shareStep(Player& bot, BotState& state)
             if (bot.CalcDistance(member) > ShareWalkRange)
                 continue;
 
-            const uint32_t limit = worldConfig.bots.buyAtCount;
+            const uint32_t limit = isMage ? worldConfig.bots.buyAtCount : 1u;
             const bool lacksFood = worldConfig.bots.foodCount != 0 && countOf(*member, KindFood) < limit;
             const bool lacksDrink = worldConfig.bots.drinkCount != 0 && usesMana(*member) && countOf(*member, KindDrink) < limit;
             if (!lacksFood && !lacksDrink)
                 continue;
 
             // (the next time it conjures it makes more)
-            food.shareWanted = true;
+            food.shareWanted = isMage;
 
             uint32_t entry = 0;
             if (spareFor(bot, *member, true, entry) == 0 && spareFor(bot, *member, false, entry) == 0)
