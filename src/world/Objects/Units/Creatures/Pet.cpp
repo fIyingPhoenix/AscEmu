@@ -1989,7 +1989,7 @@ void Pet::die(Unit* pAttacker, uint32_t /*damage*/, [[maybe_unused]] uint32_t sp
         return;
 
     setDeathState(JUST_DIED);
-    getAIInterface()->enterEvadeMode();
+    getAIInterface()->enterEvadeMode(pAttacker);
 
     if (getChannelObjectGuid() != 0)
     {

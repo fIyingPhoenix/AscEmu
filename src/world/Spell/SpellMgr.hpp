@@ -153,6 +153,7 @@ private:
     void loadSpellCoefficientOverride();
     void loadSpellCustomOverride();
     void loadSpellAIThreat();
+    void mapRenumberedSpellEffects();
     void loadSpellEffectOverride();
     void loadSpellAreas();
     void loadSpellRequired();
