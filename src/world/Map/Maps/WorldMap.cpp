@@ -2002,6 +2002,9 @@ void WorldMap::onPlayerLeave(Player* plr)
         }
     });
 
+    if (InstanceScript* script = getScript())
+        script->OnPlayerLeave(plr);
+
     removeSession(plr->getSession());
     removePlayerFromMap(plr);
     factory_->detachFromWorld(plr);

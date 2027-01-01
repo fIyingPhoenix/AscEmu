@@ -53,6 +53,7 @@ public:
 
     // Area and AreaTrigger
     virtual void OnPlayerEnter(Player* /*pPlayer*/) {}
+    virtual void OnPlayerLeave(Player* /*player*/) {}   // the player is still on the map
     virtual void OnAreaTrigger(Player* /*pPlayer*/, uint32_t /*pAreaId*/) {}
     virtual void OnZoneChange(Player* /*pPlayer*/, uint32_t /*pNewZone*/, uint32_t /*pOldZone*/) {}
 
@@ -63,6 +64,8 @@ public:
 
     // Creature / GameObject - part of it is simple reimplementation for easier use Creature / GO < --- > Script
     virtual void OnCreatureDeath(Creature* /*pVictim*/, Unit* /*pKiller*/) {}
+    virtual void OnCreatureEnterCombat(Creature* /*creature*/, Unit* /*target*/) {}
+    virtual void OnCreatureLeaveCombat(Creature* /*creature*/) {}   // not called when the creature died
     virtual void OnCreaturePushToWorld(Creature* /*pCreature*/) {}
     virtual void OnGameObjectActivate(GameObject* /*pGameObject*/, Player* /*pPlayer*/) {}
     virtual void OnGameObjectPushToWorld(GameObject* /*pGameObject*/) {}

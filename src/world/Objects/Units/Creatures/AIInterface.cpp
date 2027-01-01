@@ -2807,6 +2807,8 @@ void AIInterface::eventEnterCombat(Unit* pUnit, uint32_t /*misc1*/)
 
             if (m_Unit->getWorldMap() && m_Unit->getWorldMap()->getScript())
             {
+                m_Unit->getWorldMap()->getScript()->OnCreatureEnterCombat(creature, pUnit);
+
                 // set encounter state = InProgress
                 uint32_t i = 0;
                 for (const auto& boss : m_Unit->getWorldMap()->getScript()->getBosses())
@@ -3001,6 +3003,9 @@ void AIInterface::eventLeaveCombat(Unit* /*pUnit*/, uint32_t /*misc1*/)
         dynamic_cast<Creature*>(m_Unit)->GetScript()->OnCombatStop(getUnit());
         dynamic_cast<Creature*>(m_Unit)->GetScript()->InitOrReset();
     }
+
+    if (m_Unit->IsInWorld() && m_Unit->isCreature() && m_Unit->isAlive() && m_Unit->getWorldMap() && m_Unit->getWorldMap()->getScript())
+        m_Unit->getWorldMap()->getScript()->OnCreatureLeaveCombat(static_cast<Creature*>(m_Unit));
 }
 
 void AIInterface::eventUnitDied(Unit* pUnit, uint32_t /*misc1*/)
