@@ -33,7 +33,10 @@ namespace AscEmu::Packets
             if (m_protocol.isWoD() || m_protocol.isMainlineAtLeast(WoW::Expansion::_Legion))
                 return internalDeserialise(packet);
 
-            return ManagedPacket::deserialise(packet);
+            if (packet.remaining() < (m_protocol.isClassic() ? 8u : m_minimum_size))
+                return false;
+
+            return internalDeserialise(packet);
         }
 
     protected:
@@ -52,7 +55,11 @@ namespace AscEmu::Packets
             if (m_protocol.expansion < WoW::Expansion::_Mop)
             {
                 uint64_t unpackedGuid;
-                packet >> unpackedGuid >> isClickOn;
+                packet >> unpackedGuid;
+                if (m_protocol.isClassic())
+                    isClickOn = 1;      // 1.x answers only when the summon is accepted
+                else
+                    packet >> isClickOn;
                 summonGuid.init(unpackedGuid);
                 return true;
             }
