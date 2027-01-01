@@ -105,6 +105,9 @@ protected:
     // creates the session of an authenticated account, shared by all login paths
     void completeAuthentication(uint32_t accountId, const std::string& accountName, std::string gmFlags, uint8_t accountFlags, const std::string& lang, uint32_t muted);
 
+    // the old session of the account did not end in time
+    void refuseWaitingLogin();
+
     //////////////////////////////////////////////////////////////////////////////////////////
     // used by LogonCommClient
 public:
@@ -140,6 +143,7 @@ private:
 
     ThreadSafeQueue<std::unique_ptr<WorldPacket>> m_queue;
     bool m_queued{false};
+    bool m_waitsForOldSession{false};
 
     uint32_t m_latency{0};
     bool m_nagleEanbled{false};
