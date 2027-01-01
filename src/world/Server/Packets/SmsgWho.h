@@ -207,7 +207,8 @@ namespace AscEmu::Packets
                     packet << uint32_t(player.level);
                     packet << uint32_t(player.classId);
                     packet << uint32_t(player.raceId);
-                    packet << uint8_t(player.gender);
+                    if (!m_protocol.isClassic())
+                        packet << uint8_t(player.gender);
                     packet << uint32_t(player.zoneId);
                 }
 
