@@ -310,6 +310,17 @@
 #        0: a bot is teleported to its place, as before.
 #        Default: 1
 #
+#    Roads
+#        1: on a long way on foot a bot follows the ground: around a mountain,
+#        through a pass, over a bridge and up with an elevator. For that the
+#        navigation tiles (mmaps) of the continents are read once after the
+#        start on a thread of their own, which takes about 15 seconds and
+#        keeps about 120 MB. Needs Pathfinding in world.conf. When no way on
+#        foot leads to a place, see TeleportFallback.
+#        0: a bot walks straight on and is teleported when it stands before
+#        a cliff, as before.
+#        Default: 1
+#
 #    WalkRange
 #        Yards up to which a bot goes on foot or on its mount and does not
 #        look for a flight master. Range 50 - 2000.
@@ -336,6 +347,7 @@
 ################################################################################
 
 <BotTravel PublicTransport      = "1"
+           Roads                = "1"
            WalkRange            = "300"
            TransportWaitSeconds = "420"
            TeleportFallback     = "1">

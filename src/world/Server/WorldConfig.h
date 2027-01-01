@@ -408,6 +408,7 @@ public:
 
         // how they get to a far place
         bool publicTransport;           // flight masters, boats, zeppelins and portals; off: a teleport
+        bool roads;                     // long ways on foot follow the ground, with elevators; off: straight on
         float walkRange;                // yards up to which a bot goes on foot or on its mount
         uint32_t transportWaitSeconds;  // seconds a bot waits at a dock before it gives up
         bool teleportFallback;          // no route: a teleport; off: the bot stays on its continent

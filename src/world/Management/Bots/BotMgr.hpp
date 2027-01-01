@@ -16,6 +16,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "BotSocial.hpp"
 #include "BotSurvival.hpp"
 #include "BotTravel.hpp"
+#include "BotWalk.hpp"
 #include "Platform/SymbolVisibility.hpp"
 #include "Utilities/LocationVector.hpp"
 
@@ -172,6 +173,9 @@ namespace Bots
 
         // the way to a far place, see BotTravel.hpp
         TravelState travel;
+
+        // the way on foot, see BotWalk.hpp
+        WalkState walk;
 
         // class play, see BotCombat.hpp
         SpellBook book;                     // the spells of the bot by what they do
@@ -444,6 +448,7 @@ namespace Bots
         Bots::SurvivalTotals survival;      // what they used to stay alive
         Bots::HumanTotals human;            // breaks, answered emotes, lines in a group
         Bots::DuelTotals duels;
+        Bots::WalkTotals walk;              // long ways on foot
         uint64_t questsAccepted = 0;        // quests the bots took from a giver
         uint64_t questsCompleted = 0;       // quests the bots handed in
         uint64_t questsAbandoned = 0;       // quests the bots gave up

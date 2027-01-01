@@ -701,6 +701,9 @@ uint32_t BotMgr::addBots(uint32_t count)
         else if (worldConfig.bots.publicTransport)
             s_travel.build(s_world);
 
+        if (s_world.isReady() && worldConfig.bots.roads)
+            sBotWalk.build();
+
         if (s_world.isReady())
             sBotAuction.build(s_world);
 
@@ -1326,6 +1329,7 @@ void BotMgr::shutdown()
 {
     sBotAuction.shutdown();
     sBotProfession.shutdown();
+    sBotWalk.shutdown();
 
     std::lock_guard<std::recursive_mutex> guard(m_mutex);
     m_stopped = true;
@@ -1511,6 +1515,10 @@ void BotMgr::update(uint32_t diff)
         sLogger.info("TestBots : {} bots, {} in world, kills {}, casts {}, looted items {}, looted copper {}, deaths {}, walks {}, flights {}, transport rides {}, portals {}, teleport fallbacks {}, finder joins {}, finder groups {}, finder dungeons {}, finder dungeons cleared {}, finder queued now {}",
             totals.bots, totals.inWorld, totals.kills, totals.casts, totals.lootedItems, totals.lootedCopper, totals.deaths, totals.walks,
             totals.flights, totals.transportRides, totals.portals, totals.teleportFallbacks, totals.finderJoins, totals.finderGroups, totals.finderDungeons, totals.finderCleared, totals.finderQueued);
+
+        if (m_realistic && worldConfig.bots.roads)
+            sLogger.info("TestBots : roads: ways found {}, no way {}, rides with an elevator {}, did not get ahead {}, given up {}",
+                totals.walk.routes, totals.walk.noWay, totals.walk.rides, totals.walk.stuck, totals.walk.givenUp);
 
         if (m_realistic && worldConfig.bots.auctionEnabled)
             sLogger.info("TestBots : auction house: auctions posted {}, auctions bought {}, mails taken {}", totals.auctionsPosted, totals.auctionsBought, totals.mailsTaken);
@@ -1816,6 +1824,7 @@ Totals BotMgr::getTotals() const
     totals.survival = sBotSurvival.getTotals();
     totals.human = sBotHuman.getTotals();
     totals.duels = sBotDuel.getTotals();
+    totals.walk = sBotWalk.getTotals();
 
     const ProfessionTotals profession = sBotProfession.getTotals();
     totals.nodesGathered = profession.gathered;
@@ -5963,9 +5972,34 @@ bool BotMgr::travelStep(Player& bot, BotState& state, LocationVector const& targ
         return true;
 
     if (!bot.movespline->Finalized() || state.moveTimer != 0 || bot.isCastingSpell())
+    {
+        BotWalk::keep(state.walk);
         return false;
+    }
 
     state.moveTimer = 400;
+
+    // along the roads, where they are known
+    if (worldConfig.bots.roads)
+    {
+        switch (sBotWalk.step(bot, state.walk, target, MoveIdTravel))
+        {
+            case WalkStep::Busy:
+                return false;
+            case WalkStep::Blocked:
+            {
+                // no way on foot leads there (as if by flight master)
+                if (!worldConfig.bots.teleportFallback)
+                    break;
+
+                setMounted(bot, state, false);
+                bot.teleport(target, bot.getWorldMap());
+                return false;
+            }
+            default:
+                break;
+        }
+    }
 
     const float step = std::min(distance, 35.0f);
     const float x = own.x + (target.x - own.x) / distance * step;
