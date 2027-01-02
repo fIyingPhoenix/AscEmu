@@ -416,6 +416,11 @@ public:
         bool roads;                     // long ways on foot follow the ground, with elevators; off: straight on
         float walkRange;                // yards up to which a bot goes on foot or on its mount
         uint32_t transportWaitSeconds;  // seconds a bot waits at a dock before it gives up
+        uint32_t walkSteerAfter;        // ms without getting ahead on foot until a bot steps to the side
+        uint32_t walkReplanAfter;       // ... looks for the way again
+        uint32_t walkAvoidAfter;        // ... takes another way
+        uint32_t walkRetreatAfter;      // ... goes back a little
+        uint32_t walkMaxRecoveries;     // tries for one place before it is given up for a while
         bool teleportFallback;          // no route: a teleport; off: the bot stays on its continent
 
         // the dungeon finder

@@ -9,6 +9,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include <atomic>
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 class Player;
@@ -65,6 +66,7 @@ namespace Bots
     struct TravelState
     {
         TravelStage stage = TravelStage::None;
+        bool isWayClosed = false;           // the walk to walkTarget was given up, see BotWalk
         bool walkOnly = false;              // a flight did not work: this journey goes on foot
         uint8_t tries = 0;
         uint16_t nodeFrom = 0;              // flight: indexes of the nodes
@@ -88,6 +90,8 @@ namespace Bots
         /// One step of the journey of a bot to a place (map thread, with the decisions of the
         /// bot). elapsed: ms since the last step.
         TravelStep step(Player& bot, TravelState& travel, uint32_t teamBit, uint32_t destMap, LocationVector const& dest, uint32_t elapsed);
+
+        [[nodiscard]] static std::string_view nameOf(TravelStage stage);
 
         [[nodiscard]] bool isActive(TravelState const& travel) const { return travel.stage != TravelStage::None; }
 

@@ -43,6 +43,8 @@ namespace
     constexpr float SteepCost = 10.0f;          // (as the path finder of the core counts it)
     constexpr float StepCost = 30.0f;           // yards a step counts as
     constexpr float RideCost = 200.0f;          // ... and an elevator
+    constexpr float AvoidCost = 400.0f;         // ... and a place where a bot did not get through
+    constexpr float AvoidRange = 6.0f;          // yards around it
 
     // What is left in a straight line counts more than what is walked: the way found is a few
     // percent longer than the best one, and found several times faster.
@@ -949,7 +951,7 @@ void BotRoutes::blockStep(uint32_t mapId, LocationVector const& place)
 // The cheapest way from gate to gate. What is left in a straight line is the estimate, so the
 // search looks toward the goal first. A patch is followed further from the few best ways into
 // it: a wide one has dozens of gates, and every way in times every way out is too much.
-RoadReach BotRoutes::find(uint32_t mapId, LocationVector const& from, LocationVector const& to, std::vector<RouteLeg>& legs)
+RoadReach BotRoutes::find(uint32_t mapId, LocationVector const& from, LocationVector const& to, std::vector<RouteLeg>& legs, std::span<LocationVector const> avoided)
 {
     legs.clear();
 
@@ -1096,6 +1098,12 @@ RoadReach BotRoutes::find(uint32_t mapId, LocationVector const& from, LocationVe
                 cost += StepCost;
             else if (kind == RouteKind::Ride)
                 cost += RideCost;
+
+            for (LocationVector const& place : avoided)
+            {
+                if (distanceOf(gate.place, Point{ place.y, place.z, place.x }) < AvoidRange)
+                    cost += AvoidCost;
+            }
 
             const auto [itr, isNew] = gateCost.try_emplace(i, cost);
             if (!isNew)

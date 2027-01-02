@@ -13,6 +13,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include <list>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -94,7 +95,8 @@ namespace Bots
 
         /// The way from one place to another, without its two ends. Empty and Yes: both on the
         /// same patch. A place on loose ground (a tent, a cart) is reached from the ground beside it.
-        RoadReach find(uint32_t mapId, LocationVector const& from, LocationVector const& to, std::vector<RouteLeg>& legs);
+        /// `avoided`: places that are only passed when everything else is much longer.
+        RoadReach find(uint32_t mapId, LocationVector const& from, LocationVector const& to, std::vector<RouteLeg>& legs, std::span<LocationVector const> avoided = {});
 
         /// Something stands in a step: it is not used again in this run of the server.
         void blockStep(uint32_t mapId, LocationVector const& place);

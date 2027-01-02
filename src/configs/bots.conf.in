@@ -370,6 +370,20 @@
 #        minutes. Range 60 - 1800.
 #        Default: 420
 #
+#    SteerAfter, ReplanAfter, AvoidAfter, RetreatAfter
+#        Milliseconds after which a bot that does not get nearer to its place
+#        on foot does something about it: a step to the side, a new look for
+#        the way, another way than the one it stands at, and back to where it
+#        last got ahead. A bot that walks to and fro does not get nearer
+#        either. Fights, casts, rests and elevators do not count.
+#        Default: 2000, 5000, 10000, 20000
+#
+#    MaxRecoveries
+#        Tries for one place, without the steps to the side. After that the
+#        bot gives the place up, for a minute the first time and up to half an
+#        hour later, and does something else. Range 1 - 50.
+#        Default: 5
+#
 #    TeleportFallback
 #        What a bot does when there is no way to its place for its side and
 #        level, when its ship does not come or when a journey takes longer
@@ -388,6 +402,11 @@
            Roads                = "1"
            WalkRange            = "300"
            TransportWaitSeconds = "420"
+           SteerAfter           = "2000"
+           ReplanAfter          = "5000"
+           AvoidAfter           = "10000"
+           RetreatAfter         = "20000"
+           MaxRecoveries        = "5"
            TeleportFallback     = "1">
 
 ################################################################################

@@ -575,6 +575,37 @@ namespace Bots
     //////////////////////////////////////////////////////////////////////////////////////////
     // Map thread: the journey of a bot
 
+    std::string_view BotTravel::nameOf(TravelStage stage)
+    {
+        switch (stage)
+        {
+            case TravelStage::WalkToDest:
+                return "on the last stretch";
+            case TravelStage::WalkToMaster:
+                return "on the way to a flight master";
+            case TravelStage::AskFlight:
+                return "asks for a flight";
+            case TravelStage::Flying:
+                return "flies";
+            case TravelStage::WalkToDock:
+                return "on the way to a dock";
+            case TravelStage::WaitShip:
+                return "waits for its ship";
+            case TravelStage::Boarding:
+                return "goes on board";
+            case TravelStage::Riding:
+                return "on a ship";
+            case TravelStage::Leaving:
+                return "leaves the ship";
+            case TravelStage::WalkToPortal:
+                return "on the way to a portal";
+            case TravelStage::AskPortal:
+                return "walks into a portal";
+            default:
+                return "decides";
+        }
+    }
+
     void BotTravel::setStage(TravelState& travel, TravelStage stage) const
     {
         travel.stage = stage;
@@ -684,6 +715,19 @@ namespace Bots
         const bool flying = bot.isOnTaxi() || bot.isInFlight();
         if (travel.journeyTime > JourneyLimit && !flying && (worldConfig.bots.teleportFallback || bot.GetTransport() == nullptr))
             return giveUp(travel);
+
+        // No way on foot to where it wanted to go. Without the flight master it goes all the way
+        // on foot, for everything else there is no other way.
+        if (travel.isWayClosed)
+        {
+            travel.isWayClosed = false;
+            if (travel.stage != TravelStage::WalkToMaster)
+                return giveUp(travel);
+
+            travel.walkOnly = true;
+            setStage(travel, TravelStage::None);
+            return TravelStep::Busy;
+        }
 
         Link const* link = travel.link < m_links.size() ? &m_links[travel.link] : nullptr;
         const LocationVector own = bot.GetPosition();

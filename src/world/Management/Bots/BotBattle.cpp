@@ -698,7 +698,7 @@ void BotBattle::moveTo(Player& bot, BotState& state, LocationVector const& place
 {
     if (!bot.movespline->Finalized() || state.moveTimer != 0)
     {
-        BotWalk::keep(state.walk);
+        BotWalk::keep(bot, state.walk);
         return;
     }
 
@@ -711,7 +711,7 @@ void BotBattle::moveTo(Player& bot, BotState& state, LocationVector const& place
     state.moveTimer = 400;
     sBotMgr.setSitting(bot, state, false);
 
-    if (worldConfig.bots.roads && sBotWalk.step(bot, state.walk, place, MoveIdBattle) == WalkStep::Busy)
+    if (sBotWalk.step(bot, state.walk, place, MoveIdBattle) == WalkStep::Busy)
         return;
 
     if (BotWalk::walkToward(bot, place, MoveIdBattle))

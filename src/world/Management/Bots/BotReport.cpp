@@ -134,6 +134,17 @@ std::vector<std::string> BotMgr::describeBotFully(Player& bot, BotState const& s
     if (state.hasHome)
         lines.push_back(fmt::format("hunting ground at {}, {:.0f} yards away", placeText(state.home), bot.GetPosition().getExactDist(state.home)));
 
+    WalkState const& walk = state.walk;
+    if (walk.hasGoal)
+    {
+        lines.push_back(fmt::format("walks to {}, {:.0f} yards left, {} of {} gates, {}, without getting ahead for {} ms, {} recoveries", placeText(walk.goal),
+            BotWalk::getRemaining(bot, walk, walk.goal), walk.leg, walk.legs.size(), walk.isOnRoad ? "on a known road" : "no road known", walk.watch.getStall(), walk.watch.getRecoveries()));
+    }
+    if (state.travel.stage != TravelStage::None)
+        lines.push_back(fmt::format("journey: {} for {} s, {} s in all", BotTravel::nameOf(state.travel.stage), state.travel.stageTime / 1000, state.travel.journeyTime / 1000));
+    if (walk.failed.size() != 0)
+        lines.push_back(fmt::format("places given up {}, the last one: {}", walk.failed.size(), BotWalk::nameOf(walk.failed.getLastFailure())));
+
     for (uint32_t i = 0; i < state.quest.heldCount; ++i)
         lines.push_back(fmt::format("quest {}, progress {}, failed to hand in {} times", state.quest.held[i].questId, state.quest.held[i].progress, state.quest.held[i].failures));
 

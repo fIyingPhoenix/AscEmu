@@ -643,6 +643,11 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.roads = file.getBoolDefault("BotTravel", "Roads", true);
         bots.walkRange = std::clamp(file.getFloatDefault("BotTravel", "WalkRange", 300.0f), 50.0f, 2000.0f);
         bots.transportWaitSeconds = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotTravel", "TransportWaitSeconds", 420), 60, 1800));
+        bots.walkSteerAfter = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotTravel", "SteerAfter", 2000), 500, 60000));
+        bots.walkReplanAfter = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotTravel", "ReplanAfter", 5000), 500, 60000));
+        bots.walkAvoidAfter = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotTravel", "AvoidAfter", 10000), 500, 120000));
+        bots.walkRetreatAfter = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotTravel", "RetreatAfter", 20000), 500, 300000));
+        bots.walkMaxRecoveries = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotTravel", "MaxRecoveries", 5), 1, 50));
         bots.teleportFallback = file.getBoolDefault("BotTravel", "TeleportFallback", true);
 
         bots.finderEnabled = file.getBoolDefault("BotDungeonFinder", "Enabled", true);

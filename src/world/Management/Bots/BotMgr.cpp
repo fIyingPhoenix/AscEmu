@@ -107,6 +107,7 @@ namespace
 
     constexpr uint32_t HearthDelay = 2000;        // ms after the cast in which the teleport has to come
     constexpr float HearthArrival = 200.0f;        // yards from its home within which a hearthstone has worked
+    constexpr float ArriveHeight = 15.0f;          // yards above or below a place: another floor
     constexpr float MountDistance = 80.0f;         // yards below which it is not worth to mount
     constexpr uint32_t MountDisplay = 2404;        // a brown horse
     constexpr uint32_t HearthstoneEntry = 6948;
@@ -1528,8 +1529,13 @@ void BotMgr::update(uint32_t diff)
                 totals.upkeep.mounted, totals.upkeep.bags, totals.upkeep.repairTrips, totals.upkeep.hearthstones);
 
         if (m_realistic && worldConfig.bots.roads)
-            sLogger.info("TestBots : roads: ways found {}, no way {}, rides with an elevator {}, did not get ahead {}, given up {}",
-                totals.walk.routes, totals.walk.noWay, totals.walk.rides, totals.walk.stuck, totals.walk.givenUp);
+            sLogger.info("TestBots : roads: ways found {}, no way {}, rides with an elevator {}, {} us for a search, the longest {} us",
+                totals.walk.routes, totals.walk.noWay, totals.walk.rides, totals.walk.planMicroseconds / std::max<uint64_t>(1, totals.walk.routes + totals.walk.noWay), totals.walk.slowestPlan);
+
+        if (m_realistic)
+            sLogger.info("TestBots : walks: begun {}, arrived {} in {} s (expected {} s) | did not get ahead: to the side {}, way again {}, other way {}, back {} | given up: stood {}, walked around {}, took too long {}",
+                totals.walk.walks, totals.walk.arrived, totals.walk.actualSeconds, totals.walk.expectedSeconds, totals.walk.steered, totals.walk.replanned, totals.walk.avoided, totals.walk.retreated,
+                totals.walk.standing, totals.walk.circling, totals.walk.tooLong);
 
         if (m_realistic && worldConfig.bots.auctionEnabled)
             sLogger.info("TestBots : auction house: auctions posted {}, auctions bought {}, mails taken {}", totals.auctionsPosted, totals.auctionsBought, totals.mailsTaken);
@@ -1806,7 +1812,7 @@ Totals BotMgr::getTotals() const
     totals.flights = s_travel.flights();
     totals.transportRides = s_travel.rides();
     totals.portals = s_travel.portals();
-    totals.teleportFallbacks = s_travel.fallbacks();
+    totals.teleportFallbacks = s_travel.fallbacks() + m_rescues.load();
 
     const FinderTotals finder = sBotDungeonFinder.getTotals();
     totals.finderJoins = finder.joins;
@@ -2637,11 +2643,18 @@ bool BotMgr::handleDeath(Player& bot, BotState& state, uint32_t thinkTime)
 
     travelStep(bot, state, corpse);
 
+    // no way for the ghost (over water, into a building): as after the longest time for the way
+    if (BotWalk::isClosed(state.walk, bot.GetMapId(), corpse) && !worldConfig.bots.teleportFallback)
+    {
+        bot.setResurrect();
+        return true;
+    }
+
     // a ghost that does not get ahead is put next to its corpse
     state.ghostStuckTimer += thinkTime;
     if (state.ghostStuckTimer >= 8000)
     {
-        if (distance2d(bot.GetPosition(), state.ghostLastPos) < 5.0f)
+        if (worldConfig.bots.teleportFallback && distance2d(bot.GetPosition(), state.ghostLastPos) < 5.0f)
             bot.teleport(corpse, bot.getWorldMap());
 
         state.ghostLastPos = bot.GetPosition();
@@ -2844,7 +2857,25 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
         rideTo(bot, state, state.travelTarget);
 
         if (!travelStep(bot, state, state.travelTarget))
+        {
+            // No way there: it goes on with something else where it is. Its next plan leaves
+            // the place out as long as it is closed.
+            if (!BotWalk::isClosed(state.walk, bot.GetMapId(), state.travelTarget))
+                return;
+
+            if (state.food.soloTrip)
+            {
+                state.food.soloTrip = false;
+                sBotFood.noteNoTown(state);
+                sBotFood.noteTripGivenUp();
+            }
+            state.errand = 0;
+            state.travelling = false;
+            setMounted(bot, state, false);
+            state.home = bot.GetPosition();
+            state.groundSince = 0;
             return;
+        }
 
         state.travelling = false;
         setMounted(bot, state, false);
@@ -2984,6 +3015,11 @@ void BotMgr::updateCity(Player& bot, BotState& state)
             state.idleTimer = 15000 + Util::getRandomUInt(75000);
             if (Util::getRandomUInt(4) == 0)
                 setSitting(bot, state, true);
+        }
+        else if (BotWalk::isClosed(state.walk, bot.GetMapId(), state.travelTarget))
+        {
+            state.travelling = false;
+            state.idleTimer = 5000;
         }
         return;
     }
@@ -6017,6 +6053,7 @@ void BotMgr::goHome(Player& bot, BotState& state, uint32_t thinkTime)
         {
             rideTo(bot, state, state.travel.walkTarget);
             travelStep(bot, state, state.travel.walkTarget);
+            state.travel.isWayClosed = !worldConfig.bots.teleportFallback && BotWalk::isClosed(state.walk, bot.GetMapId(), state.travel.walkTarget);
             break;
         }
         case TravelStep::Portal:
@@ -6075,62 +6112,37 @@ bool BotMgr::walkToDoor(Player& bot, BotState& state, uint32_t thinkTime)
         return true;
 
     state.doorTimer += thinkTime;
-    return travelStep(bot, state, plan.dungeonDoor);
+    return travelStep(bot, state, plan.dungeonDoor) || BotWalk::isClosed(state.walk, bot.GetMapId(), plan.dungeonDoor);
 }
 
 bool BotMgr::travelStep(Player& bot, BotState& state, LocationVector const& target)
 {
+    // (right below it, on another floor, it is not there)
     const LocationVector own = bot.GetPosition();
-    const float distance = distance2d(own, target);
-    if (distance < 8.0f)
+    if (distance2d(own, target) < 8.0f && std::fabs(own.z - target.z) < ArriveHeight)
+    {
+        sBotWalk.arrive(bot, state.walk, target);
         return true;
+    }
 
     if (!bot.movespline->Finalized() || state.moveTimer != 0 || bot.isCastingSpell())
     {
-        BotWalk::keep(state.walk);
+        BotWalk::keep(bot, state.walk);
         return false;
     }
 
     state.moveTimer = 400;
 
-    // along the roads, where they are known
-    if (worldConfig.bots.roads)
+    // The place is given up. A bot is not put there to get it free, unless the owner of the
+    // server wants it: the callers look with BotWalk::isClosed() and do something else.
+    if (sBotWalk.step(bot, state.walk, target, MoveIdTravel) == WalkStep::Blocked && worldConfig.bots.teleportFallback)
     {
-        switch (sBotWalk.step(bot, state.walk, target, MoveIdTravel))
-        {
-            case WalkStep::Busy:
-                return false;
-            case WalkStep::Blocked:
-            {
-                // no way on foot leads there (as if by flight master)
-                if (!worldConfig.bots.teleportFallback)
-                    break;
-
-                setMounted(bot, state, false);
-                bot.teleport(target, bot.getWorldMap());
-                return false;
-            }
-            default:
-                break;
-        }
-    }
-
-    const float step = std::min(distance, 35.0f);
-    const float x = own.x + (target.x - own.x) / distance * step;
-    const float y = own.y + (target.y - own.y) / distance * step;
-
-    // the ground at the next step, searched from above the head
-    const float ground = bot.getMapHeight(LocationVector(x, y, own.z + 12.0f, 0.0f));
-
-    // no ground, a cliff or a wall of rock: this stretch is not walked (as if by flight master)
-    if (ground < -5000.0f || std::fabs(ground - own.z) > 30.0f)
-    {
+        sLogger.debug("TestBots : {} is put at {:.0f} {:.0f} {:.0f}, it found no way there", bot.getName(), target.x, target.y, target.z);
+        ++m_rescues;
         setMounted(bot, state, false);
         bot.teleport(target, bot.getWorldMap());
-        return false;
     }
 
-    bot.getMovementManager()->movePoint(MoveIdTravel, x, y, ground, true);
     return false;
 }
 
@@ -6655,7 +6667,13 @@ bool BotMgr::foodTrip(Player& bot, BotState& state)
 
     rideTo(bot, state, target);
     if (!travelStep(bot, state, target))
+    {
+        // no way there, or none back: see above
+        if (BotWalk::isClosed(state.walk, bot.GetMapId(), target))
+            food.tripUntil = now;
+
         return true;
+    }
 
     setMounted(bot, state, false);
 

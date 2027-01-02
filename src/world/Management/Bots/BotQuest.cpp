@@ -1134,7 +1134,7 @@ bool BotQuest::searchGiver(Player& bot, BotState const& state, uint32_t& giverIn
                 if (found && distance >= nearest)
                     continue;
 
-                if (isWayDangerous(bot, state, giver.pos))
+                if (BotWalk::isClosed(state.walk, mapId, giver.pos) || isWayDangerous(bot, state, giver.pos))
                     continue;
 
                 for (const uint32_t planIndex : giver.plans)
@@ -1273,6 +1273,11 @@ bool BotQuest::step(Player& bot, BotState& state)
         QuestPlan const& plan = m_plans[quest.held[current].planIndex];
         quest.atSite = false;
         quest.hasGiver = false;
+
+        // (no way to it just now: it hunts on where it is)
+        if (BotWalk::isClosed(state.walk, plan.finisherMap, plan.finisherPos))
+            return false;
+
         if (goTo(bot, state, plan.finisherMap, plan.finisherPos))
             queueTask(bot, quest, Task::Complete, current, now);
 
@@ -1316,6 +1321,9 @@ bool BotQuest::step(Player& bot, BotState& state)
         else
             quest.nextSearchAt = now + SearchPause + Util::getRandomUInt(SearchPause);
     }
+
+    if (quest.hasGiver && BotWalk::isClosed(state.walk, m_givers[quest.giverIndex].mapId, m_givers[quest.giverIndex].pos))
+        quest.hasGiver = false;
 
     if (quest.hasGiver)
     {
@@ -1370,7 +1378,8 @@ bool BotQuest::work(Player& bot, BotState& state, uint32_t now)
     {
         for (uint32_t i = 0; i < goal->siteCount; ++i)
         {
-            if (!isWayDangerous(bot, state, m_sites[goal->firstSite + (quest.siteCursor + i) % goal->siteCount]))
+            LocationVector const& other = m_sites[goal->firstSite + (quest.siteCursor + i) % goal->siteCount];
+            if (!BotWalk::isClosed(state.walk, mapId, other) && !isWayDangerous(bot, state, other))
             {
                 quest.siteCursor += i;
                 break;
@@ -1379,6 +1388,12 @@ bool BotQuest::work(Player& bot, BotState& state, uint32_t now)
     }
 
     LocationVector const& site = m_sites[goal->firstSite + quest.siteCursor % goal->siteCount];
+
+    if (BotWalk::isClosed(state.walk, mapId, site))
+    {
+        quest.atSite = false;
+        return false;
+    }
 
     if (goal->kind == GoalKind::Explore)
     {

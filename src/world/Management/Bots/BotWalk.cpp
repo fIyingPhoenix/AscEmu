@@ -5,6 +5,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "BotWalk.hpp"
 
+#include "Logging/Logger.hpp"
 #include "Management/TransporterHandler.hpp"
 #include "Movement/MovementManager.h"
 #include "Movement/PathGenerator.h"
@@ -20,6 +21,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Utilities/Util.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <utility>
 
@@ -35,13 +37,19 @@ namespace
     constexpr float EdgeReached = 3.0f;         // ... to a step or an elevator
     constexpr float GateHeight = 12.0f;
     constexpr float StretchLength = 150.0f;     // yards of one order to move: the path finder of the core ends at 290
-    constexpr float AheadRange = 8.0f;          // yards a bot moves to have got ahead
+    constexpr float OpenStep = 35.0f;           // ... where the server has no navigation tiles at all
+    constexpr float OpenHeight = 30.0f;         // yards the ground may rise or fall on it
 
-    constexpr uint32_t StuckTime = 15000;       // ms without getting ahead
-    constexpr uint32_t PauseTime = 5000;        // ms without a step after which a walk begins anew
-    constexpr uint32_t RetryTime = 60000;       // ms until a way is looked for again that was not found
-    constexpr uint32_t UnknownTime = 10000;     // ... and when the bot stood on no ground
-    constexpr uint8_t MaxFailures = 3;
+    constexpr uint32_t PauseTime = 5000;        // ms without a look after which a walk was interrupted
+    constexpr uint32_t UnknownTime = 10000;     // ms until the way is looked for again, when the bot stood on no ground
+    constexpr uint32_t OrderPause = 1500;       // ms until the next try to move, when there was no path
+
+    constexpr float SideStep = 5.0f;            // yards to the side, when it does not get ahead
+    constexpr float SideHeight = 3.0f;
+    constexpr uint32_t RetreatTime = 8000;      // ms for the way back to where it last got ahead
+    constexpr float RetreatReached = 4.0f;
+    constexpr size_t MaxAvoided = 4;
+    constexpr float AvoidRange = 60.0f;         // yards to a gate that can be the reason
 
     constexpr uint32_t RideLimit = 120000;      // ms from the first step at an elevator to the last
     constexpr uint32_t BoardTime = 3000;        // ms the platform still has to stand when a bot walks onto it
@@ -64,6 +72,45 @@ namespace
     float flatDistance(LocationVector const& left, LocationVector const& right)
     {
         return std::hypot(left.x - right.x, left.y - right.y);
+    }
+
+    float distanceTo(LocationVector const& own, NavPoint const& place)
+    {
+        return own.getExactDist(LocationVector(place.x, place.y, place.z, 0.0f));
+    }
+
+    NavPoint pointOf(LocationVector const& place)
+    {
+        return { place.x, place.y, place.z };
+    }
+
+    WatchRules rulesOf()
+    {
+        WatchRules rules;
+        rules.steerAfter = worldConfig.bots.walkSteerAfter;
+        rules.replanAfter = worldConfig.bots.walkReplanAfter;
+        rules.avoidAfter = worldConfig.bots.walkAvoidAfter;
+        rules.retreatAfter = worldConfig.bots.walkRetreatAfter;
+        rules.maxRecoveries = static_cast<uint8_t>(worldConfig.bots.walkMaxRecoveries);
+        return rules;
+    }
+
+    float remainingOf(WalkState const& walk, LocationVector const& own)
+    {
+        if (walk.isOnRoad && walk.leg < walk.legs.size())
+            return own.getExactDist(walk.legs[walk.leg].to) + walk.lengths[walk.leg];
+
+        return own.getExactDist(walk.target);
+    }
+
+    /// One look whether the bot gets ahead. After a fight or a rest that time does not count.
+    WalkAdvice look(Player& bot, WalkState& walk, uint32_t now)
+    {
+        const LocationVector own = bot.GetPosition();
+        const uint32_t passed = walk.watchedAt != 0 ? now - walk.watchedAt : 0;
+        walk.watchedAt = stamp(now);
+        walk.mark = own;
+        return walk.watch.update(pointOf(own), remainingOf(walk, own), passed < PauseTime ? passed : 0, rulesOf());
     }
 
     /// The height of a platform at a time, over the place it was put at. The clients move it
@@ -161,85 +208,283 @@ void BotWalk::shutdown()
     sBotRoutes.stop();
 }
 
-void BotWalk::keep(WalkState& walk)
+void BotWalk::keep(Player& bot, WalkState& walk)
 {
-    if (walk.isPlanned)
-        walk.steppedAt = stamp(Util::getMSTime());
+    if (!walk.isPlanned)
+        return;
+
+    // (a cast, an elevator and the way back are no walk to the goal)
+    const uint32_t now = Util::getMSTime();
+    if (bot.isCastingSpell() || walk.ride != RideStage::None || walk.retreatUntil != 0)
+    {
+        walk.watchedAt = stamp(now);
+        return;
+    }
+
+    walk.advice = std::max(walk.advice, look(bot, walk, now));
 }
 
-RoadReach BotWalk::plan(Player& bot, WalkState& walk, LocationVector const& target, uint32_t now)
+bool BotWalk::isClosed(WalkState const& walk, uint32_t mapId, LocationVector const& place)
+{
+    return walk.failed.isClosed(mapId, pointOf(place), Util::getMSTime());
+}
+
+float BotWalk::getRemaining(Player const& bot, WalkState const& walk, LocationVector const& target)
+{
+    const LocationVector own = bot.GetPosition();
+    const bool isSameGoal = walk.isPlanned && walk.mapId == bot.GetMapId() && flatDistance(walk.goal, target) <= GoalMoved;
+    return isSameGoal ? remainingOf(walk, own) : own.getExactDist(target);
+}
+
+std::string_view BotWalk::nameOf(WalkFailure failure)
+{
+    switch (failure)
+    {
+        case WalkFailure::NoRoute:
+            return "no way on foot";
+        case WalkFailure::Standing:
+            return "did not move";
+        case WalkFailure::Circling:
+            return "walked around at the same places";
+        case WalkFailure::TooLong:
+            return "took too long";
+        default:
+            return "none";
+    }
+}
+
+void BotWalk::arrive(Player& bot, WalkState& walk, LocationVector const& target)
+{
+    walk.failed.remove(bot.GetMapId(), pointOf(target));
+    if (!walk.hasGoal || walk.mapId != bot.GetMapId() || flatDistance(walk.goal, target) > GoalMoved)
+        return;
+
+    ++m_arrived;
+    m_expectedSeconds += walk.expectedTime / 1000;
+    m_actualSeconds += (Util::getMSTime() - walk.startedAt) / 1000;
+    walk.hasGoal = false;
+    walk.isPlanned = false;
+}
+
+RoadReach BotWalk::plan(Player& bot, WalkState& walk, uint32_t now)
 {
     walk.leg = 0;
     walk.ride = RideStage::None;
-    walk.isPlanned = false;
-    walk.mapId = bot.GetMapId();
-    walk.goal = target;
+    walk.isPlanned = true;
+    walk.isOnRoad = false;
+    walk.replanAt = 0;
+    walk.retreatUntil = 0;
+    walk.advice = WalkAdvice::GoOn;
+    walk.legs.clear();
+    walk.lengths.clear();
     walk.mark = bot.GetPosition();
-    walk.markedAt = stamp(now);
-    walk.retryAt = 0;
 
-    const RoadReach reach = sBotRoutes.find(bot.GetMapId(), bot.GetPosition(), target, walk.legs);
+    RoadReach reach = RoadReach::Unknown;
+    if (worldConfig.bots.roads && sBotRoutes.isReady())
+    {
+        const auto begun = std::chrono::steady_clock::now();
+        reach = sBotRoutes.find(bot.GetMapId(), bot.GetPosition(), walk.target, walk.legs, walk.avoided);
+        const auto took = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - begun).count());
+
+        m_planMicroseconds += took;
+        uint64_t slowest = m_slowestPlan.load();
+        while (took > slowest && !m_slowestPlan.compare_exchange_weak(slowest, took))
+        {
+        }
+    }
+
     if (reach == RoadReach::Yes)
     {
         ++m_routes;
-        walk.isPlanned = true;
-        return reach;
+        walk.isOnRoad = true;
+        walk.lengths.resize(walk.legs.size());
+        float length = 0.0f;
+        LocationVector next = walk.target;
+        for (size_t i = walk.legs.size(); i-- > 0;)
+        {
+            length += walk.legs[i].exit.getExactDist(next);
+            walk.lengths[i] = length;
+            length += walk.legs[i].to.getExactDist(walk.legs[i].exit);
+            next = walk.legs[i].to;
+        }
+    }
+    else if (reach == RoadReach::No)
+    {
+        ++m_noWay;
+    }
+    else
+    {
+        // (not on any ground: that may be another place in a moment)
+        walk.replanAt = stamp(now + UnknownTime);
     }
 
-    // (not on any ground: that may be another place in a moment)
-    walk.retryAt = stamp(now + (reach == RoadReach::No ? RetryTime : UnknownTime));
-    if (reach == RoadReach::No)
-        ++m_noWay;
     return reach;
 }
 
-// The bot stands where it stood. First it looks for another way from here, a step it could
-// not take is not used again by any bot.
-WalkStep BotWalk::fail(Player& bot, WalkState& walk, uint32_t now)
+WalkStep BotWalk::begin(Player& bot, WalkState& walk, uint32_t now)
 {
-    ++m_stuck;
-    if (walk.leg < walk.legs.size() && walk.legs[walk.leg].kind == RouteKind::Step)
-        sBotRoutes.blockStep(walk.mapId, walk.legs[walk.leg].to);
+    ++m_walks;
+    walk.hasGoal = true;
+    walk.mapId = bot.GetMapId();
+    walk.goal = walk.target;
+    walk.avoided.clear();
+    walk.rideAt = 0;
+    walk.orderAt = 0;
+    walk.startedAt = now;
+    walk.watchedAt = stamp(now);
 
-    const LocationVector goal = walk.goal;
-    if (++walk.failures < MaxFailures && plan(bot, walk, goal, now) == RoadReach::Yes)
-        return WalkStep::Busy;
+    if (plan(bot, walk, now) == RoadReach::No)
+        return close(bot, walk, WalkFailure::NoRoute, now);
 
-    ++m_givenUp;
+    TravelClock clock;
+    clock.walkSpeed = bot.getSpeedRate(TYPE_RUN, true);
+    const float remaining = remainingOf(walk, bot.GetPosition());
+    walk.expectedTime = clock.walkTime(remaining);
+    walk.watch.start(remaining, walk.expectedTime);
+    return WalkStep::Busy;
+}
+
+WalkStep BotWalk::close(Player& bot, WalkState& walk, WalkFailure failure, uint32_t now)
+{
+    switch (failure)
+    {
+        case WalkFailure::Standing:
+            ++m_standing;
+            break;
+        case WalkFailure::Circling:
+            ++m_circling;
+            break;
+        case WalkFailure::TooLong:
+            ++m_tooLong;
+            break;
+        default:
+            break;
+    }
+
+    const uint32_t pause = walk.failed.add(walk.mapId, pointOf(walk.goal), failure, now);
+    sLogger.debug("TestBots : {} gives up the way to {:.0f} {:.0f} {:.0f} on map {} for {} s: {}", bot.getName(), walk.goal.x, walk.goal.y, walk.goal.z, walk.mapId, pause / 1000, nameOf(failure));
+
+    walk.hasGoal = false;
     walk.isPlanned = false;
-    walk.failures = 0;
+    walk.retreatUntil = 0;
     walk.ride = RideStage::None;
-    walk.retryAt = stamp(now + RetryTime);
+    walk.avoided.clear();
     return WalkStep::Blocked;
+}
+
+// The way ends here: an elevator that does not come, a step something stands in.
+WalkStep BotWalk::fail(Player& bot, WalkState& walk, uint32_t moveId, uint32_t now)
+{
+    return follow(bot, walk, walk.watch.fail(rulesOf()), moveId, now);
+}
+
+// What a bot does that does not get ahead.
+WalkStep BotWalk::follow(Player& bot, WalkState& walk, WalkAdvice advice, uint32_t moveId, uint32_t now)
+{
+    const LocationVector own = bot.GetPosition();
+    const bool hasLeg = walk.leg < walk.legs.size();
+
+    switch (advice)
+    {
+        case WalkAdvice::Steer:
+        {
+            ++m_steered;
+            LocationVector const& ahead = hasLeg ? walk.legs[walk.leg].to : walk.target;
+            const float direction = std::atan2(ahead.y - own.y, ahead.x - own.x);
+            const float first = Util::getRandomUInt(1) == 0 ? 1.2f : -1.2f;
+            for (const float turn : { first, -first })
+            {
+                LocationVector side(own.x + std::cos(direction + turn) * SideStep, own.y + std::sin(direction + turn) * SideStep, own.z + SideHeight, 0.0f);
+                const float ground = bot.getMapHeight(side);
+                if (std::fabs(ground - own.z) > SideHeight)
+                    continue;
+
+                side.z = ground;
+                if (bot.IsWithinLOS(LocationVector(side.x, side.y, side.z + 1.5f, 0.0f)) && walkToward(bot, side, moveId))
+                    break;
+            }
+            return WalkStep::Busy;
+        }
+        case WalkAdvice::Avoid:
+        {
+            ++m_avoided;
+            if (hasLeg && walk.legs[walk.leg].kind == RouteKind::Step && own.getExactDist(walk.legs[walk.leg].to) < GateReached)
+                sBotRoutes.blockStep(walk.mapId, walk.legs[walk.leg].to);
+            else if (hasLeg && own.getExactDist(walk.legs[walk.leg].to) < AvoidRange)
+                walk.avoided.push_back(walk.legs[walk.leg].to);
+
+            if (walk.avoided.size() > MaxAvoided)
+                walk.avoided.erase(walk.avoided.begin());
+            break;
+        }
+        case WalkAdvice::Replan:
+        {
+            ++m_replanned;
+            break;
+        }
+        case WalkAdvice::Retreat:
+        {
+            ++m_retreated;
+            NavPoint const& safe = walk.watch.getSafePlace();
+            walk.retreatUntil = stamp(now + RetreatTime);
+            walkToward(bot, LocationVector(safe.x, safe.y, safe.z, 0.0f), moveId);
+            return WalkStep::Busy;
+        }
+        case WalkAdvice::GiveUp:
+            return close(bot, walk, walk.watch.getFailure(), now);
+        default:
+            return WalkStep::Busy;
+    }
+
+    if (plan(bot, walk, now) == RoadReach::No)
+        return close(bot, walk, WalkFailure::NoRoute, now);
+
+    walk.orderAt = 0;
+    walk.watch.restart(remainingOf(walk, own));
+    return WalkStep::Busy;
 }
 
 WalkStep BotWalk::step(Player& bot, WalkState& walk, LocationVector const& target, uint32_t moveId)
 {
-    if (!sBotRoutes.isReady())
-        return WalkStep::NoRoad;
-
     const uint32_t now = Util::getMSTime();
     const LocationVector own = bot.GetPosition();
 
-    const bool isSameGoal = walk.mapId == bot.GetMapId() && flatDistance(walk.goal, target) <= GoalMoved && std::fabs(walk.goal.z - target.z) <= GoalMoved;
+    // a place that was given up stays given up for a while
+    if (walk.failed.isClosed(bot.GetMapId(), pointOf(target), now))
+        return WalkStep::Blocked;
+
+    const bool isSameGoal = walk.hasGoal && walk.mapId == bot.GetMapId() && flatDistance(walk.goal, target) <= GoalMoved && std::fabs(walk.goal.z - target.z) <= GoalMoved;
+    walk.target = target;
+
     if (!isSameGoal)
-        walk.failures = 0;
-
-    // a way that was not found stays not found for a while
-    if (isSameGoal && walk.retryAt != 0 && !isReached(now, walk.retryAt))
-        return WalkStep::NoRoad;
-
-    // after a fight or a rest it may stand somewhere else, and that time does not count
-    const bool isPaused = walk.steppedAt == 0 || isReached(now, walk.steppedAt + PauseTime);
-    walk.steppedAt = stamp(now);
-
-    // (put somewhere else on the map: the way begins there)
-    const bool isMoved = flatDistance(own, walk.mark) > StretchLength * 2.0f;
-    if (!isSameGoal || !walk.isPlanned || isPaused || isMoved)
     {
-        const RoadReach reach = plan(bot, walk, target, now);
-        if (reach != RoadReach::Yes)
-            return reach == RoadReach::No ? WalkStep::Blocked : WalkStep::NoRoad;
+        if (begin(bot, walk, now) == WalkStep::Blocked)
+            return WalkStep::Blocked;
+    }
+    else
+    {
+        // After a fight it may stand somewhere else, or something has put it somewhere else on the
+        // map: the way begins there. What was tried for this goal stays counted.
+        const bool isPaused = walk.watchedAt == 0 || isReached(now, walk.watchedAt + PauseTime);
+        const bool isMoved = flatDistance(own, walk.mark) > StretchLength * 2.0f;
+        const bool isBack = walk.retreatUntil != 0 && (isReached(now, walk.retreatUntil) || distanceTo(own, walk.watch.getSafePlace()) < RetreatReached);
+        if (walk.retreatUntil != 0 && !isBack && !isPaused && !isMoved)
+        {
+            walk.watchedAt = stamp(now);
+            NavPoint const& safe = walk.watch.getSafePlace();
+            walkToward(bot, LocationVector(safe.x, safe.y, safe.z, 0.0f), moveId);
+            return WalkStep::Busy;
+        }
+
+        if (!walk.isPlanned || isPaused || isMoved || isBack || (walk.replanAt != 0 && isReached(now, walk.replanAt)))
+        {
+            if (plan(bot, walk, now) == RoadReach::No)
+                return close(bot, walk, WalkFailure::NoRoute, now);
+
+            walk.watch.restart(remainingOf(walk, own));
+            if (isPaused || isBack)
+                walk.watchedAt = stamp(now);
+        }
     }
 
     // what is behind it
@@ -256,40 +501,72 @@ WalkStep BotWalk::step(Player& bot, WalkState& walk, LocationVector const& targe
         return rideStep(bot, walk, leg, moveId, now);
     }
 
-    if (own.getExactDist(walk.mark) >= AheadRange)
-    {
-        walk.mark = own;
-        walk.markedAt = stamp(now);
-    }
-    else if (isReached(now, walk.markedAt + StuckTime))
-    {
-        return fail(bot, walk, now);
-    }
+    const WalkAdvice advice = std::max(walk.advice, look(bot, walk, now));
+    walk.advice = WalkAdvice::GoOn;
+    if (advice != WalkAdvice::GoOn)
+        return follow(bot, walk, advice, moveId, now);
 
-    if (walk.leg >= walk.legs.size())
-        return walkToward(bot, target, moveId) ? WalkStep::Busy : WalkStep::NoRoad;
-
-    const RouteLeg leg = walk.legs[walk.leg];
-    if (leg.kind == RouteKind::Step && own.getExactDist(leg.to) < EdgeReached)
-    {
-        // over the kerb, if it is one
-        if (!bot.IsWithinLOS(LocationVector(leg.exit.x, leg.exit.y, leg.exit.z + 1.5f, 0.0f)))
-            return fail(bot, walk, now);
-
-        moveStraight(bot, leg.exit, moveId);
-        ++walk.leg;
+    if (walk.orderAt != 0 && !isReached(now, walk.orderAt))
         return WalkStep::Busy;
+
+    walk.orderAt = 0;
+
+    bool isOnTheWay = false;
+    if (walk.leg >= walk.legs.size())
+    {
+        isOnTheWay = walkToward(bot, target, moveId);
+    }
+    else
+    {
+        const RouteLeg leg = walk.legs[walk.leg];
+        if (leg.kind == RouteKind::Step && own.getExactDist(leg.to) < EdgeReached)
+        {
+            // over the kerb, if it is one
+            if (!bot.IsWithinLOS(LocationVector(leg.exit.x, leg.exit.y, leg.exit.z + 1.5f, 0.0f)))
+                return fail(bot, walk, moveId, now);
+
+            moveStraight(bot, leg.exit, moveId);
+            ++walk.leg;
+            return WalkStep::Busy;
+        }
+
+        isOnTheWay = walkToward(bot, leg.to, moveId);
     }
 
-    return walkToward(bot, leg.to, moveId) ? WalkStep::Busy : WalkStep::NoRoad;
+    // No path from here: it stands, and the watch sees that it does. Not straight on, that
+    // would lead through what the path finder goes around.
+    if (!isOnTheWay)
+        walk.orderAt = stamp(now + OrderPause);
+
+    return WalkStep::Busy;
 }
 
 // One stretch of the way to a place. The path finder answers a place further than it can see
 // with a straight line, so its corridor is asked for first and a place on it is the aim.
 bool BotWalk::walkToward(Player& bot, LocationVector const& place, uint32_t moveId)
 {
+    const LocationVector own = bot.GetPosition();
     LocationVector aim = place;
-    if (flatDistance(bot.GetPosition(), place) > StretchLength / 2.0f)
+
+    // No navigation tiles on this server: a short step over the ground, as far as it is none
+    // of a cliff
+    if (!worldConfig.terrainCollision.isPathfindingEnabled)
+    {
+        const float distance = flatDistance(own, place);
+        if (distance > OpenStep)
+        {
+            aim.x = own.x + (place.x - own.x) / distance * OpenStep;
+            aim.y = own.y + (place.y - own.y) / distance * OpenStep;
+            aim.z = bot.getMapHeight(LocationVector(aim.x, aim.y, own.z + GateHeight, 0.0f));
+            if (std::fabs(aim.z - own.z) > OpenHeight)
+                return false;
+        }
+
+        bot.getMovementManager()->movePoint(moveId, aim.x, aim.y, aim.z, true);
+        return true;
+    }
+
+    if (flatDistance(own, place) > StretchLength / 2.0f)
     {
         PathGenerator path(&bot);
         path.setUseStraightPath(true);
@@ -316,11 +593,22 @@ bool BotWalk::walkToward(Player& bot, LocationVector const& place, uint32_t move
             {
                 const G3D::Vector3 middle = from + (to - from) * ((StretchLength - walked) / length);
                 const float ground = bot.getMapHeight(LocationVector(middle.x, middle.y, middle.z + GateHeight, 0.0f));
+                if (ground <= -5000.0f && !bot.isInWater())
+                    return false;
+
                 aim = LocationVector(middle.x, middle.y, ground > -5000.0f ? ground : middle.z, 0.0f);
             }
             break;
         }
     }
+
+    // The core walks straight on where its path finder has no answer. In the water that is how
+    // one swims, everywhere else it leads through walls.
+    PathGenerator path(&bot);
+    path.calculatePath(aim.x, aim.y, aim.z, false);
+    const uint32_t type = path.getPathType();
+    if ((type & (PATHFIND_NOPATH | PATHFIND_SHORTCUT)) != 0 || ((type & PATHFIND_NOT_USING_PATH) != 0 && !bot.isInWater()))
+        return false;
 
     bot.getMovementManager()->movePoint(moveId, aim.x, aim.y, aim.z, true);
     return true;
@@ -331,7 +619,7 @@ WalkStep BotWalk::rideStep(Player& bot, WalkState& walk, RouteLeg const& leg, ui
     RouteElevator const* elevator = sBotRoutes.getElevator(leg.elevator);
     TransportAnimation const* animation = elevator != nullptr ? sTransportHandler.getTransportAnimInfo(elevator->entry) : nullptr;
     if (animation == nullptr)
-        return fail(bot, walk, now);
+        return fail(bot, walk, moveId, now);
 
     const bool goesUp = std::fabs(leg.to.z - elevator->low.z) < std::fabs(leg.to.z - elevator->high.z);
     LocationVector const& from = goesUp ? elevator->low : elevator->high;
@@ -347,12 +635,14 @@ WalkStep BotWalk::rideStep(Player& bot, WalkState& walk, RouteLeg const& leg, ui
     {
         walk.rideAt = 0;
         walk.ride = RideStage::None;
-        return fail(bot, walk, now);
+        return fail(bot, walk, moveId, now);
     }
 
     // (the time at an elevator is no time in which it does not get ahead)
     walk.mark = bot.GetPosition();
-    walk.markedAt = stamp(now);
+    walk.watchedAt = stamp(now);
+    walk.advice = WalkAdvice::GoOn;
+    walk.watch.skip(pointOf(walk.mark));
 
     switch (walk.ride)
     {
@@ -413,7 +703,18 @@ WalkTotals BotWalk::getTotals() const
     totals.routes = m_routes.load();
     totals.noWay = m_noWay.load();
     totals.rides = m_rides.load();
-    totals.stuck = m_stuck.load();
-    totals.givenUp = m_givenUp.load();
+    totals.walks = m_walks.load();
+    totals.arrived = m_arrived.load();
+    totals.steered = m_steered.load();
+    totals.replanned = m_replanned.load();
+    totals.avoided = m_avoided.load();
+    totals.retreated = m_retreated.load();
+    totals.standing = m_standing.load();
+    totals.circling = m_circling.load();
+    totals.tooLong = m_tooLong.load();
+    totals.expectedSeconds = m_expectedSeconds.load();
+    totals.actualSeconds = m_actualSeconds.load();
+    totals.planMicroseconds = m_planMicroseconds.load();
+    totals.slowestPlan = m_slowestPlan.load();
     return totals;
 }

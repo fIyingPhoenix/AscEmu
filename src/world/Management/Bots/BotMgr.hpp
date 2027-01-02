@@ -742,6 +742,7 @@ private:
     std::atomic<uint64_t> m_walks = 0;
     std::atomic<uint64_t> m_journeys = 0;
     std::atomic<uint64_t> m_corpseRuns = 0;
+    std::atomic<uint64_t> m_rescues = 0;        // put at a place it found no way to (TeleportFallback)
     std::atomic<uint64_t> m_townVisits = 0;
     std::atomic<uint64_t> m_chats = 0;
     std::atomic<uint64_t> m_logins = 0;
