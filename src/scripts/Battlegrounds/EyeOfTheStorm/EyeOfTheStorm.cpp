@@ -688,6 +688,23 @@ void EyeOfTheStorm::RespawnCPFlag(uint32_t i, uint32_t id)
     m_CPBanner3[i]->PushToWorld(m_mapMgr);
 }
 
+int32_t EyeOfTheStorm::getControlPointOwner(GameObject const& controlPoint) const
+{
+    for (uint8_t i = 0; i < EOTS_TOWER_COUNT; ++i)
+    {
+        if (m_CPStatusGO[i] != &controlPoint || m_CPBanner[i] == nullptr)
+            continue;
+
+        if (m_CPBanner[i]->getEntry() == EOTS_BANNER_ALLIANCE)
+            return TEAM_ALLIANCE;
+
+        if (m_CPBanner[i]->getEntry() == EOTS_BANNER_HORDE)
+            return TEAM_HORDE;
+    }
+
+    return -1;
+}
+
 void EyeOfTheStorm::UpdateCPs()
 {
     GameObject* go;

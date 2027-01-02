@@ -57,6 +57,9 @@ public:
     void eventQueueUpdate(bool forceStart);
 
     void removePlayerFromQueues(Player* player);
+
+    /// Who waits in the queues of a group of levels: type of the battleground and low guid of the player.
+    [[nodiscard]] std::vector<std::pair<uint32_t, uint32_t>> getQueuedPlayers(uint32_t levelGroup);
     void removeGroupFromQueues(uint32_t  group);
 
     Battleground* createInstance(uint32_t type, uint32_t levelGroup);

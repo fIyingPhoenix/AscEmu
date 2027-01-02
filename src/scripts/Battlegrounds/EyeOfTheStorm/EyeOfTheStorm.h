@@ -35,6 +35,7 @@ public:
     LocationVector GetStartingCoords(uint32_t Team) override;
     static Battleground* Create(BattlegroundMap* m, uint32_t i, uint32_t l, uint32_t t) { return new EyeOfTheStorm(m, i, l, t); }
     uint64_t GetFlagHolderGUID(uint32_t /*faction*/) const override { return m_flagHolder; }
+    int32_t getControlPointOwner(GameObject const& controlPoint) const override;
 
     uint32_t GetNameID() override { return 44; }
     void OnStart() override;

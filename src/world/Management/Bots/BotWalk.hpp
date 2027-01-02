@@ -87,13 +87,15 @@ namespace Bots
         /// The last order of a walk is still carried out: this is no pause of it.
         static void keep(WalkState& walk);
 
+        /// One stretch straight to a place, around what is in the way. False: no ground is known there.
+        static bool walkToward(Player& bot, LocationVector const& place, uint32_t moveId);
+
         [[nodiscard]] WalkTotals getTotals() const;
 
     private:
         RoadReach plan(Player& bot, WalkState& walk, LocationVector const& target, uint32_t now);
         WalkStep fail(Player& bot, WalkState& walk, uint32_t now);
         WalkStep rideStep(Player& bot, WalkState& walk, RouteLeg const& leg, uint32_t moveId, uint32_t now);
-        static bool walkToward(Player& bot, LocationVector const& place, uint32_t moveId);
 
         std::atomic<uint64_t> m_routes = 0;
         std::atomic<uint64_t> m_noWay = 0;

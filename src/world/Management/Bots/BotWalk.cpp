@@ -28,6 +28,7 @@ using namespace Bots;
 namespace
 {
     constexpr uint32_t Continents[] = { 0, 1, 530, 571 };
+    constexpr uint32_t Battlegrounds[] = { 30, 489, 529, 566, 607, 628, 726, 761 };     // (a build has those it has tiles of)
 
     constexpr float GoalMoved = 20.0f;          // yards a goal may move before the way is looked for again
     constexpr float GateReached = 10.0f;        // yards to a gate at which the next one is the aim
@@ -150,7 +151,9 @@ void BotWalk::build()
         }
     }
 
-    sBotRoutes.start(worldConfig.server.dataDir + "mmaps/", { std::begin(Continents), std::end(Continents) }, std::move(elevators));
+    std::vector<uint32_t> maps(std::begin(Continents), std::end(Continents));
+    maps.insert(maps.end(), std::begin(Battlegrounds), std::end(Battlegrounds));
+    sBotRoutes.start(worldConfig.server.dataDir + "mmaps/", std::move(maps), std::move(elevators));
 }
 
 void BotWalk::shutdown()

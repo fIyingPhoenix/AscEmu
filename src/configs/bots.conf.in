@@ -1123,3 +1123,24 @@
            BagMoneyPercent    = "60"
            RepairBelowPercent = "30"
            HearthBelowPercent = "15">
+
+################################################################################
+# BotBattle
+#
+#    Objectives
+#        1: in a battleground the bots fetch and guard flags, take banners and
+#        towers and hold them.
+#        0: they only go where the other side is and fight.
+#        Default: 1
+#
+#    FollowPlayers
+#        1: when a player waits for a battleground, the bots of the same
+#        levels that wait in the cities queue for it too. They stay in it as
+#        long as a player is there.
+#        0: they play Warsong Gulch, Arathi Basin and Eye of the Storm in turn.
+#        Default: 1
+#
+################################################################################
+
+<BotBattle Objectives    = "1"
+           FollowPlayers = "1">

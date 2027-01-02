@@ -6,6 +6,7 @@ This file is released under the MIT license. See README-MIT for more information
 #pragma once
 
 #include "BotAuction.hpp"
+#include "BotBattle.hpp"
 #include "BotCombat.hpp"
 #include "BotFood.hpp"
 #include "BotMemory.hpp"
@@ -318,6 +319,9 @@ namespace Bots
         // its fishing, see BotFishing.hpp
         FishingState fishing;
 
+        // what it does in a battleground, see BotBattle.hpp
+        BattleState battle;
+
         // its mount, see BotUpkeep.hpp
         UpkeepState upkeep;
 
@@ -456,6 +460,7 @@ namespace Bots
         Bots::SurvivalTotals survival;      // what they used to stay alive
         Bots::HumanTotals human;            // breaks, answered emotes, lines in a group
         Bots::DuelTotals duels;
+        Bots::BattleTotals battle;          // banners, flags
         Bots::UpkeepTotals upkeep;          // mounts, bags, repairs, hearthstones
         uint64_t fishCaught = 0;            // times a bot took something off the hook
         Bots::WalkTotals walk;              // long ways on foot
@@ -478,6 +483,7 @@ class SERVER_DECL BotMgr
     friend class Bots::BotDuel;
     friend class Bots::BotFishing;
     friend class Bots::BotUpkeep;
+    friend class Bots::BotBattle;
 
 private:
     BotMgr() = default;

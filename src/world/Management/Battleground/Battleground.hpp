@@ -219,4 +219,7 @@ public:
     virtual uint8_t Rated();
     virtual void SetIsWeekend(bool isweekend);
     virtual uint64_t GetFlagHolderGUID(uint32_t faction) const;
+
+    /// The team that holds a control point which is taken by standing at it. -1: nobody, or not a point of this battleground.
+    [[nodiscard]] virtual int32_t getControlPointOwner(GameObject const& controlPoint) const;
 };

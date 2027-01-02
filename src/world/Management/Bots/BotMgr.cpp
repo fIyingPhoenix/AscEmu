@@ -281,9 +281,6 @@ namespace
         return members <= places && places - members >= missing;
     }
 
-    // everybody queues for the same battleground, a new one every twenty minutes
-    constexpr uint32_t BattlegroundTypes[] = { 2, 3, 7 };  // Warsong Gulch, Arathi Basin, Eye of the Storm
-
 
     const char* const Phrases[] =
     {
@@ -719,6 +716,7 @@ uint32_t BotMgr::addBots(uint32_t count)
             sBotFood.build();
             sBotSurvival.build();
             sBotUpkeep.build();
+            sBotBattle.build();
             s_world.keepFoodVendors([](uint32_t entry, uint32_t& foodLevel, uint32_t& drinkLevel) { return sBotFood.isSoldBy(entry, foodLevel, drinkLevel); });
         }
 
@@ -1520,6 +1518,10 @@ void BotMgr::update(uint32_t diff)
             totals.bots, totals.inWorld, totals.kills, totals.casts, totals.lootedItems, totals.lootedCopper, totals.deaths, totals.walks,
             totals.flights, totals.transportRides, totals.portals, totals.teleportFallbacks, totals.finderJoins, totals.finderGroups, totals.finderDungeons, totals.finderCleared, totals.finderQueued);
 
+        if (m_realistic && totals.pvp != 0)
+            sLogger.info("TestBots : battlegrounds: banners opened {}, flags clicked {}, flags brought {}",
+                totals.battle.banners, totals.battle.flags, totals.battle.brought);
+
         if (m_realistic)
             sLogger.info("TestBots : upkeep: mount spells {}, bags put on {}, trips for a repair {}, hearthstones {}",
                 totals.upkeep.mounted, totals.upkeep.bags, totals.upkeep.repairTrips, totals.upkeep.hearthstones);
@@ -1835,6 +1837,7 @@ Totals BotMgr::getTotals() const
     totals.walk = sBotWalk.getTotals();
     totals.fishCaught = sBotFishing.getCaught();
     totals.upkeep = sBotUpkeep.getTotals();
+    totals.battle = sBotBattle.getTotals();
 
     const ProfessionTotals profession = sBotProfession.getTotals();
     totals.nodesGathered = profession.gathered;
@@ -5751,13 +5754,16 @@ bool BotMgr::updatePvp(Player& bot, BotState& state, uint32_t thinkTime)
             return false;
         }
 
-        // in the city: into the queue, and again when it did not come up for a long time
-        if (state.bgQueueTimer == 0 && state.hasHome && onContinent(bot) && bot.isAlive())
+        // in the city: into the queue, and again when it did not come up for a long time or when
+        // a player waits for another one
+        if ((state.bgQueueTimer == 0 || sBotBattle.isQueueWrong(bot, state)) && state.hasHome && onContinent(bot) && bot.isAlive())
         {
             state.bgQueueTimer = 300000 + Util::getRandomUInt(120000);
 
-            constexpr uint32_t typeCount = static_cast<uint32_t>(sizeof(BattlegroundTypes) / sizeof(BattlegroundTypes[0]));
-            const uint32_t type = BattlegroundTypes[(static_cast<uint32_t>(UNIXTIME) / 1200) % typeCount];
+            const uint32_t type = sBotBattle.pickType(bot);
+            state.battle.queuedType = type;
+            if (type == 0)
+                return false;
 
             sBattlegroundManager.removePlayerFromQueues(&bot);
             sBattlegroundManager.handleBattlegroundJoin(bot.getSession(), type, 0, false);
@@ -5773,6 +5779,7 @@ bool BotMgr::updatePvp(Player& bot, BotState& state, uint32_t thinkTime)
         state.home = bot.GetPosition();
         state.travelling = false;
         state.eating = false;
+        state.battle = BattleState{};
         setSitting(bot, state, false);
     }
 
@@ -5784,9 +5791,11 @@ bool BotMgr::updatePvp(Player& bot, BotState& state, uint32_t thinkTime)
 
     // Over, or long enough: out. Nobody is sent home when a battleground ends, a client leaves
     // with the button of the score board.
-    if (battleground->hasEnded() || state.bgInside > 900000)
+    // (the bots do not leave a player alone in it)
+    const bool isTooLong = state.bgInside > 900000 && state.bgTimer == 0 && !BotBattle::isWatched(bot);
+    if (battleground->hasEnded() || isTooLong)
     {
-        if (state.bgTimer == 0 && (state.bgInside > 900000 || !bot.isInCombat()))
+        if (state.bgTimer == 0 && (isTooLong || !bot.isInCombat()))
         {
             state.bgTimer = 20000;
             state.bgQueueTimer = 30000 + Util::getRandomUInt(60000);
@@ -5806,6 +5815,12 @@ bool BotMgr::updatePvp(Player& bot, BotState& state, uint32_t thinkTime)
     if (!battleground->hasStarted())
     {
         chatter(bot, state);
+        return true;
+    }
+
+    if (worldConfig.bots.battleObjectives)
+    {
+        sBotBattle.step(bot, state, *battleground);
         return true;
     }
 
@@ -6633,7 +6648,7 @@ void BotMgr::setMounted(Player& bot, BotState& state, bool mounted)
 
     if (mounted)
     {
-        if (bot.isInCombat() || !onContinent(bot))
+        if (bot.isInCombat() || (!onContinent(bot) && bot.getBattleground() == nullptr))
             return;
 
         if (hasRealMount)

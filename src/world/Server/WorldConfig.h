@@ -442,6 +442,10 @@ public:
         uint32_t professionCraftsPerVisit;  // most items a bot makes in one visit to a town
         uint32_t professionSecondaryPercent;    // share of the bots with cooking, first aid and fishing
 
+        // block BotBattle
+        bool battleObjectives;          // flags and bases, off: the bots only fight each other
+        bool battleFollowPlayers;       // queue for what a player of their levels waits for
+
         // block BotUpkeep
         bool realMounts;                // a mount of its race with its spell; off: a brown horse from level 20 on
         bool buyBags;

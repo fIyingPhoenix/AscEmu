@@ -205,6 +205,22 @@ void BattlegroundManager::handleBattlegroundJoin(WorldSession* session, uint32_t
     sendBattlefieldStatus(plr, BattlegroundDef::STATUS_INQUEUE, bgType, instanceId, 0, m_bgMaps[bgType], 0);
 }
 
+std::vector<std::pair<uint32_t, uint32_t>> BattlegroundManager::getQueuedPlayers(uint32_t levelGroup)
+{
+    std::vector<std::pair<uint32_t, uint32_t>> queued;
+    if (levelGroup >= BattlegroundDef::MAX_LEVEL_GROUP)
+        return queued;
+
+    std::lock_guard queueLock(m_queueLock);
+    for (const auto& [type, levelGroups] : m_queuedPlayers)
+    {
+        for (const uint32_t guidLow : levelGroups[levelGroup])
+            queued.emplace_back(type, guidLow);
+    }
+
+    return queued;
+}
+
 void ErasePlayerFromList(uint32_t guid, std::list<uint32_t>* l)
 {
     for (auto itr = l->begin(); itr != l->end(); ++itr)

@@ -1065,6 +1065,11 @@ uint64_t Battleground::GetFlagHolderGUID(uint32_t /*faction*/) const
     return 0;
 }
 
+int32_t Battleground::getControlPointOwner(GameObject const& /*controlPoint*/) const
+{
+    return -1;
+}
+
 uint32_t Battleground::getFreeSlots(uint32_t t, uint32_t type)
 {
     std::lock_guard lock(m_mutex);
