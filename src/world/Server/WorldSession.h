@@ -937,6 +937,7 @@ protected:
         void sendStabledPetList(uint64_t npcguid);
 
         TrainerSpellState trainerGetSpellStatus(TrainerSpell const* trainerSpell) const;
+        void learnFromTrainer(Creature& trainer, TrainerSpell const& trainerSpell);
 
     protected:
         void handleTabardVendorActivateOpcode(WorldPacket& recvPacket);

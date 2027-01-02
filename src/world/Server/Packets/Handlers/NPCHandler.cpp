@@ -192,6 +192,41 @@ void WorldSession::sendSpiritHealerRequest(Creature* creature)
     sendManagedPacket(managedPacket);
 }
 
+// The trainer takes its money and teaches the spell. Whether the player may learn it is asked before,
+// see trainerGetSpellStatus().
+void WorldSession::learnFromTrainer(Creature& trainer, TrainerSpell const& trainerSpell)
+{
+    // teach the spell
+    _player->modCoinage(-static_cast<int32_t>(trainerSpell.cost));
+    trainer.playSpellVisual(179, 0);
+
+    if (trainerSpell.castSpell != nullptr)
+    {
+        _player->castSpell(_player, trainerSpell.castSpell->getId(), true);
+
+        // the skill effects beyond the third effect of the teaching spell
+        for (const auto& [skillLine, step] : sSpellMgr.getExtraSkillSteps(trainerSpell.castSpell->getId()))
+            _player->applySkillStep(skillLine, step);
+    }
+    else
+    {
+        _player->playSpellVisual(362, 1);
+
+        if (trainerSpell.learnSpell != nullptr)
+            _player->addSpell(trainerSpell.learnSpell->getId());
+    }
+
+    if (trainerSpell.deleteSpell)
+    {
+        if (trainerSpell.learnSpell)
+            _player->removeSpell(trainerSpell.deleteSpell, true);
+        else if (trainerSpell.castSpell)
+            _player->removeSpell(trainerSpell.deleteSpell, true);
+        else
+            _player->removeSpell(trainerSpell.deleteSpell, true);
+    }
+}
+
 void WorldSession::handleTrainerBuySpellOpcode(WorldPacket& recvPacket)
 {
     CmsgTrainerBuySpell srlPacket;
@@ -238,35 +273,7 @@ void WorldSession::handleTrainerBuySpellOpcode(WorldPacket& recvPacket)
         return;
     }
 
-    // teach the spell
-    _player->modCoinage(-static_cast<int32_t>(trainerSpell->cost));
-    creature->playSpellVisual(179, 0);
-
-    if (trainerSpell->castSpell != nullptr)
-    {
-        _player->castSpell(_player, trainerSpell->castSpell->getId(), true);
-
-        // the skill effects beyond the third effect of the teaching spell
-        for (const auto& [skillLine, step] : sSpellMgr.getExtraSkillSteps(trainerSpell->castSpell->getId()))
-            _player->applySkillStep(skillLine, step);
-    }
-    else
-    {
-        _player->playSpellVisual(362, 1);
-
-        if (trainerSpell->learnSpell != nullptr)
-            _player->addSpell(trainerSpell->learnSpell->getId());
-    }
-
-    if (trainerSpell->deleteSpell)
-    {
-        if (trainerSpell->learnSpell)
-            _player->removeSpell(trainerSpell->deleteSpell, true);
-        else if (trainerSpell->castSpell)
-            _player->removeSpell(trainerSpell->deleteSpell, true);
-        else
-            _player->removeSpell(trainerSpell->deleteSpell, true);
-    }
+    learnFromTrainer(*creature, *trainerSpell);
 
     // MoP and later have no SMSG_TRAINER_BUY_SUCCEEDED, the client infers success from the learned spell
     if (srlPacket.getClientProtocol().expansion < WoW::Expansion::_Mop)
