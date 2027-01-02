@@ -381,6 +381,7 @@ public:
 
         // how they fight
         bool classPlay;                 // roles and priorities by class; off: every attack spell in turn
+        bool routines;                  // attacks in the order of the expansion, class and role
         uint8_t healAtPercent;          // a healer heals a member below this health
         uint8_t bigHealAtPercent;       // ... and takes its strongest heal below this
         uint8_t groupHealAtPercent;     // three members below this: a heal for the whole group

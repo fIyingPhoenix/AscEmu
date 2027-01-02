@@ -21,6 +21,8 @@ class SpellInfo;
 // taunts, keeps its buffs up, uses its cooldowns and its damage over time spells. Nothing
 // here names a spell: every spell the bot knows is sorted into a category by what its
 // record says it does (effects, aura names, targets, cooldown, rank chain), once per level.
+// The order of its attacks comes from the routine of its expansion, class and role, see
+// BotRoutine.hpp. Without one (too few of its spells are known) the sorted spells are used.
 //
 // Everything runs on the map thread of the bot and touches the bot, its victim and the
 // members of its party that are on the same map.
@@ -28,6 +30,7 @@ class SpellInfo;
 namespace Bots
 {
     struct BotState;
+    struct RoutineStep;
 
     /// what a bot does in a fight
     enum class CombatRole : uint8_t
@@ -81,9 +84,19 @@ namespace Bots
         bool skip = false;                  // another buff of the bot pushes this one out
     };
 
+    /// one step of the routine with the rank of its spell the bot casts
+    struct RoutineSpell
+    {
+        RoutineStep const* step = nullptr;
+        BookSpell entry;
+    };
+
     struct SpellBook
     {
         uint32_t level = 0;                 // level the book was made for, 0: not made
+        CombatRole routineRole = CombatRole::Damage;
+        uint32_t routineCastAt = 0;         // ms time of the last cast of the routine
+        std::vector<RoutineSpell> routine;  // empty: the sorted spells are used
         std::array<std::vector<BookSpell>, static_cast<size_t>(SpellCategory::Count)> spells;
 
         [[nodiscard]] std::vector<BookSpell>& of(SpellCategory category) { return spells[static_cast<size_t>(category)]; }

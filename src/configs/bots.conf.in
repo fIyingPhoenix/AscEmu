@@ -136,6 +136,15 @@
 #           load test with many thousand bots.
 #        Default: 1
 #
+#    Routines
+#        With ClassPlay = 1.
+#        1: a bot attacks in the order that fits its class and role in the
+#           expansion the server runs: the strong strikes first, the finishing
+#           ones on a weak victim, damage over time spells and stacks kept up,
+#           area spells on a pack. Every expansion has its own lists.
+#        0: a bot uses its attacks by what they do, the highest level first.
+#        Default: 1
+#
 #    HealAtPercent
 #        A healer heals a party member whose health is below this percent.
 #        Default: 75
@@ -166,6 +175,7 @@
 ################################################################################
 
 <BotCombat ClassPlay          = "1"
+           Routines           = "1"
            HealAtPercent      = "75"
            BigHealAtPercent   = "45"
            GroupHealAtPercent = "70"

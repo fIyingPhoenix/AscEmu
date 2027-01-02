@@ -5,6 +5,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "BotCombat.hpp"
 #include "BotMgr.hpp"
+#include "BotRoutine.hpp"
 #include "BotWorld.hpp"
 
 #include "Map/Maps/WorldMap.hpp"
@@ -12,6 +13,8 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Movement/Spline/MoveSpline.h"
 #include "Objects/Units/Creatures/Creature.h"
 #include "Objects/Units/Creatures/CreatureDefines.hpp"
+#include "Objects/Units/Creatures/Summons/SummonDefines.hpp"
+#include "Objects/Units/Creatures/Summons/Summon.hpp"
 #include "Objects/Units/Players/Player.hpp"
 #include "Objects/Units/UnitDefines.hpp"
 #include "Server/World.h"
@@ -26,6 +29,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Spell/Definitions/SpellFamily.hpp"
 #include "Spell/Definitions/SpellMechanics.hpp"
 #include "Spell/Spell.hpp"
+#include "Spell/SpellAura.hpp"
 #include "Spell/SpellCastTargets.hpp"
 #include "Spell/SpellDefines.hpp"
 #include "Spell/SpellInfo.hpp"
@@ -57,6 +61,12 @@ namespace
     constexpr uint8_t TankSafeAbove = 70;       // ... while it is below this: above it everybody else who is hurt comes first
     constexpr int32_t SelfHealBias = 10;        // ... and the healer itself
     constexpr uint8_t NoDotsBelow = 20;
+
+    constexpr size_t MinRoutineSpells = 2;      // a bot that knows fewer spells of its routine fights without it
+    constexpr uint32_t RoutineIdle = 8000;      // ms without a cast of the routine, then any attack is good
+    constexpr uint32_t RoutineAttempts = 6;     // casts the core may refuse, runes are only known to it
+    constexpr int32_t StackRefresh = 5000;      // ms, a stack that ends sooner is renewed
+    constexpr float TotemRange = 20.0f;         // a totem further away is put down again
 
     /// a time of Util::getMSTime() is reached, also when the counter wrapped around
     bool isReached(uint32_t now, uint32_t at)
@@ -1233,7 +1243,7 @@ namespace
         return true;
     }
 
-    bool tankActs(Player& bot, BotState& state, Unit& victim, Turn& turn)
+    bool tankActs(Player& bot, BotState& state, Unit& victim, Turn& turn, bool hasRoutine)
     {
         SpellBook& book = state.book;
         const uint64_t ownGuid = bot.getGuid();
@@ -1255,7 +1265,223 @@ namespace
                 return true;
         }
 
-        return castFirst(bot, book.of(SpellCategory::Threat), victim, turn, 0);
+        // the routine has these in their place
+        return !hasRoutine && castFirst(bot, book.of(SpellCategory::Threat), victim, turn, 0);
+    }
+
+    //////////////////////////////////////////////////////////////////////////////////////////
+    // The routine of the class
+
+    /// the highest rank of a spell the bot knows, nullptr: none
+    SpellInfo const* findKnownRank(SpellSet const& known, uint32_t spellId)
+    {
+        SpellInfo const* spell = sSpellMgr.getSpellInfo(spellId);
+        if (spell == nullptr)
+            return nullptr;
+
+        SpellInfo const* best = known.find(spellId) != known.end() ? spell : nullptr;
+
+        SpellRankInfo const* rank = spell->getRankInfo();
+        for (uint32_t step = 0; rank != nullptr && step < 40; ++step)
+        {
+            SpellInfo const* next = rank->getNextSpell();
+            if (next == nullptr)
+                break;
+
+            if (known.find(next->getId()) != known.end())
+                best = next;
+
+            rank = next->getRankInfo();
+        }
+
+        return best;
+    }
+
+    void buildRoutine(Player& bot, SpellBook& book, CombatRole role)
+    {
+        book.routine.clear();
+        book.routineRole = role;
+        book.routineCastAt = Util::getMSTime();
+
+        if (!worldConfig.bots.routines)
+            return;
+
+        SpellSet const& known = bot.getSpellSet();
+        for (RoutineStep const& step : findRoutine(bot.getClass(), role))
+        {
+            if (step.replacedBy != 0 && findKnownRank(known, step.replacedBy) != nullptr)
+                continue;
+
+            SpellInfo const* spell = findKnownRank(known, step.spellId);
+            if (spell == nullptr || spell->isPassive())
+                continue;
+
+            RoutineSpell routineSpell;
+            routineSpell.step = &step;
+
+            BookSpell& entry = routineSpell.entry;
+            entry.spell = spell;
+            entry.range = spell->getMaxRange(step.isOnSelf, &bot);
+            entry.castTime = getCastTime(sSpellCastTimesStore.lookupEntry(spell->getCastingTimeIndex()));
+            if (spell->isChanneled() && entry.castTime == 0)
+                entry.castTime = 1;
+            entry.retryAt = book.routineCastAt;
+            entry.atDestination = (spell->getTargets() & TARGET_FLAG_DEST_LOCATION) != 0;
+            entry.selfOnly = step.isOnSelf;
+            // it hits around the bot or in front of it
+            entry.aroundCaster = !step.isOnSelf && !entry.atDestination && entry.range <= 0.0f;
+
+            book.routine.push_back(routineSpell);
+        }
+
+        const auto isAttack = [](RoutineSpell const& routineSpell) { return !routineSpell.step->isOnSelf; };
+        const size_t attacks = static_cast<size_t>(std::count_if(book.routine.begin(), book.routine.end(), isAttack));
+        if (attacks < MinRoutineSpells)
+        {
+            book.routine.clear();
+            return;
+        }
+
+        // what the routine keeps on the bot (a seal) is not pushed out by a buff of the same kind
+        for (RoutineSpell const& routineSpell : book.routine)
+        {
+            if (routineSpell.step->selfStacks == 0 || !routineSpell.step->isOnSelf)
+                continue;
+
+            const uint32_t kind = routineSpell.entry.spell->getCustom_BGR_one_buff_on_target();
+            for (BookSpell& buff : book.of(SpellCategory::SelfBuff))
+            {
+                if (buff.spell == routineSpell.entry.spell || (buff.spell->getCustom_BGR_one_buff_on_target() & kind) != 0)
+                    buff.skip = true;
+            }
+        }
+    }
+
+    /// the aura of a step is there, with enough stacks and for long enough
+    bool isKept(Unit const& target, RoutineStep const& step, SpellInfo const& spell, uint8_t stacks, uint64_t casterGuid)
+    {
+        Aura const* aura = target.getAuraWithId(spell.getId(), casterGuid);
+        if (aura == nullptr && step.auraId != 0)
+            aura = target.getAuraWithId(step.auraId, casterGuid);
+
+        if (aura == nullptr)
+            return false;
+
+        if (stacks <= 1)
+            return true;
+
+        const int32_t timeLeft = aura->getTimeLeft();
+        return aura->getStackCount() >= stacks && (timeLeft < 0 || timeLeft > StackRefresh);
+    }
+
+    /// what is asked about the fight once for all steps
+    struct FightView
+    {
+        float distance = 0.0f;
+        uint8_t victimPct = 100;
+        uint8_t healthPct = 100;
+        uint8_t powerPct = 100;
+        uint32_t enemyCount = 0;    // 0 while the pack is left to the tank
+        bool isStrong = false;
+    };
+
+    bool isStepDue(Player& bot, Unit& victim, RoutineSpell const& routineSpell, FightView const& view)
+    {
+        RoutineStep const& step = *routineSpell.step;
+        BookSpell const& entry = routineSpell.entry;
+
+        if (view.victimPct >= step.victimBelow || view.victimPct < step.victimAbove)
+            return false;
+
+        if (view.healthPct >= step.healthBelow || view.healthPct < step.healthAbove)
+            return false;
+
+        if (view.powerPct >= step.powerBelow || view.powerPct < step.powerAbove)
+            return false;
+
+        if (view.enemyCount < step.enemyCount || (step.strongOnly && !view.isStrong))
+            return false;
+
+        if (step.comboPoints != 0 && bot.getComboPoints() < step.comboPoints)
+            return false;
+
+        if (step.resourceAmount != 0 && bot.getPower(static_cast<PowerType>(step.resourceType)) < step.resourceAmount)
+            return false;
+
+        if (!step.isOnSelf && (entry.aroundCaster ? view.distance > AroundCasterRange : !isInRange(entry, view.distance)))
+            return false;
+
+        if (step.procId != 0)
+        {
+            Aura const* proc = bot.getAuraWithId(step.procId);
+            if (proc == nullptr)
+                return false;
+
+            // an aura shows what it has left either as stacks or as charges
+            if (step.procStacks > 1 && std::max<uint32_t>(proc->getStackCount(), proc->getCharges()) < step.procStacks)
+                return false;
+        }
+
+        if (step.selfStacks != 0 && isKept(bot, step, *entry.spell, step.selfStacks, 0))
+            return false;
+
+        if (step.victimStacks != 0)
+        {
+            // it would not run its time on one that is nearly dead
+            if (view.victimPct < NoDotsBelow && !view.isStrong)
+                return false;
+
+            if (isKept(victim, step, *entry.spell, step.victimStacks, step.anyCaster ? 0 : bot.getGuid()))
+                return false;
+        }
+
+        if (step.totemSlot != 0)
+        {
+            TotemSummon const* totem = bot.getTotem(static_cast<SummonSlot>(step.totemSlot));
+            if (totem != nullptr && bot.CalcDistance(totem) < TotemRange)
+                return false;
+        }
+
+        return true;
+    }
+
+    /// The first step that is due. While the bot walks first the ones without a cast time, then
+    /// it stands still for the best one.
+    bool castRoutine(Player& bot, SpellBook& book, Unit& victim, FightView const& view, Turn& turn)
+    {
+        turn.attempts = std::max(turn.attempts, RoutineAttempts);
+
+        for (uint32_t pass = turn.moving ? 0 : 1; pass < 2; ++pass)
+        {
+            for (RoutineSpell& routineSpell : book.routine)
+            {
+                BookSpell& entry = routineSpell.entry;
+                if (pass == 0 && entry.castTime != 0)
+                    continue;
+
+                if (!isReady(bot, entry, turn) || !isStepDue(bot, victim, routineSpell, view))
+                    continue;
+
+                // an aura shows only when the spell arrives, a strike waits for the next swing
+                uint32_t lock = 0;
+                if (routineSpell.step->victimStacks == 1)
+                    lock = 4000;
+                else if (entry.spell->isOnNextMeleeAttack())
+                    lock = 2500;
+
+                Unit& target = routineSpell.step->isOnSelf ? static_cast<Unit&>(bot) : victim;
+                if (tryCast(bot, entry, target, turn, lock))
+                {
+                    book.routineCastAt = turn.now;
+                    return true;
+                }
+
+                if (turn.halted || turn.attempts == 0)
+                    return false;
+            }
+        }
+
+        return false;
     }
 }
 
@@ -1287,6 +1513,7 @@ bool Bots::canHeal(uint8_t playerClass)
 void Bots::buildSpellBook(Player& bot, SpellBook& book)
 {
     book.level = bot.getLevel();
+    book.routine.clear();
     for (std::vector<BookSpell>& list : book.spells)
         list.clear();
 
@@ -1374,6 +1601,8 @@ void Bots::buildSpellBook(Player& bot, SpellBook& book)
         }
         list.resize(kept);
     }
+
+    buildRoutine(bot, book, book.routineRole);
 }
 
 bool Bots::hasRangedAttack(SpellBook const& book)
@@ -1399,6 +1628,15 @@ bool Bots::castInFight(Player& bot, BotState& state, Unit& victim)
 
     const uint8_t healthPct = bot.getHealthPct();
     const CombatRole role = state.combatRole;
+
+    if (book.routineRole != role)
+    {
+        // the seal of the old role is a buff again
+        for (BookSpell& buff : book.of(SpellCategory::SelfBuff))
+            buff.skip = false;
+
+        buildRoutine(bot, book, role);
+    }
 
     // a. in danger: a defensive cooldown. A tank earlier than the others, and earlier still
     // when a boss or a whole pack is on it (the count is the one of the last look around).
@@ -1461,7 +1699,7 @@ bool Bots::castInFight(Player& bot, BotState& state, Unit& victim)
         scanEnemies(bot, state, victim, turn.now);
 
     // d. the tank keeps the creatures on itself
-    if (role == CombatRole::Tank && tankActs(bot, state, victim, turn))
+    if (role == CombatRole::Tank && tankActs(bot, state, victim, turn, !book.routine.empty()))
         return true;
 
     // e. stance and buffs, now and then
@@ -1488,6 +1726,31 @@ bool Bots::castInFight(Player& bot, BotState& state, Unit& victim)
     // itself from two enemies on: what it hits with it stays on it.
     const bool tankHoldsPack = role == CombatRole::Tank || state.tankGuid == 0 ||
         turn.now - state.fightStartedAt >= worldConfig.bots.threatSeconds * 1000;
+
+    // The routine of the class has its own order for the rest. A fight that just began counts as
+    // a cast, and when nothing of it could be cast for a while the bot uses what it has.
+    if (!book.routine.empty())
+    {
+        if (isReached(state.fightStartedAt, book.routineCastAt))
+            book.routineCastAt = state.fightStartedAt;
+
+        FightView view;
+        view.distance = distance;
+        view.victimPct = victim.getHealthPct();
+        view.healthPct = healthPct;
+        view.powerPct = static_cast<uint8_t>(std::min<uint32_t>(bot.getPowerPct(bot.getPowerType()), 100));
+        view.enemyCount = tankHoldsPack ? state.enemyCount : 0;
+        view.isStrong = isStrongEnemy(bot, victim);
+
+        if (view.isStrong && distance < 40.0f && castFirst(bot, book.of(SpellCategory::Offensive), bot, turn, 0))
+            return true;
+
+        if (castRoutine(bot, book, victim, view, turn))
+            return true;
+
+        if (turn.halted || turn.attempts == 0 || turn.now - book.routineCastAt < RoutineIdle)
+            return false;
+    }
 
     if (state.enemyCount >= (role == CombatRole::Tank ? 2u : 3u) && tankHoldsPack)
     {
