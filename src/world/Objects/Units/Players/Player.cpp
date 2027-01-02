@@ -4703,6 +4703,8 @@ bool Player::canUseFlyingMountHere()
         case 0:
         // Kalimdor
         case 1:
+        // Deepholm
+        case 646:
             // Flight Master's License
             if (!hasSpell(90267))
                 return false;
@@ -4714,6 +4716,12 @@ bool Player::canUseFlyingMountHere()
         case 571:
             // Cold Weather Flying
             if (!hasSpell(54197))
+                return false;
+            break;
+        // Pandaria
+        case 870:
+            // Wisdom of the Four Winds
+            if (!hasSpell(115913))
                 return false;
             break;
         default:
