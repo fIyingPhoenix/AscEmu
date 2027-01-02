@@ -32,6 +32,8 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Server/World.h"
 #include "Server/WorldConfig.h"
 #include "Server/WorldSession.h"
+#include "Spell/SpellInfo.hpp"
+#include "Spell/SpellMgr.hpp"
 #include "Storage/MySQLDataStore.hpp"
 #include "Storage/WDB/WDBStores.hpp"
 #include "Storage/WDB/WDBStructures.hpp"
@@ -149,6 +151,33 @@ namespace
         return false;
     }
 
+    /// the item of the giver whose use casts the spell, 0: none
+    uint32_t itemWithSpell(QuestProperties const& quest, uint32_t spellId)
+    {
+        const auto casts = [spellId](uint32_t itemId)
+        {
+            ItemProperties const* properties = itemId != 0 ? sMySQLStore.getItemProperties(itemId) : nullptr;
+            if (properties == nullptr)
+                return false;
+
+            return std::any_of(std::begin(properties->Spells), std::end(properties->Spells), [spellId](auto const& itemSpell)
+            {
+                return itemSpell.Trigger == USE && itemSpell.Id > 0 && static_cast<uint32_t>(itemSpell.Id) == spellId;
+            });
+        };
+
+        if (casts(quest.srcitem))
+            return quest.srcitem;
+
+        for (const uint32_t given : quest.receive_items)
+        {
+            if (casts(given))
+                return given;
+        }
+
+        return 0;
+    }
+
     /// what the quest itself says about whether a bot can do it
     Skip checkQuest(QuestProperties const& quest, uint32_t levelCap)
     {
@@ -172,14 +201,15 @@ namespace
 
         for (uint8_t i = 0; i < 4; ++i)
         {
-            if (quest.required_spell[i] != 0 || quest.required_emote[i] != 0)
+            if (quest.required_emote[i] != 0)
                 return Skip::Objective;
 
-            if (quest.required_mob_or_go[i] != 0 && quest.required_mobtype[i] != QUEST_MOB_TYPE_CREATURE)
+            // a spell on a game object
+            if (quest.required_spell[i] != 0 && quest.required_mob_or_go[i] != 0 && quest.required_mobtype[i] != QUEST_MOB_TYPE_CREATURE)
                 return Skip::Objective;
 
             // a text without a creature to count: a script counts it
-            if (quest.required_mob_or_go[i] == 0 && !quest.objectivetexts[i].empty())
+            if (quest.required_mob_or_go[i] == 0 && quest.required_spell[i] == 0 && !quest.objectivetexts[i].empty())
                 return Skip::Scripted;
         }
 
@@ -279,13 +309,14 @@ void BotQuest::build(BotWorld const& world, uint32_t levelCap)
     const auto isAllowedMap = [&onlyMaps](uint32_t mapId) { return onlyMaps.empty() || std::find(onlyMaps.begin(), onlyMaps.end(), mapId) != onlyMaps.end(); };
 
     // a kill of these creatures counts as a kill of the creature a quest names
-    std::unordered_map<uint32_t, std::vector<uint32_t>> credits;
+    Sources sources{ creatures, objects, {}, {}, {} };
+    findOpenSpells();
     for (const auto& [entry, properties] : *sMySQLStore.getCreaturePropertiesStore())
     {
         for (const uint32_t credit : properties.killcredit)
         {
             if (credit != 0)
-                credits[credit].push_back(entry);
+                sources.credits[credit].push_back(entry);
         }
     }
 
@@ -370,7 +401,6 @@ void BotQuest::build(BotWorld const& world, uint32_t levelCap)
     }
 
     // which creatures of the continents drop the items the quests ask for: one pass over the loot of the creatures
-    std::unordered_map<uint32_t, std::vector<uint32_t>> droppers;
     if (!wantedItems.empty())
     {
         DropFinder finder(wantedItems);
@@ -393,7 +423,33 @@ void BotQuest::build(BotWorld const& world, uint32_t levelCap)
             std::sort(found.begin(), found.end());
             found.erase(std::unique(found.begin(), found.end()), found.end());
             for (const uint32_t itemId : found)
-                droppers[itemId].push_back(creatureEntry);
+                sources.droppers[itemId].push_back(creatureEntry);
+        }
+
+        // ... and in which crates and plants they lie
+        lastEntry = 0;
+        for (SpawnRef const& spawn : objects)
+        {
+            if (spawn.entry == lastEntry)
+                continue;
+
+            lastEntry = spawn.entry;
+
+            GameObjectProperties const* properties = sMySQLStore.getGameObjectProperties(spawn.entry);
+            if (properties == nullptr || properties->type != GAMEOBJECT_TYPE_CHEST || properties->chest.loot_id == 0 || !canUseObject(spawn.entry))
+                continue;
+
+            const auto loot = sLootMgr.getGameobjectLoot().find(properties->chest.loot_id);
+            LootRowSet const* rows = loot != sLootMgr.getGameobjectLoot().end() && loot->second != nullptr ? loot->second->getRowSet(0) : nullptr;
+            if (rows == nullptr)
+                continue;
+
+            found.clear();
+            finder.collect(*rows, found, 0);
+            std::sort(found.begin(), found.end());
+            found.erase(std::unique(found.begin(), found.end()), found.end());
+            for (const uint32_t itemId : found)
+                sources.holders[itemId].push_back(spawn.entry);
         }
     }
 
@@ -449,7 +505,7 @@ void BotQuest::build(BotWorld const& world, uint32_t levelCap)
         plan.firstGoal = static_cast<uint32_t>(goalsBefore);
 
         Skip reason = Skip::None;
-        if (!resolveGoals(plan, giver, creatures, credits, droppers, levelCap))
+        if (!resolveGoals(plan, giver, sources, levelCap))
         {
             // resolveGoals leaves the kind of what was missing in the last goal it tried
             reason = !m_goals.empty() && m_goals.size() > goalsBefore && m_goals.back().kind == GoalKind::Item ? Skip::ItemSource : Skip::Prey;
@@ -499,21 +555,54 @@ void BotQuest::build(BotWorld const& world, uint32_t levelCap)
     m_ready.store(!m_plans.empty());
 }
 
-bool BotQuest::resolveGoals(QuestPlan& plan, Giver const& giver, std::vector<SpawnRef> const& creatures,
-    std::unordered_map<uint32_t, std::vector<uint32_t>> const& credits,
-    std::unordered_map<uint32_t, std::vector<uint32_t>> const& droppers, uint32_t levelCap)
+bool BotQuest::resolveGoals(QuestPlan& plan, Giver const& giver, Sources const& sources, uint32_t levelCap)
 {
+    std::vector<SpawnRef> const& creatures = sources.creatures;
     QuestProperties const& quest = *plan.quest;
     std::vector<uint32_t> entries;
 
     for (uint8_t i = 0; i < 4; ++i)
     {
+        // a spell on a creature, or just a spell
+        if (quest.required_spell[i] != 0)
+        {
+            Goal goal;
+            goal.kind = GoalKind::Cast;
+            goal.index = i;
+            goal.id = quest.required_mob_or_go[i] > 0 ? static_cast<uint32_t>(quest.required_mob_or_go[i]) : 0;
+            goal.count = std::max<uint32_t>(1, quest.required_mob_or_go_count[i]);
+            goal.spell = quest.required_spell[i];
+            goal.item = itemWithSpell(quest, goal.spell);
+
+            entries.clear();
+            if (goal.id != 0)
+                entries.push_back(goal.id);
+
+            if (sSpellMgr.getSpellInfo(goal.spell) == nullptr || !addPlaceGoal(plan, goal, giver, creatures, entries))
+                return false;
+            continue;
+        }
+
         if (quest.required_mob_or_go[i] <= 0 || quest.required_mob_or_go_count[i] == 0)
             continue;
 
         const uint32_t entry = static_cast<uint32_t>(quest.required_mob_or_go[i]);
         entries.assign(1, entry);
-        if (const auto itr = credits.find(entry); itr != credits.end())
+
+        // (loading turns the negative id of a game object around)
+        if (quest.required_mobtype[i] == QUEST_MOB_TYPE_GAMEOBJECT)
+        {
+            Goal goal;
+            goal.kind = GoalKind::Activate;
+            goal.index = i;
+            goal.id = entry;
+            goal.count = quest.required_mob_or_go_count[i];
+            if (!canUseObject(entry) || !addPlaceGoal(plan, goal, giver, sources.objects, entries))
+                return false;
+            continue;
+        }
+
+        if (const auto itr = sources.credits.find(entry); itr != sources.credits.end())
             entries.insert(entries.end(), itr->second.begin(), itr->second.end());
 
         Goal goal;
@@ -537,9 +626,26 @@ bool BotQuest::resolveGoals(QuestPlan& plan, Giver const& giver, std::vector<Spa
         goal.id = itemId;
         goal.count = quest.required_itemcount[i];
 
-        const auto itr = droppers.find(itemId);
+        // what lies around is picked up, what does not is hunted for
+        if (const auto itr = sources.holders.find(itemId); itr != sources.holders.end())
+        {
+            const size_t goalsBefore = m_goals.size();
+            const size_t targetsBefore = m_targets.size();
+            const size_t sitesBefore = m_sites.size();
+
+            goal.kind = GoalKind::Gather;
+            if (addPlaceGoal(plan, goal, giver, sources.objects, itr->second))
+                continue;
+
+            m_goals.resize(goalsBefore);
+            m_targets.resize(targetsBefore);
+            m_sites.resize(sitesBefore);
+            goal.kind = GoalKind::Item;
+        }
+
+        const auto itr = sources.droppers.find(itemId);
         entries.clear();
-        if (itr != droppers.end())
+        if (itr != sources.droppers.end())
             entries = itr->second;
 
         if (!addHuntGoal(plan, goal, giver, creatures, entries, levelCap))
@@ -665,12 +771,70 @@ bool BotQuest::addHuntGoal(QuestPlan& plan, Goal goal, Giver const& giver, std::
     return true;
 }
 
+// Something to use: where it stands. A spell on nobody is cast where the giver stands.
+bool BotQuest::addPlaceGoal(QuestPlan& plan, Goal goal, Giver const& giver, std::vector<SpawnRef> const& spawns, std::vector<uint32_t> const& entries)
+{
+    std::vector<std::pair<float, LocationVector>> places;
+
+    goal.firstTarget = static_cast<uint32_t>(m_targets.size());
+    goal.firstSite = static_cast<uint32_t>(m_sites.size());
+    m_goals.push_back(goal);
+    Goal& added = m_goals.back();
+
+    for (const uint32_t entry : entries)
+    {
+        if (added.targetCount >= MaxTargetsPerGoal)
+            break;
+
+        bool isHere = false;
+        for (SpawnRef const& spawn : BotWorld::spawnsOf(spawns, entry))
+        {
+            const float distance = spawn.mapId == giver.mapId ? distance2d(spawn.pos, giver.pos) : ObjectiveRange + 1.0f;
+            if (distance > ObjectiveRange)
+                continue;
+
+            isHere = true;
+            places.emplace_back(distance, spawn.pos);
+        }
+
+        if (isHere)
+        {
+            m_targets.push_back(entry);
+            ++added.targetCount;
+        }
+    }
+
+    if (entries.empty())
+        places.emplace_back(0.0f, giver.pos);
+
+    std::sort(places.begin(), places.end(), [](auto const& left, auto const& right) { return left.first < right.first; });
+    for (auto const& [distance, place] : places)
+    {
+        if (added.siteCount >= MaxSitesPerGoal)
+            break;
+
+        const auto first = m_sites.begin() + added.firstSite;
+        if (std::any_of(first, m_sites.end(), [&place](LocationVector const& other) { return distance2d(other, place) < SiteSpacing; }))
+            continue;
+
+        m_sites.push_back(place);
+        ++added.siteCount;
+    }
+
+    if (added.siteCount == 0)
+        return false;
+
+    ++plan.goalCount;
+    return true;
+}
+
 QuestTotals BotQuest::getTotals() const
 {
     QuestTotals totals;
     totals.accepted = m_accepted.load();
     totals.completed = m_completed.load();
     totals.abandoned = m_abandoned.load();
+    totals.handsUsed = m_handsUsed.load();
     return totals;
 }
 
@@ -724,11 +888,14 @@ bool BotQuest::isGoalDone(Player& bot, QuestPlan const& plan, Goal const& goal) 
     switch (goal.kind)
     {
         case GoalKind::Kill:
+        case GoalKind::Activate:
+        case GoalKind::Cast:
         {
             QuestLogEntry const* entry = bot.getQuestLogByQuestId(plan.quest->id);
             return entry == nullptr || entry->getMobCountByIndex(goal.index) >= goal.count;
         }
         case GoalKind::Item:
+        case GoalKind::Gather:
         {
             return bot.getItemInterface()->GetItemCount(goal.id) >= goal.count;
         }
@@ -755,9 +922,12 @@ uint32_t BotQuest::progressOf(Player& bot, QuestPlan const& plan) const
         switch (goal.kind)
         {
             case GoalKind::Kill:
+            case GoalKind::Activate:
+            case GoalKind::Cast:
                 progress += entry->getMobCountByIndex(goal.index);
                 break;
             case GoalKind::Item:
+            case GoalKind::Gather:
                 progress += std::min(bot.getItemInterface()->GetItemCount(goal.id), goal.count);
                 break;
             case GoalKind::Explore:
@@ -853,7 +1023,7 @@ void BotQuest::refresh(Player& bot, QuestState& quest, uint32_t now)
         for (uint32_t g = 0; g < plan.goalCount; ++g)
         {
             Goal const& goal = m_goals[plan.firstGoal + g];
-            if (goal.kind == GoalKind::Explore || isGoalDone(bot, plan, goal))
+            if ((goal.kind != GoalKind::Kill && goal.kind != GoalKind::Item) || isGoalDone(bot, plan, goal))
                 continue;
 
             for (uint32_t t = 0; t < goal.targetCount && quest.wantedCount < MaxWantedCreatures; ++t)
@@ -880,6 +1050,14 @@ bool BotQuest::canTake(Player& bot, BotState const& state, QuestPlan const& plan
 
     if (plan.level != 0 && (plan.level + LevelsBelow < level || plan.level > level + LevelsAbove))
         return false;
+
+    // a spell of its own it does not know yet
+    for (uint32_t i = 0; i < plan.goalCount; ++i)
+    {
+        Goal const& goal = m_goals[plan.firstGoal + i];
+        if (goal.kind == GoalKind::Cast && goal.item == 0 && !bot.hasSpell(goal.spell))
+            return false;
+    }
 
     const auto& blacklist = state.quest.blacklist;
     if (std::find(blacklist.begin(), blacklist.end(), plan.quest->id) != blacklist.end())
@@ -1019,6 +1197,9 @@ bool BotQuest::step(Player& bot, BotState& state)
         // the map did not run the task (the bot changed its map): the bot decides again
         quest.pending = false;
     }
+
+    if (useHands(bot, state, now))
+        return true;
 
     // the quests are done here: no walk to another hunting ground in between
     if (quest.heldCount != 0 && state.travelTimer < HoldTravel)
@@ -1190,6 +1371,9 @@ bool BotQuest::work(Player& bot, BotState& state, uint32_t now)
         return false;
     }
 
+    if (goal->kind != GoalKind::Kill && goal->kind != GoalKind::Item && reachFor(bot, state, *goal, now))
+        return true;
+
     // nothing of it here any more: on to the next place where it lives
     if (isReached(now, quest.siteUntil))
     {
@@ -1259,6 +1443,16 @@ void BotQuest::runTask(Player& bot, BotState& state, Task task, uint32_t value)
         case Task::Abandon:
         {
             abandon(bot, state, value);
+            break;
+        }
+        case Task::Use:
+        {
+            useTarget(bot, state);
+            break;
+        }
+        case Task::TakeLoot:
+        {
+            takeFromTarget(bot, state);
             break;
         }
         case Task::Explore:

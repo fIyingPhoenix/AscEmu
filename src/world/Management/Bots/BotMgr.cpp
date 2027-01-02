@@ -1577,7 +1577,8 @@ void BotMgr::update(uint32_t diff)
         }
 
         if (m_realistic && worldConfig.bots.questsEnabled)
-            sLogger.info("TestBots : quests: accepted {}, completed {}, abandoned {}", totals.questsAccepted, totals.questsCompleted, totals.questsAbandoned);
+            sLogger.info("TestBots : quests: accepted {}, completed {}, abandoned {}, crates and plants emptied {}",
+                totals.questsAccepted, totals.questsCompleted, totals.questsAbandoned, totals.questObjects);
 
         if (m_realistic && worldConfig.bots.socialAcceptInvites)
             sLogger.info("TestBots : players: invites accepted {}, invites declined {}, whisper commands {}", totals.invitesAccepted, totals.invitesDeclined, totals.whisperCommands);
@@ -1848,6 +1849,7 @@ Totals BotMgr::getTotals() const
     totals.questsAccepted = quest.accepted;
     totals.questsCompleted = quest.completed;
     totals.questsAbandoned = quest.abandoned;
+    totals.questObjects = quest.handsUsed;
 
     const SocialTotals social = sBotSocial.getTotals();
     totals.invitesAccepted = social.invitesAccepted;

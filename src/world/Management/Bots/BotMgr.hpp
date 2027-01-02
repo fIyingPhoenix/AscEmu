@@ -466,6 +466,7 @@ namespace Bots
         Bots::WalkTotals walk;              // long ways on foot
         uint64_t questsAccepted = 0;        // quests the bots took from a giver
         uint64_t questsCompleted = 0;       // quests the bots handed in
+        uint64_t questObjects = 0;          // crates and plants the bots emptied for a quest
         uint64_t questsAbandoned = 0;       // quests the bots gave up
         uint64_t invitesAccepted = 0;       // group invitations of players the bots accepted
         uint64_t invitesDeclined = 0;       // ... and declined
@@ -484,6 +485,7 @@ class SERVER_DECL BotMgr
     friend class Bots::BotFishing;
     friend class Bots::BotUpkeep;
     friend class Bots::BotBattle;
+    friend class Bots::BotQuest;
 
 private:
     BotMgr() = default;

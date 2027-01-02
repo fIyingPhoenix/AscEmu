@@ -16,6 +16,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 class Object;
 class Player;
+struct GameObjectProperties;
 struct QuestProperties;
 
 //////////////////////////////////////////////////////////////////////////////////////////
@@ -36,13 +37,15 @@ struct QuestProperties;
 // What a bot can do is decided once, when the first bots start (the quest table):
 // - kill creatures
 // - collect items that creatures drop (the item the giver hands out counts as collected)
+// - collect items that lie in a crate, a barrel or a plant (a game object it can open)
+// - use a game object that the quest counts
+// - use an item the giver handed out, or a spell of its own, on a creature the quest names
 // - walk into an area (an area trigger of the quest)
 // - bring word from one npc to another: no objective, who gives and who takes the quest differ
 // The giver and the taker are creatures or game objects that stand on a continent, and what
 // is hunted lives on the map of the giver, not too far from it. Everything else is left
 // out: quests for a group, dungeons, raids, pvp, the holidays, repeatable and timed quests,
-// quests with a script, with a spell, an emote, a game object to use or an item that comes
-// from somewhere else.
+// quests with a script, with an emote or an item that comes from somewhere else.
 //
 // Threads:
 // - the table is made by the world thread before the first bot is in the world, and only
@@ -74,6 +77,30 @@ namespace Bots
         uint8_t failures = 0;           // tries to hand it in that failed
     };
 
+    enum class HandStage : uint8_t
+    {
+        None,
+        Walking,        ///< to what it wants to use
+        Using,          ///< opens it, or casts the spell of an item
+        Looting         ///< the map takes out what is in it
+    };
+
+    /// what a bot uses right now for a quest, see BotQuestHands.cpp. Times are ms times, 0: none
+    struct QuestHands
+    {
+        HandStage stage = HandStage::None;
+        uint64_t guid = 0;
+        float range = 0.0f;             // yards at which it can be used
+        uint32_t spell = 0;             // 0: what opens the lock
+        uint32_t item = 0;              // the spell belongs to this item
+        uint32_t until = 0;             // the stage is given up
+        uint32_t usedAt = 0;
+        uint32_t nextAt = 0;            // the next look for something to use
+        std::array<uint64_t, 8> doneGuids{};    // what it has used or did not get to
+        std::array<uint32_t, 8> doneUntil{};
+        uint8_t doneCursor = 0;
+    };
+
     /// what a bot remembers of its quests, part of its state
     struct QuestState
     {
@@ -98,6 +125,7 @@ namespace Bots
         uint32_t wantedCount = 0;
         std::array<uint32_t, MaxWantedCreatures> wanted = {};   // creatures that count for a quest or drop what one asks for
         std::vector<uint32_t> blacklist;    // quests the bot gave up in this run
+        QuestHands hands;
     };
 
     /// the creature counts for a quest of the bot or drops what one asks for
@@ -121,6 +149,7 @@ namespace Bots
         uint64_t accepted = 0;
         uint64_t completed = 0;
         uint64_t abandoned = 0;
+        uint64_t handsUsed = 0;         // crates and plants emptied for a quest
     };
 
     class BotQuest
@@ -157,7 +186,10 @@ namespace Bots
         {
             Kill,       // creatures, counted by the quest log
             Item,       // items in the bags, dropped by creatures
-            Explore     // an area to walk into
+            Explore,    // an area to walk into
+            Gather,     // items in the bags, out of game objects
+            Activate,   // game objects to use, counted by the quest log
+            Cast        // a spell on creatures (or on nobody), counted by the quest log
         };
 
         /// one thing a quest asks for
@@ -171,6 +203,8 @@ namespace Bots
             uint32_t targetCount = 0;
             uint32_t firstSite = 0;     // into m_sites: where they live, the nearest to the giver first
             uint32_t siteCount = 0;
+            uint32_t spell = 0;         // Cast: the spell
+            uint32_t item = 0;          // ... and the item it belongs to, 0: the bot knows it
         };
 
         /// a quest a bot can do
@@ -205,7 +239,9 @@ namespace Bots
             Accept,     // value: index of the giver
             Complete,   // value: index of the held quest
             Abandon,    // value: index of the held quest
-            Explore     // value: the area trigger
+            Explore,    // value: the area trigger
+            Use,        // what its hands are at
+            TakeLoot
         };
 
         /// a quest in the log of a bot when it logged in, to see over its logins that nothing moves
@@ -223,9 +259,18 @@ namespace Bots
             std::vector<Stall> stalls;
         };
 
-        bool resolveGoals(QuestPlan& plan, Giver const& giver, std::vector<SpawnRef> const& creatures,
-            std::unordered_map<uint32_t, std::vector<uint32_t>> const& credits,
-            std::unordered_map<uint32_t, std::vector<uint32_t>> const& droppers, uint32_t levelCap);
+        /// where things of the world are, for the time the table is made
+        struct Sources
+        {
+            std::vector<SpawnRef> const& creatures;
+            std::vector<SpawnRef> const& objects;
+            std::unordered_map<uint32_t, std::vector<uint32_t>> credits;    // creatures whose kill counts as the one of another
+            std::unordered_map<uint32_t, std::vector<uint32_t>> droppers;   // creatures that drop an item
+            std::unordered_map<uint32_t, std::vector<uint32_t>> holders;    // game objects an item lies in
+        };
+
+        bool resolveGoals(QuestPlan& plan, Giver const& giver, Sources const& sources, uint32_t levelCap);
+        bool addPlaceGoal(QuestPlan& plan, Goal goal, Giver const& giver, std::vector<SpawnRef> const& spawns, std::vector<uint32_t> const& entries);
         bool addHuntGoal(QuestPlan& plan, Goal goal, Giver const& giver, std::vector<SpawnRef> const& creatures, std::vector<uint32_t> const& entries, uint32_t levelCap);
 
         void sync(Player& bot, QuestState& quest, uint32_t now);
@@ -239,6 +284,15 @@ namespace Bots
         [[nodiscard]] bool findGiver(Player& bot, BotState const& state, uint32_t& giverIndex) const;
         bool goTo(Player& bot, BotState& state, uint32_t mapId, LocationVector const& target) const;
         bool work(Player& bot, BotState& state, uint32_t now);
+
+        // BotQuestHands.cpp
+        void findOpenSpells();
+        [[nodiscard]] uint32_t openSpellFor(GameObjectProperties const& properties, bool& isOpen) const;
+        [[nodiscard]] bool canUseObject(uint32_t entry) const;
+        bool useHands(Player& bot, BotState& state, uint32_t now);
+        bool reachFor(Player& bot, BotState& state, Goal const& goal, uint32_t now);
+        void useTarget(Player& bot, BotState& state);
+        void takeFromTarget(Player& bot, BotState& state);
 
         void queueTask(Player& bot, QuestState& quest, Task task, uint32_t value, uint32_t now) const;
         void runTask(Player& bot, BotState& state, Task task, uint32_t value);
@@ -258,6 +312,7 @@ namespace Bots
         std::vector<Goal> m_goals;
         std::vector<uint32_t> m_targets;
         std::vector<LocationVector> m_sites;
+        std::unordered_map<uint32_t, uint32_t> m_openSpells;        // what opens a kind of lock
         std::vector<Giver> m_givers;
         std::unordered_map<uint32_t, uint32_t> m_planByQuest;       // quest id -> index into m_plans
         std::unordered_map<uint64_t, uint32_t> m_giverByEntry;      // entry (game objects with bit 32) -> index into m_givers
@@ -269,6 +324,7 @@ namespace Bots
         std::atomic<uint64_t> m_accepted = 0;
         std::atomic<uint64_t> m_completed = 0;
         std::atomic<uint64_t> m_abandoned = 0;
+        std::atomic<uint64_t> m_handsUsed = 0;
     };
 }
 

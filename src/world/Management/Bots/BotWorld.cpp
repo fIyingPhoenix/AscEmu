@@ -367,8 +367,8 @@ namespace Bots
                 if (properties == nullptr)
                     continue;
 
-                // a board or a crate that gives or takes quests
-                if (keepSpawns && properties->type == GAMEOBJECT_TYPE_QUESTGIVER)
+                // a board or a crate that gives or takes quests, and what a quest wants opened or used
+                if (keepSpawns && (properties->type == GAMEOBJECT_TYPE_QUESTGIVER || properties->type == GAMEOBJECT_TYPE_CHEST || properties->type == GAMEOBJECT_TYPE_GOOBER))
                     m_questObjectSpawns.push_back({ spawn->entry, mapId, spawn->spawnPoint, TeamBitAlliance | TeamBitHorde });
 
                 if (properties->type != GAMEOBJECT_TYPE_MAILBOX)
