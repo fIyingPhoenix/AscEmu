@@ -401,6 +401,10 @@ public:
     bool HandleBotHereCommand(const char* args, WorldSession* m_session);
     bool HandleBotRemoveCommand(const char* args, WorldSession* m_session);
     bool HandleBotStatusCommand(const char* /*args*/, WorldSession* m_session);
+    bool HandleBotListCommand(const char* args, WorldSession* m_session);
+    bool HandleBotInfoCommand(const char* args, WorldSession* m_session);
+    bool HandleBotWearCommand(const char* args, WorldSession* m_session);
+    bool HandleBotTownCommand(const char* args, WorldSession* m_session);
 
     // Map Partitioning
     bool HandlePartitionStatusCommand(const char* /*args*/, WorldSession* m_session);

@@ -285,6 +285,10 @@ CommandTableStorage::CommandTableStorage()
         {"bot here",                      "z", 1, wrap(&ChatCommandHandler::HandleBotHereCommand),                "Testing: brings x test bots (up to 500) to you, with your level." },
         {"bot remove",                    "z", 0, wrap(&ChatCommandHandler::HandleBotRemoveCommand),              "Testing: logs out x test bots, without a number all of them." },
         {"bot status",                    "z", 0, wrap(&ChatCommandHandler::HandleBotStatusCommand),              "Testing: shows the test bots per map and what they did." },
+        {"bot list",                      "z", 0, wrap(&ChatCommandHandler::HandleBotListCommand),                "Testing: shows what the x test bots next to you do (default 15, up to 50)." },
+        {"bot info",                      "z", 0, wrap(&ChatCommandHandler::HandleBotInfoCommand),                "Testing: shows what the selected test bot, or the one with name x, does and has." },
+        {"bot wear",                      "z", 1, wrap(&ChatCommandHandler::HandleBotWearCommand),                "Testing: wears the equipment of the selected test bot down to x percent." },
+        {"bot town",                      "z", 0, wrap(&ChatCommandHandler::HandleBotTownCommand),                "Testing: sends the selected test bot, or the one with name x, to the next town." },
 
         {"partition",                     "0", 0 },
         {"partition status",              "m", 0, wrap(&ChatCommandHandler::HandlePartitionStatusCommand),        "Shows how the creature update of the map you stand on is spread over the worker threads." },

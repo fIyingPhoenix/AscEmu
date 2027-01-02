@@ -27,6 +27,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
@@ -518,6 +519,21 @@ public:
     /// them there (map thread of the caller). Returns how many were called.
     uint32_t callBots(Player& caller, uint32_t count);
 
+    // The commands for a look at single bots, see BotReport.cpp. The map of the bot does the work
+    // and sends the lines to the caller. False or 0: no such bot in the world.
+
+    /// one line for each of the nearest bots on the map of the caller
+    uint32_t listBots(Player const& caller, uint32_t count);
+
+    /// what a bot does, has and is after
+    bool reportBot(Player const& caller, uint32_t botGuidLow);
+
+    /// the durability of everything it wears is set to that
+    bool wearBot(Player const& caller, uint32_t botGuidLow, uint32_t percent);
+
+    /// it goes to sell and repair now, when it is free
+    bool sendBotToTown(Player const& caller, uint32_t botGuidLow);
+
     /// world thread: logins, map changes, sessions that end and start, the log line
     void update(uint32_t diff);
 
@@ -667,6 +683,12 @@ private:
     void summonMembers(Player& bot, Bots::BotState& state);
     bool foodTrip(Player& bot, Bots::BotState& state);
     bool startFoodErrand(Player& bot, Bots::BotState& state);
+    bool startTownErrand(Player& bot, Bots::BotState& state);
+
+    // BotReport.cpp
+    bool queueForBot(Player const& caller, uint32_t botGuidLow, std::function<std::vector<std::string>(Player&, Bots::BotState&)> work);
+    static std::string describeBot(Player& bot, Bots::BotState const& state);
+    static std::vector<std::string> describeBotFully(Player& bot, Bots::BotState const& state);
     void updateCensus(Player& bot, Bots::BotState& state);
     void applyCensus(Bots::BotState& state, uint16_t mask, uint8_t missing);
     void applyLiveVisit(Bots::BotState& state, bool runs, uint32_t minutes, uint32_t pulls, uint32_t bosses);

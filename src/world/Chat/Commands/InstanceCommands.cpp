@@ -581,3 +581,52 @@ bool ChatCommandHandler::HandleBotStatusCommand(const char* /*args*/, WorldSessi
 
     return true;
 }
+
+bool ChatCommandHandler::HandleBotListCommand(const char* args, WorldSession* m_session)
+{
+    Player const* player = m_session->GetPlayer();
+    if (player == nullptr)
+        return false;
+
+    const int32_t asked = args != nullptr ? atoi(args) : 0;
+    const uint32_t count = asked > 0 ? std::min<uint32_t>(static_cast<uint32_t>(asked), 50) : 15;
+    if (sBotMgr.listBots(*player, count) == 0)
+        redSystemMessage(m_session, "No test bot is near you.");
+
+    return true;
+}
+
+bool ChatCommandHandler::HandleBotInfoCommand(const char* args, WorldSession* m_session)
+{
+    Player const* bot = args != nullptr && *args != '\0' ? sObjectMgr.getPlayer(args, false) : GetSelectedPlayer(m_session);
+    if (bot == nullptr || m_session->GetPlayer() == nullptr || !sBotMgr.reportBot(*m_session->GetPlayer(), bot->getGuidLow()))
+        redSystemMessage(m_session, "That is not a test bot in the world.");
+
+    return true;
+}
+
+bool ChatCommandHandler::HandleBotWearCommand(const char* args, WorldSession* m_session)
+{
+    const int32_t percent = args != nullptr ? atoi(args) : -1;
+    if (percent < 0 || percent > 100)
+        return false;
+
+    Player const* bot = GetSelectedPlayer(m_session);
+    if (bot == nullptr || m_session->GetPlayer() == nullptr || !sBotMgr.wearBot(*m_session->GetPlayer(), bot->getGuidLow(), static_cast<uint32_t>(percent)))
+    {
+        redSystemMessage(m_session, "That is not a test bot in the world.");
+        return true;
+    }
+
+    sGMLog.writefromsession(m_session, "wore the equipment of test bot {} down to {} percent", bot->getName(), percent);
+    return true;
+}
+
+bool ChatCommandHandler::HandleBotTownCommand(const char* args, WorldSession* m_session)
+{
+    Player const* bot = args != nullptr && *args != '\0' ? sObjectMgr.getPlayer(args, false) : GetSelectedPlayer(m_session);
+    if (bot == nullptr || m_session->GetPlayer() == nullptr || !sBotMgr.sendBotToTown(*m_session->GetPlayer(), bot->getGuidLow()))
+        redSystemMessage(m_session, "That is not a test bot in the world.");
+
+    return true;
+}

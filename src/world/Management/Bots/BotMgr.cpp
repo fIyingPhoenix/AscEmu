@@ -2931,15 +2931,10 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
                 return;
             }
 
-            if (TownSpot const* town = s_world.nearestTown(bot.GetMapId(), bot.GetPosition(), state.plan.teamBit, 2500.0f))
+            if (startTownErrand(bot, state))
             {
                 if (isBroken)
                     sBotUpkeep.noteRepairTrip();
-
-                state.errand = 1;
-                state.huntingGround = state.home;
-                state.travelling = true;
-                state.travelTarget = town->points.empty() ? town->pos : town->points[Util::getRandomUInt(static_cast<uint32_t>(town->points.size()) - 1)];
                 return;
             }
 
@@ -6418,6 +6413,20 @@ bool BotMgr::startFoodErrand(Player& bot, BotState& state)
     state.huntingGround = state.home;
     state.travelling = true;
     state.travelTarget = vendor->pos;
+    return true;
+}
+
+// To the nearest town, and back to the hunting ground after it. False: there is none in reach.
+bool BotMgr::startTownErrand(Player& bot, BotState& state)
+{
+    TownSpot const* town = s_world.nearestTown(bot.GetMapId(), bot.GetPosition(), state.plan.teamBit, 2500.0f);
+    if (town == nullptr)
+        return false;
+
+    state.errand = 1;
+    state.huntingGround = state.home;
+    state.travelling = true;
+    state.travelTarget = town->points.empty() ? town->pos : town->points[Util::getRandomUInt(static_cast<uint32_t>(town->points.size()) - 1)];
     return true;
 }
 
