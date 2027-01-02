@@ -233,6 +233,64 @@ namespace
         CHECK(outcome.time <= 143000 * 4 + 120000);
     }
 
+    void testFlying()
+    {
+        // 280 percent faster than 7 yards a second against a mount on the ground with 100 percent
+        FlyClock epic{ 26.6f, 1500, 2000 };
+        CHECK(!epic.isFaster(static_cast<uint32_t>(100.0f / 14.0f * 1000.0f), 100.0f, 30.0f));
+        CHECK(epic.isFaster(static_cast<uint32_t>(600.0f / 14.0f * 1000.0f), 500.0f, 30.0f));
+        CHECK(!FlyClock{}.isFaster(0xFFFFFFFFu, 100.0f, 30.0f));
+
+        // flat ground: level, at the height it has
+        const FlyLeg level = chooseLeg(130.0f, std::vector<float>(17, 100.0f), 15.0f, 30.0f, 120.0f);
+        CHECK(!level.isRise && std::fabs(level.length - 120.0f) < 0.1f && std::fabs(level.height - 130.0f) < 0.1f);
+
+        // nothing known ahead, or only where it is
+        CHECK(chooseLeg(130.0f, {}, 15.0f, 30.0f, 120.0f).length == 0.0f);
+        CHECK(chooseLeg(130.0f, { 100.0f }, 15.0f, 30.0f, 120.0f).length == 0.0f);
+
+        // a wall in front of it: up first
+        std::vector<float> wall(17, 100.0f);
+        wall[1] = 300.0f;
+        const FlyLeg up = chooseLeg(130.0f, wall, 15.0f, 30.0f, 120.0f);
+        CHECK(up.isRise && std::fabs(up.height - 330.0f) < 0.1f);
+
+        // over hills of all kinds it never comes near the ground, and gets to the end
+        for (int kind = 0; kind < 200; ++kind)
+        {
+            const auto hill = [kind](float way)
+            {
+                return 100.0f + (kind % 20) * 10.0f * std::sin(way / (20.0f + kind)) + ((static_cast<int>(way) / 200) % 2 == 1 ? kind * 1.5f : 0.0f);
+            };
+
+            float at = 0.0f;
+            float height = hill(0.0f) + 30.0f;
+            int orders = 0;
+            bool isSafe = true;
+            while (at < 5000.0f && ++orders < 400)
+            {
+                std::vector<float> surface;
+                for (float way = 0.0f; way <= 240.0f; way += 15.0f)
+                    surface.push_back(hill(at + way));
+
+                const FlyLeg leg = chooseLeg(height, surface, 15.0f, 30.0f, 120.0f);
+                if (leg.isRise)
+                {
+                    isSafe &= leg.height > height;
+                    height = leg.height;
+                    continue;
+                }
+
+                for (float way = 0.0f; way <= leg.length; way += 15.0f)
+                    isSafe &= height + (leg.height - height) * way / leg.length > hill(at + way) + 14.0f;
+                at += leg.length;
+                height = leg.height;
+            }
+            CHECK(isSafe);
+            CHECK(at >= 5000.0f);
+        }
+    }
+
     void testBreath()
     {
         // 3 minutes of breath, 4.7 yards a second
@@ -390,6 +448,7 @@ int main()
     testFlight();
     testWalking();
     testStuck();
+    testFlying();
     testBreath();
     testMovingGoal();
     testRecovery();

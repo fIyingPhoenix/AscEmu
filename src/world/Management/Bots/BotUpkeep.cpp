@@ -38,6 +38,7 @@ using namespace Bots;
 namespace
 {
     constexpr uint32_t HearthstoneEntry = 6948;
+    constexpr uint32_t ColdWeatherFlying = 54197;
     constexpr uint32_t MountRetry = 15000;      // ms after a mount spell that did not work
     constexpr float TownRange = 60.0f;          // yards around the bot in which it talks to somebody
     constexpr float HomeNear = 300.0f;          // its home is here already
@@ -63,6 +64,23 @@ namespace
                 speed = std::max(speed, spell.calculateEffectValue(i));
             else if (aura == SPELL_AURA_ENABLE_FLIGHT2)
                 return 0;
+        }
+
+        return isMount && speed > 0 ? static_cast<uint32_t>(speed) : 0;
+    }
+
+    /// ... and in the air
+    uint32_t flyingSpeed(SpellInfo const& spell)
+    {
+        bool isMount = false;
+        int32_t speed = 0;
+        for (uint8_t i = 0; i < MAX_SPELL_EFFECTS; ++i)
+        {
+            const uint32_t aura = spell.getEffectApplyAuraName(i);
+            if (aura == SPELL_AURA_MOUNTED)
+                isMount = true;
+            else if (aura == SPELL_AURA_ENABLE_FLIGHT2)
+                speed = std::max(speed, spell.calculateEffectValue(i));
         }
 
         return isMount && speed > 0 ? static_cast<uint32_t>(speed) : 0;
@@ -115,6 +133,9 @@ void BotUpkeep::build()
         {
             for (SpellInfo const* spell : { trainerSpell.castRealSpell, trainerSpell.learnSpell, trainerSpell.castSpell })
             {
+                if (spell != nullptr && spell->getId() == ColdWeatherFlying)
+                    m_coldWeatherLevel = m_coldWeatherLevel == 0 ? trainerSpell.requiredLevel : std::min(m_coldWeatherLevel, trainerSpell.requiredLevel);
+
                 for (uint8_t i = 0; spell != nullptr && i < MAX_SPELL_EFFECTS; ++i)
                 {
                     const bool isRank = spell->getEffect(i) == SPELL_EFFECT_SKILL || spell->getEffect(i) == SPELL_EFFECT_SKILL_STEP;
@@ -149,25 +170,26 @@ void BotUpkeep::build()
         for (auto const& itemSpell : properties->Spells)
         {
             SpellInfo const* spell = itemSpell.Id > 0 ? sSpellMgr.getSpellInfo(static_cast<uint32_t>(itemSpell.Id)) : nullptr;
-            const uint32_t speed = spell != nullptr ? mountSpeed(*spell) : 0;
+            const uint32_t flying = spell != nullptr ? flyingSpeed(*spell) : 0;
+            const uint32_t speed = flying == 0 && spell != nullptr ? mountSpeed(*spell) : flying;
             if (speed == 0)
                 continue;
 
             Mount mount;
             mount.spell = spell->getId();
             mount.speed = speed;
-            mount.riding = properties->RequiredSkill == SKILL_RIDING ? properties->RequiredSkillRank : 75;
+            mount.riding = properties->RequiredSkill == SKILL_RIDING ? properties->RequiredSkillRank : flying != 0 ? 225 : 75;
             mount.level = std::max(properties->RequiredLevel, ridingLevel(mount.riding));
             mount.races = properties->AllowableRace;
             mount.classes = properties->AllowableClass;
             mount.faction = properties->RequiredFaction;
             mount.standing = properties->RequiredFactionStanding;
-            m_mounts.push_back(mount);
+            (flying != 0 ? m_flyingMounts : m_mounts).push_back(mount);
             break;
         }
     }
 
-    sLogger.info("TestBots : upkeep: {} mounts, {} ranks of riding, {} kinds of bags", m_mounts.size(), m_ridingRanks.size(), m_bags.size());
+    sLogger.info("TestBots : upkeep: {} mounts, {} that fly, {} ranks of riding, {} kinds of bags", m_mounts.size(), m_flyingMounts.size(), m_ridingRanks.size(), m_bags.size());
 }
 
 // The level from which on a player can have that much of the skill.
@@ -180,6 +202,9 @@ uint32_t BotUpkeep::ridingLevel(uint32_t skillValue) const
     }
 
     // no trainer teaches it: as the game had it
+    if (skillValue > 150)
+        return skillValue <= 225 && WoW::isServerExpansionAtLeast(WoW::Expansion::_WotLK) ? 60 : 70;
+
     if (WoW::isServerExpansionAtLeast(WoW::Expansion::_WotLK))
         return skillValue <= 75 ? 20 : 40;
 
@@ -192,6 +217,31 @@ void BotUpkeep::prepare(Player& bot, BotState& state) const
     if (!worldConfig.bots.mounted || !worldConfig.bots.realMounts)
         return;
 
+    if (Mount const* ground = chooseMount(bot, m_mounts))
+    {
+        state.upkeep.mountSpell = ground->spell;
+        state.upkeep.mountSpeed = ground->speed;
+    }
+
+    if (!worldConfig.bots.flyingMounts)
+        return;
+
+    Mount const* flying = chooseMount(bot, m_flyingMounts);
+    SpellInfo const* spell = flying != nullptr ? sSpellMgr.getSpellInfo(flying->spell) : nullptr;
+    if (spell == nullptr)
+        return;
+
+    state.upkeep.flySpell = flying->spell;
+    state.upkeep.flySpeed = flying->speed;
+    state.upkeep.flyCastTime = std::max<uint32_t>(getCastTime(sSpellCastTimesStore.lookupEntry(spell->getCastingTimeIndex())), 1);
+
+    // what the trainer in Northrend teaches
+    if (m_coldWeatherLevel != 0 && bot.getLevel() >= m_coldWeatherLevel && !bot.hasSpell(ColdWeatherFlying))
+        bot.addSpell(ColdWeatherFlying);
+}
+
+BotUpkeep::Mount const* BotUpkeep::chooseMount(Player& bot, std::vector<Mount> const& mounts) const
+{
     const uint32_t level = bot.getLevel();
     const uint32_t raceMask = bot.getRaceMask();
     const uint32_t classMask = bot.getClassMask();
@@ -199,7 +249,7 @@ void BotUpkeep::prepare(Player& bot, BotState& state) const
     // the fastest it may have; of several always the same one
     std::vector<Mount const*> fitting;
     uint32_t speed = 0;
-    for (Mount const& mount : m_mounts)
+    for (Mount const& mount : mounts)
     {
         if (mount.level > level || mount.speed < speed)
             continue;
@@ -221,7 +271,7 @@ void BotUpkeep::prepare(Player& bot, BotState& state) const
         fitting.push_back(&mount);
     }
     if (fitting.empty())
-        return;
+        return nullptr;
 
     Mount const& chosen = *fitting[(bot.getGuidLow() * 2654435761u >> 8) % fitting.size()];
 
@@ -234,14 +284,27 @@ void BotUpkeep::prepare(Player& bot, BotState& state) const
     if (const uint32_t current = bot.getSkillLineCurrent(SKILL_RIDING, false); current < wanted)
         bot.advanceSkillLine(SKILL_RIDING, static_cast<uint16_t>(wanted - current));
 
-    state.upkeep.mountSpell = chosen.spell;
-    state.upkeep.mountSpeed = chosen.speed;
+    return &chosen;
 }
 
 MountStep BotUpkeep::mount(Player& bot, BotState& state)
 {
-    UpkeepState& upkeep = state.upkeep;
-    if (upkeep.mountSpell == 0)
+    return castMount(bot, state, state.upkeep.mountSpell, state.upkeep.mountAt);
+}
+
+MountStep BotUpkeep::mountFlying(Player& bot, BotState& state)
+{
+    if (bot.isMounted() && !bot.hasUnitMovementFlag(MOVEFLAG_CAN_FLY))
+        sBotMgr.setMounted(bot, state, false);
+
+    // (how long it does not try again after a failed one is up to the caller)
+    uint32_t nextAt = 0;
+    return castMount(bot, state, state.upkeep.flySpell, nextAt);
+}
+
+MountStep BotUpkeep::castMount(Player& bot, BotState& state, uint32_t spellId, uint32_t& nextAt)
+{
+    if (spellId == 0)
         return MountStep::None;
 
     if (bot.isMounted())
@@ -251,17 +314,17 @@ MountStep BotUpkeep::mount(Player& bot, BotState& state)
         return MountStep::Casting;
 
     const uint32_t now = Util::getMSTime();
-    if ((upkeep.mountAt != 0 && !isReached(now, upkeep.mountAt)) || bot.isInCombat() || bot.isInWater() || bot.GetTransport() != nullptr || !bot.isOutdoors())
+    if ((nextAt != 0 && !isReached(now, nextAt)) || bot.isInCombat() || bot.isInWater() || bot.GetTransport() != nullptr || !bot.isOutdoors())
         return MountStep::None;
 
-    upkeep.mountAt = std::max<uint32_t>(now + MountRetry, 1);
+    nextAt = std::max<uint32_t>(now + MountRetry, 1);
 
     // the cast ends when the bot moves
     if (!bot.movespline->Finalized())
         bot.stopMoving();
 
     sBotMgr.setSitting(bot, state, false);
-    SpellInfo const* spell = sSpellMgr.getSpellInfo(upkeep.mountSpell);
+    SpellInfo const* spell = sSpellMgr.getSpellInfo(spellId);
     if (spell == nullptr || bot.castSpell(&bot, spell, false) != SPELL_CAST_SUCCESS)
         return MountStep::None;
 

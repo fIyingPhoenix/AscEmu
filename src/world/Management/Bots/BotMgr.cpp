@@ -1542,9 +1542,9 @@ void BotMgr::update(uint32_t diff)
                 totals.walk.routes, totals.walk.noWay, totals.walk.rides, totals.walk.planMicroseconds / std::max<uint64_t>(1, totals.walk.searches), totals.walk.slowestPlan);
 
         if (m_realistic)
-            sLogger.info("TestBots : walks: begun {}, arrived {} in {} s (expected {} s) | did not get ahead: to the side {}, way again {}, other way {}, back {} | given up: stood {}, walked around {}, took too long {}, short walks {}, catch-ups {}, swims {}, dives {}, up for air {} | flight masters learned {}",
+            sLogger.info("TestBots : walks: begun {}, arrived {} in {} s (expected {} s) | did not get ahead: to the side {}, way again {}, other way {}, back {} | given up: stood {}, walked around {}, took too long {}, short walks {}, catch-ups {}, swims {}, dives {}, up for air {}, flights on the own mount {}, landed {}, falls {} | flight masters learned {}",
                 totals.walk.walks, totals.walk.arrived, totals.walk.actualSeconds, totals.walk.expectedSeconds, totals.walk.steered, totals.walk.replanned, totals.walk.avoided, totals.walk.retreated,
-                totals.walk.standing, totals.walk.circling, totals.walk.tooLong, totals.walk.shortClosed, totals.catchUps, totals.swim.swims, totals.swim.dives, totals.swim.surfaced, totals.learnedFlights);
+                totals.walk.standing, totals.walk.circling, totals.walk.tooLong, totals.walk.shortClosed, totals.catchUps, totals.swim.swims, totals.swim.dives, totals.swim.surfaced, totals.fly.flights, totals.fly.landed, totals.fly.falls, totals.learnedFlights);
 
         if (m_realistic && worldConfig.bots.auctionEnabled)
             sLogger.info("TestBots : auction house: auctions posted {}, auctions bought {}, mails taken {}", totals.auctionsPosted, totals.auctionsBought, totals.mailsTaken);
@@ -1858,6 +1858,7 @@ Totals BotMgr::getTotals() const
     totals.duels = sBotDuel.getTotals();
     totals.walk = sBotWalk.getTotals();
     totals.swim = sBotSwim.getTotals();
+    totals.fly = sBotFly.getTotals();
     totals.fishCaught = sBotFishing.getCaught();
     totals.upkeep = sBotUpkeep.getTotals();
     totals.battle = sBotBattle.getTotals();
@@ -2037,6 +2038,10 @@ void BotMgr::updateBot(Player& bot, BotState& state, uint32_t diff)
         state.gearTimer = worldConfig.bots.bagCheckSeconds * 1000 + Util::getRandomUInt(5000);
         Bots::upgradeGear(bot, state.combatRole);
     }
+
+    // in the air
+    if (sBotFly.step(bot, state))
+        return;
 
     // in the water, and up for air
     if (sBotSwim.step(bot, state))
@@ -6097,6 +6102,13 @@ void BotMgr::goHome(Player& bot, BotState& state, uint32_t thinkTime)
         means.hearthPlace = bot.getBindPosition();
     }
 
+    // (a flight master takes ways around, its own flying mount does not)
+    if (BotFly::canFly(bot, state))
+    {
+        means.clock.rideSpeed = bot.getSpeedRate(TYPE_FLY, false) * (1.0f + static_cast<float>(state.upkeep.flySpeed) / 100.0f);
+        means.clock.mountTime = state.upkeep.flyCastTime;
+    }
+
     switch (s_travel.step(bot, state.travel, plan.teamBit, plan.homeMap, plan.home, means, thinkTime))
     {
         case TravelStep::Arrived:
@@ -6196,6 +6208,10 @@ bool BotMgr::travelStep(Player& bot, BotState& state, LocationVector const& targ
     }
 
     state.moveTimer = 400;
+
+    // over it, when that is faster
+    if (sBotFly.begin(bot, state, target))
+        return false;
 
     // The place is given up. A bot is not put there to get it free, unless the owner of the
     // server wants it: the callers look with BotWalk::isClosed() and do something else.
@@ -6811,12 +6827,20 @@ TravelClock BotMgr::getClock(Player& bot, BotState const& state) const
 // On the mount when that gets it there sooner, with the time it takes to get on it.
 void BotMgr::rideTo(Player& bot, BotState& state, LocationVector const& target)
 {
+    // (travelStep() gets it on its flying mount)
+    if (sBotFly.isWorthIt(bot, state, target))
+        return;
+
     if (getClock(bot, state).isRideFaster(BotWalk::getRemaining(bot, state.walk, target)))
         setMounted(bot, state, true);
 }
 
 void BotMgr::setMounted(Player& bot, BotState& state, bool mounted)
 {
+    // not in the air
+    if (BotFly::isInAir(state.fly))
+        return;
+
     const bool hasRealMount = worldConfig.bots.realMounts && sBotUpkeep.hasMounts();
 
     // what the core has taken from it (indoors, in water), or a cast that was finished in the meantime

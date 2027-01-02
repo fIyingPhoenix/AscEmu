@@ -1194,6 +1194,14 @@
 #        0: every bot from level 20 on sits on a brown horse, as before.
 #        Default: 1
 #
+#    FlyingMounts
+#        1: on a 2.x or 3.x server a bot also has a flying mount from the level
+#        on at which a player gets one, and takes it on long ways where flying
+#        is allowed when that is faster. In Northrend it knows Cold Weather
+#        Flying from the level of the trainer on. Only with RealMounts = 1.
+#        0: it stays on the ground.
+#        Default: 1
+#
 #    BuyBags
 #        1: in a town a bot puts on the bags it has looted and buys one for
 #        each bag slot that is still empty.
@@ -1216,6 +1224,7 @@
 ################################################################################
 
 <BotUpkeep RealMounts         = "1"
+           FlyingMounts       = "1"
            BuyBags            = "1"
            BagMoneyPercent    = "60"
            RepairBelowPercent = "30"

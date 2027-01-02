@@ -44,6 +44,9 @@ namespace Bots
         uint32_t mountSpell = 0;        // the spell of its mount, 0: none
         uint32_t mountSpeed = 0;        // percent it is faster with it
         uint32_t mountAt = 0;           // the next try to get on it
+        uint32_t flySpell = 0;          // the spell of its flying mount, 0: none
+        uint32_t flySpeed = 0;          // percent it is faster with it in the air
+        uint32_t flyCastTime = 0;       // ms
         bool hasPlainMount = false;     // sits on a display alone, without a spell
         bool isHearthing = false;       // has begun to use its hearthstone
         uint32_t hearthCastAt = 0;      // last seen casting it
@@ -73,6 +76,9 @@ namespace Bots
 
         /// Gets on the mount, or goes on with it.
         MountStep mount(Player& bot, BotState& state);
+
+        /// The same with its flying mount. Off the other one first.
+        MountStep mountFlying(Player& bot, BotState& state);
 
         /// Lowest durability of what the bot wears, in percent. 100: nothing can break.
         [[nodiscard]] static uint32_t lowestDurability(Player& bot);
@@ -116,6 +122,10 @@ namespace Bots
             uint16_t step = 0;
         };
 
+        /// The fastest of them it may have, and the skill for it. nullptr: none
+        Mount const* chooseMount(Player& bot, std::vector<Mount> const& mounts) const;
+        MountStep castMount(Player& bot, BotState& state, uint32_t spellId, uint32_t& nextAt);
+
         [[nodiscard]] static Item* findHearthstone(Player& bot);
         void wearLootedBags(Player& bot);
         void buyBags(Player& bot);
@@ -123,6 +133,8 @@ namespace Bots
 
         // written once by build, then only read
         std::vector<Mount> m_mounts;
+        std::vector<Mount> m_flyingMounts;
+        uint32_t m_coldWeatherLevel = 0;            // for flying in Northrend, 0: no trainer teaches it
         std::vector<RidingRank> m_ridingRanks;      // by step
         std::unordered_map<uint32_t, uint32_t> m_bags;  // bags of the vendors: slots by item entry
 

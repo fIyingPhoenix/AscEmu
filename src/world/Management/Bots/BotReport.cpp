@@ -140,6 +140,10 @@ std::vector<std::string> BotMgr::describeBotFully(Player& bot, BotState const& s
         lines.push_back(fmt::format("walks to {}, {:.0f} yards left, {} of {} gates, {}, without getting ahead for {} ms, {} recoveries", placeText(walk.goal),
             BotWalk::getRemaining(bot, walk, walk.goal), walk.leg, walk.legs.size(), walk.isOnRoad ? "on a known road" : "no road known", walk.watch.getStall(), walk.watch.getRecoveries()));
     }
+    if (BotFly::isInAir(state.fly))
+        lines.push_back(fmt::format("flies to {}, {:.0f} yards left, {} times something was in its way", placeText(state.fly.landing), bot.GetPosition().getExactDist(state.fly.landing), state.fly.blocked));
+    if (state.swim.isSwimming)
+        lines.push_back(fmt::format("swims, {} s of breath{}", bot.m_underwaterTime / 1000, state.swim.isSurfacing ? ", comes up for air" : ""));
     if (state.travel.stage != TravelStage::None)
         lines.push_back(fmt::format("journey: {} for {} s, {} s in all, expected {} s from the last choice, {} s on the ground", BotTravel::nameOf(state.travel.stage), state.travel.stageTime / 1000, state.travel.journeyTime / 1000, state.travel.expectedTime / 1000, state.travel.groundTime / 1000));
     if (walk.failed.size() != 0)

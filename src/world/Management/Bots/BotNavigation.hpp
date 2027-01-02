@@ -8,6 +8,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 #include <span>
 
 //////////////////////////////////////////////////////////////////////////////////////////
@@ -51,6 +52,31 @@ namespace Bots
         /// ms with what is faster
         [[nodiscard]] uint32_t travelTime(float distance) const;
     };
+
+    /// what a flying mount costs
+    struct FlyClock
+    {
+        float speed = 0.0f;             // yards a second in the air, 0: it has none
+        uint32_t mountTime = 0;         // ms for the cast
+        uint32_t minGain = 0;
+
+        /// ms with the cast, the climb and the way down
+        [[nodiscard]] uint32_t flyTime(float distance, float height) const;
+
+        [[nodiscard]] bool isFaster(uint32_t groundTime, float distance, float height) const;
+    };
+
+    /// the next piece of a flight
+    struct FlyLeg
+    {
+        bool isRise = false;            // straight up to the height first
+        float length = 0.0f;            // yards ahead, 0: nothing is known about the ground ahead
+        float height = 0.0f;            // where it ends
+    };
+
+    /// `surface`: the height of what is below the way, every `step` yards from where the bot is.
+    /// It ends as far above all of it as `clearance`, and is never below half of that on its way.
+    [[nodiscard]] FlyLeg chooseLeg(float ownHeight, std::vector<float> const& surface, float step, float clearance, float maxLength);
 
     /// Under water: time to come up. `breathLeft`: ms until it drowns. `swimSpeed`: yards a second.
     [[nodiscard]] bool mustSurface(uint32_t breathLeft, float depth, float swimSpeed);

@@ -463,6 +463,7 @@ public:
 
         // block BotUpkeep
         bool realMounts;                // a mount of its race with its spell; off: a brown horse from level 20 on
+        bool flyingMounts;              // ... and a flying mount where a player may use one
         bool buyBags;
         uint32_t bagMoneyPercent;       // share of its money a bot spends on a bag
         uint32_t repairBelowPercent;    // durability below which a bot goes to a town, 0: never for that

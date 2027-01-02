@@ -75,6 +75,50 @@ uint32_t TravelClock::travelTime(float length) const
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////
+// The flying mount
+
+uint32_t FlyClock::flyTime(float distance, float height) const
+{
+    if (speed <= 0.0f)
+        return std::numeric_limits<uint32_t>::max();
+
+    return mountTime + static_cast<uint32_t>((std::max(distance, 0.0f) + std::max(height, 0.0f) * 2.0f) / speed * 1000.0f);
+}
+
+bool FlyClock::isFaster(uint32_t groundTime, float distance, float height) const
+{
+    return speed > 0.0f && static_cast<uint64_t>(flyTime(distance, height)) + minGain < groundTime;
+}
+
+FlyLeg Bots::chooseLeg(float ownHeight, std::vector<float> const& surface, float step, float clearance, float maxLength)
+{
+    FlyLeg leg;
+    leg.height = ownHeight;
+    if (surface.empty() || step <= 0.0f)
+        return leg;
+
+    const float needed = *std::max_element(surface.begin(), surface.end()) + clearance;
+    const size_t steps = std::min(surface.size() - 1, static_cast<size_t>(std::max(maxLength / step, 1.0f)));
+    if (steps == 0)
+        return leg;
+
+    for (size_t i = 0; i <= steps; ++i)
+    {
+        const float height = ownHeight + (needed - ownHeight) * static_cast<float>(i) / static_cast<float>(steps);
+        if (height < surface[i] + clearance / 2.0f - 0.01f)
+        {
+            leg.isRise = true;
+            leg.height = needed;
+            return leg;
+        }
+    }
+
+    leg.length = static_cast<float>(steps) * step;
+    leg.height = needed;
+    return leg;
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////
 // The breath
 
 namespace
