@@ -157,6 +157,7 @@ namespace Bots
         LocationVector huntingGround;       // where the errand started
         uint32_t bagTimer = 0;
         uint32_t gearTimer = 0;             // ms until the bot looks through its backpack for better equipment
+        uint32_t talentKey = 0;             // the level and the role its talents were chosen for, 0: not chosen yet
         uint8_t gearKey = 0;                // the role and the kind of play its equipment was chosen for, 0: not chosen yet
         uint32_t chatTimer = 0;
         uint32_t idleTimer = 0;             // city: ms left to stand around

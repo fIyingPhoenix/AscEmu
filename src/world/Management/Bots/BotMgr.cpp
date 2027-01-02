@@ -14,6 +14,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "BotQuest.hpp"
 #include "BotSocial.hpp"
 #include "BotSurvival.hpp"
+#include "BotTalents.hpp"
 #include "BotTravel.hpp"
 #include "BotWorld.hpp"
 
@@ -2112,12 +2113,16 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
             bot.setPower(POWER_TYPE_MANA, bot.getMaxPower(POWER_TYPE_MANA));
 
         state.prepared = true;
+        state.talentKey = 0;
         state.gearKey = 0;
         state.spellLevel = 0;
         state.travelTimer = 120000 + Util::getRandomUInt(480000);
         state.chatTimer = 30000 + Util::getRandomUInt(600000);
         state.bagTimer = 30000;
     }
+
+    // talents for its level and its role, before the equipment: some of it needs them
+    sBotTalents.update(bot, state);
 
     // Equipment for its level, its class and its role: when it has none yet, and again when its
     // role or its kind of play changed. What it wears and what is as good stays.

@@ -612,6 +612,7 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.raidSize = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotActivities", "RaidSize", 10), 6, 40));
 
         bots.classPlay = file.getBoolDefault("BotCombat", "ClassPlay", true);
+        bots.talents = file.getBoolDefault("BotCombat", "Talents", true);
         bots.routines = file.getBoolDefault("BotCombat", "Routines", true);
         bots.healAtPercent = health("HealAtPercent", 75);
         bots.bigHealAtPercent = health("BigHealAtPercent", 45);

@@ -136,6 +136,13 @@
 #           load test with many thousand bots.
 #        Default: 1
 #
+#    Talents
+#        1: a bot learns the talents (from Mists of Pandaria on the
+#           specialization) that fit its class and role. When its role changes
+#           in a party it learns the talents of the new role.
+#        0: a bot has no talents and does not know the spells they give.
+#        Default: 1
+#
 #    Routines
 #        With ClassPlay = 1.
 #        1: a bot attacks in the order that fits its class and role in the
@@ -175,6 +182,7 @@
 ################################################################################
 
 <BotCombat ClassPlay          = "1"
+           Talents            = "1"
            Routines           = "1"
            HealAtPercent      = "75"
            BigHealAtPercent   = "45"
