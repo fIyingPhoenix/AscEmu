@@ -108,7 +108,6 @@ namespace
     constexpr uint32_t HearthDelay = 2000;        // ms after the cast in which the teleport has to come
     constexpr float HearthArrival = 200.0f;        // yards from its home within which a hearthstone has worked
     constexpr float ArriveHeight = 15.0f;          // yards above or below a place: another floor
-    constexpr float MountDistance = 80.0f;         // yards below which it is not worth to mount
     constexpr uint32_t MountDisplay = 2404;        // a brown horse
     constexpr uint32_t HearthstoneEntry = 6948;
     // better items a bot keeps in its backpack when it sells
@@ -6698,10 +6697,50 @@ bool BotMgr::foodTrip(Player& bot, BotState& state)
     return false;
 }
 
-// On the mount for a way that is long enough for it.
+// How fast it is on its feet and on its mount, as the core moves it: with its auras, and with
+// the cast of the mount.
+TravelClock BotMgr::getClock(Player& bot, BotState const& state) const
+{
+    const float plainSpeed = bot.getSpeedRate(TYPE_RUN, false);
+    const float currentSpeed = bot.getSpeedRate(TYPE_RUN, true);
+
+    TravelClock clock;
+    clock.minGain = worldConfig.bots.mountMinGain;
+    if (state.mounted || bot.isMounted())
+    {
+        clock.walkSpeed = plainSpeed;
+        clock.rideSpeed = currentSpeed;
+        return clock;
+    }
+
+    clock.walkSpeed = currentSpeed;
+    if (!worldConfig.bots.mounted || bot.isInCombat() || (!onContinent(bot) && bot.getBattleground() == nullptr))
+        return clock;
+
+    if (!worldConfig.bots.realMounts || !sBotUpkeep.hasMounts())
+    {
+        // (only a display, as if it had cast)
+        if (bot.getLevel() >= 20)
+        {
+            clock.rideSpeed = plainSpeed * (bot.getLevel() >= 40 ? 2.0f : 1.6f);
+            clock.mountTime = DefaultMountTime;
+        }
+        return clock;
+    }
+
+    SpellInfo const* spell = state.upkeep.mountSpell != 0 ? sSpellMgr.getSpellInfo(state.upkeep.mountSpell) : nullptr;
+    if (spell != nullptr)
+    {
+        clock.rideSpeed = plainSpeed * (1.0f + static_cast<float>(state.upkeep.mountSpeed) / 100.0f);
+        clock.mountTime = std::max<uint32_t>(getCastTime(sSpellCastTimesStore.lookupEntry(spell->getCastingTimeIndex())), 1);
+    }
+    return clock;
+}
+
+// On the mount when that gets it there sooner, with the time it takes to get on it.
 void BotMgr::rideTo(Player& bot, BotState& state, LocationVector const& target)
 {
-    if (distance2d(bot.GetPosition(), target) >= MountDistance)
+    if (getClock(bot, state).isRideFaster(BotWalk::getRemaining(bot, state.walk, target)))
         setMounted(bot, state, true);
 }
 

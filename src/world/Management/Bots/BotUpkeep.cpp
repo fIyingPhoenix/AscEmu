@@ -235,6 +235,7 @@ void BotUpkeep::prepare(Player& bot, BotState& state) const
         bot.advanceSkillLine(SKILL_RIDING, static_cast<uint16_t>(wanted - current));
 
     state.upkeep.mountSpell = chosen.spell;
+    state.upkeep.mountSpeed = chosen.speed;
 }
 
 MountStep BotUpkeep::mount(Player& bot, BotState& state)

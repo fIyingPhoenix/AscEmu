@@ -364,6 +364,11 @@
 #        look for a flight master. Range 50 - 2000.
 #        Default: 300
 #
+#    MountMinGain
+#        Milliseconds the mount has to save on a way, with the time it takes
+#        to get on it. Less than that and the bot runs. Range 0 - 60000.
+#        Default: 2000
+#
 #    TransportWaitSeconds
 #        Seconds a bot waits at a dock for its ship. After that it gives up
 #        (see TeleportFallback). A round trip of a ship takes four to six
@@ -401,6 +406,7 @@
 <BotTravel PublicTransport      = "1"
            Roads                = "1"
            WalkRange            = "300"
+           MountMinGain         = "2000"
            TransportWaitSeconds = "420"
            SteerAfter           = "2000"
            ReplanAfter          = "5000"

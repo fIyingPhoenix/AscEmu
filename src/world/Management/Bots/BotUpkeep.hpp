@@ -42,6 +42,7 @@ namespace Bots
     struct UpkeepState
     {
         uint32_t mountSpell = 0;        // the spell of its mount, 0: none
+        uint32_t mountSpeed = 0;        // percent it is faster with it
         uint32_t mountAt = 0;           // the next try to get on it
         bool hasPlainMount = false;     // sits on a display alone, without a spell
         bool isHearthing = false;       // has begun to use its hearthstone

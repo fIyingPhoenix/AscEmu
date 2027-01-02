@@ -674,6 +674,7 @@ private:
     void goHome(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     bool walkToDoor(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     void setMounted(Player& bot, Bots::BotState& state, bool mounted);
+    [[nodiscard]] Bots::TravelClock getClock(Player& bot, Bots::BotState const& state) const;
     void rideTo(Player& bot, Bots::BotState& state, LocationVector const& target);
     void bringPet(Player& bot, const LocationVector& to) const;
     void updatePet(Player& bot, Bots::BotState const& state, Unit* victim) const;
