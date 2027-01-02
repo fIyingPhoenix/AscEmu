@@ -289,6 +289,7 @@ namespace Bots
         void findOpenSpells();
         [[nodiscard]] uint32_t openSpellFor(GameObjectProperties const& properties, bool& isOpen) const;
         [[nodiscard]] bool canUseObject(uint32_t entry) const;
+        [[nodiscard]] bool isWayDangerous(Player const& bot, BotState const& state, LocationVector const& target) const;
         bool useHands(Player& bot, BotState& state, uint32_t now);
         bool reachFor(Player& bot, BotState& state, Goal const& goal, uint32_t now);
         void useTarget(Player& bot, BotState& state);
@@ -312,6 +313,7 @@ namespace Bots
         std::vector<Goal> m_goals;
         std::vector<uint32_t> m_targets;
         std::vector<LocationVector> m_sites;
+        BotWorld const* m_world = nullptr;
         std::unordered_map<uint32_t, uint32_t> m_openSpells;        // what opens a kind of lock
         std::vector<Giver> m_givers;
         std::unordered_map<uint32_t, uint32_t> m_planByQuest;       // quest id -> index into m_plans

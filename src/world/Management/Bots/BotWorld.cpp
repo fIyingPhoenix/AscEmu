@@ -201,6 +201,17 @@ namespace Bots
             return item.Class == ITEM_CLASS_ARMOR && item.SubClass >= ITEM_SUBCLASS_ARMOR_CLOTH && item.SubClass <= ITEM_SUBCLASS_ARMOR_PLATE_MAIL;
         }
 
+        constexpr float DangerCell = 50.0f;         // yards, about as far as a creature is seen from on the way
+        constexpr float DangerEnds = 60.0f;         // yards at both ends of a way that are not looked at
+        constexpr uint32_t DangerEliteLevels = 3;
+
+        uint64_t dangerKey(uint32_t mapId, float x, float y)
+        {
+            const auto cellX = static_cast<uint16_t>(static_cast<int32_t>(std::floor(x / DangerCell)));
+            const auto cellY = static_cast<uint16_t>(static_cast<int32_t>(std::floor(y / DangerCell)));
+            return (static_cast<uint64_t>(mapId) << 32) | (static_cast<uint64_t>(cellX) << 16) | cellY;
+        }
+
         struct CellKey
         {
             uint32_t mapId;
@@ -275,6 +286,23 @@ namespace Bots
                 // where it stands: the quest table of the bots looks for givers and for what is hunted
                 if (keepSpawns)
                     m_creatureSpawns.push_back({ spawn->entry, mapId, spawn->spawnPoint, (friendAlliance ? TeamBitAlliance : 0) | (friendHorde ? TeamBitHorde : 0) });
+
+                // who attacks whom, for the ways of the quests (an elite counts as some levels more)
+                if (properties->Type != UNIT_TYPE_CRITTER && properties->MaxLevel > 1)
+                {
+                    const uint32_t level = properties->MaxLevel + (properties->Rank != 0 ? DangerEliteLevels : 0);
+                    std::array<uint8_t, 2>* danger = nullptr;
+                    for (const size_t side : { size_t{ 0 }, size_t{ 1 } })
+                    {
+                        if (!factionTemplate->isHostileTo(side == 0 ? *allianceTemplate : *hordeTemplate))
+                            continue;
+
+                        if (danger == nullptr)
+                            danger = &m_dangers[dangerKey(mapId, spawn->spawnPoint.x, spawn->spawnPoint.y)];
+
+                        (*danger)[side] = static_cast<uint8_t>(std::min<uint32_t>(255, std::max<uint32_t>((*danger)[side], level)));
+                    }
+                }
 
                 // a flight master: one stop of the flight network of its side
                 if ((properties->NPCFLags & UNIT_NPC_FLAG_TAXI) != 0)
@@ -837,6 +865,21 @@ namespace Bots
             if (isOpen && events.size() < DungeonRoute::EventLimit)
                 events.push_back({ spawn->entry, true, spawn->spawnPoint });
         }
+    }
+
+    bool BotWorld::leadsThroughDanger(uint32_t mapId, LocationVector const& from, LocationVector const& to, uint32_t maxLevel, uint32_t teamBit) const
+    {
+        const float length = distance2d(from, to);
+        const size_t side = teamBit == TeamBitAlliance ? 0 : 1;
+        for (float at = DangerEnds; at < length - DangerEnds; at += DangerCell * 0.5f)
+        {
+            const float part = at / length;
+            const auto cell = m_dangers.find(dangerKey(mapId, from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part));
+            if (cell != m_dangers.end() && cell->second[side] > maxLevel)
+                return true;
+        }
+
+        return false;
     }
 
     void BotWorld::releaseSpawnLists()

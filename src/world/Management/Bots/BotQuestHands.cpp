@@ -26,8 +26,11 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Objects/ItemDefines.hpp"
 #include "Objects/Units/Creatures/Creature.h"
 #include "Objects/Units/Players/Player.hpp"
+#include "Server/Script/CreatureAIScript.hpp"
 #include "Server/Script/GameObjectAIScript.hpp"
 #include "Server/Script/InstanceScript.hpp"
+#include "Server/World.h"
+#include "Server/WorldConfig.h"
 #include "Server/WorldSession.h"
 #include "Spell/Definitions/LockTypes.hpp"
 #include "Spell/Definitions/SpellEffects.hpp"
@@ -172,6 +175,17 @@ bool BotQuest::canUseObject(uint32_t entry) const
 
     bool isOpen = false;
     return openSpellFor(*properties, isOpen) != 0 || isOpen;
+}
+
+// The way leads past creatures that attack the bot and are much above its level. Looked at along
+// a straight line: what the roads make of it is close enough. The first and the last yards do
+// not count, the bot stands there or wants to be there.
+bool BotQuest::isWayDangerous(Player const& bot, BotState const& state, LocationVector const& target) const
+{
+    if (m_world == nullptr || worldConfig.bots.questDangerLevels == 0)
+        return false;
+
+    return m_world->leadsThroughDanger(bot.GetMapId(), bot.GetPosition(), target, bot.getLevel() + worldConfig.bots.questDangerLevels, state.plan.teamBit);
 }
 
 // True: the bot is busy with its hands, nothing else is decided.

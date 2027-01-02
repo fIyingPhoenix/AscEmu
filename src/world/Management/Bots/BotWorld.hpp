@@ -186,6 +186,10 @@ namespace Bots
         [[nodiscard]] static std::span<SpawnRef const> spawnsOf(std::vector<SpawnRef> const& spawns, uint32_t entry);
         /// the quest table is made: the two lists are not needed any more
         void releaseSpawnLists();
+
+        /// On the straight way there stand creatures above that level that attack the side of the
+        /// bot. The first and the last 60 yards do not count.
+        [[nodiscard]] bool leadsThroughDanger(uint32_t mapId, LocationVector const& from, LocationVector const& to, uint32_t maxLevel, uint32_t teamBit) const;
         [[nodiscard]] DungeonSpot const* pickDungeon(std::mt19937& rng) const;
 
         /// The creature is a boss of an instance: its death is the end of one of the encounters
@@ -247,6 +251,7 @@ namespace Bots
         std::vector<MailboxSpot> m_mailboxes;
         std::vector<SpawnRef> m_creatureSpawns;
         std::vector<SpawnRef> m_questObjectSpawns;
+        std::unordered_map<uint64_t, std::array<uint8_t, 2>> m_dangers;     // map and cell -> highest level of what attacks the Alliance, the Horde
         std::vector<ClassSpell> m_classSpells[16];
         std::vector<GearItem> m_gear[32];       // by inventory type
         uint32_t m_levelCap = 0;

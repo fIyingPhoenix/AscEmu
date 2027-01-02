@@ -309,6 +309,7 @@ void BotQuest::build(BotWorld const& world, uint32_t levelCap)
     const auto isAllowedMap = [&onlyMaps](uint32_t mapId) { return onlyMaps.empty() || std::find(onlyMaps.begin(), onlyMaps.end(), mapId) != onlyMaps.end(); };
 
     // a kill of these creatures counts as a kill of the creature a quest names
+    m_world = &world;
     Sources sources{ creatures, objects, {}, {}, {} };
     findOpenSpells();
     for (const auto& [entry, properties] : *sMySQLStore.getCreaturePropertiesStore())
@@ -1120,6 +1121,9 @@ bool BotQuest::searchGiver(Player& bot, BotState const& state, uint32_t& giverIn
                 if (found && distance >= nearest)
                     continue;
 
+                if (isWayDangerous(bot, state, giver.pos))
+                    continue;
+
                 for (const uint32_t planIndex : giver.plans)
                 {
                     if (canTake(bot, state, m_plans[planIndex], avoided))
@@ -1346,6 +1350,21 @@ bool BotQuest::work(Player& bot, BotState& state, uint32_t now)
     }
 
     const uint32_t mapId = m_givers[plan->giverIndex].mapId;
+
+    // on to a place it gets to unharmed, when there is one
+    // (not while it is under way: a road that winds would change its mind at every bend)
+    if (!quest.atSite && !state.travelling && bot.GetMapId() == mapId)
+    {
+        for (uint32_t i = 0; i < goal->siteCount; ++i)
+        {
+            if (!isWayDangerous(bot, state, m_sites[goal->firstSite + (quest.siteCursor + i) % goal->siteCount]))
+            {
+                quest.siteCursor += i;
+                break;
+            }
+        }
+    }
+
     LocationVector const& site = m_sites[goal->firstSite + quest.siteCursor % goal->siteCount];
 
     if (goal->kind == GoalKind::Explore)

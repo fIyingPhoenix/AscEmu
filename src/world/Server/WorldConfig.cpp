@@ -694,6 +694,7 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.questPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotQuests", "QuestPercent", 50), 0, 100));
         bots.questMaxPerBot = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotQuests", "MaxQuests", 5), 1, 20));
         bots.questGiverRange = std::clamp(file.getFloatDefault("BotQuests", "GiverRange", 400.0f), 50.0f, 2000.0f);
+        bots.questDangerLevels = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotQuests", "DangerLevels", 4), 0, 80));
         bots.questAbandonMinutes = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotQuests", "AbandonMinutes", 20), 5, 240));
 
         bots.socialAcceptInvites = file.getBoolDefault("BotSocial", "AcceptInvites", true);

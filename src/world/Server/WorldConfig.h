@@ -472,6 +472,7 @@ public:
         uint32_t questPercent;          // share of the bots that hunt alone and quest
         uint32_t questMaxPerBot;        // quests a bot holds at once
         float questGiverRange;          // yards around its hunting ground in which a bot looks for quest givers
+        uint32_t questDangerLevels;     // no way past creatures that many levels above the bot, 0: it walks everywhere
         uint32_t questAbandonMinutes;   // a quest without progress for this long is given up
 
         // playing with players

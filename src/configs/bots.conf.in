@@ -708,13 +708,21 @@
 #        of the bot. Range 5 - 240.
 #        Default: 20
 #
+#    DangerLevels
+#        A bot takes no quest and goes to no place of one when the way leads
+#        past creatures that attack it and are more than this many levels
+#        above it (an elite counts as 3 levels more). With only dangerous
+#        places left it goes anyway. 0: it goes everywhere. Range 0 - 80.
+#        Default: 4
+#
 ################################################################################
 
 <BotQuests Enabled        = "1"
            QuestPercent   = "50"
            MaxQuests      = "5"
            GiverRange     = "400"
-           AbandonMinutes = "20">
+           AbandonMinutes = "20"
+           DangerLevels   = "4">
 
 ################################################################################
 # BotSocial
