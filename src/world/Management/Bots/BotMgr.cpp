@@ -6732,7 +6732,7 @@ void BotMgr::setMounted(Player& bot, BotState& state, bool mounted)
 
         state.upkeep.hasPlainMount = true;
         bot.mount(MountDisplay);
-        bot.setSpeedRate(TYPE_RUN, bot.getLevel() >= 40 ? 2.0f : 1.6f, true);
+        bot.setSpeedRate(TYPE_RUN, bot.getSpeedRate(TYPE_RUN, false) * (bot.getLevel() >= 40 ? 2.0f : 1.6f), true);
     }
     else
     {
