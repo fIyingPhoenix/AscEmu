@@ -6934,6 +6934,15 @@ Unit* BotMgr::findTarget(Player& bot, bool onlyAttackers, bool elitesToo) const
     // what the quests of the bot ask for, see BotQuest.hpp
     QuestState const* quests = Bots::questTargetsOf(bot);
 
+    // what its recipes ask for, see BotProfession.hpp
+    BotState* ownState = !onlyAttackers && bot.getSession() != nullptr ? bot.getSession()->getBotState() : nullptr;
+    ProfessionState const* professions = nullptr;
+    if (ownState != nullptr)
+    {
+        sBotProfession.updateMissing(bot, *ownState);
+        professions = &ownState->profession;
+    }
+
     for (Creature* creature : s_creatures)
     {
         if (creature == nullptr || !creature->IsInWorld() || !creature->isAlive() || creature->isPet())
@@ -6979,6 +6988,11 @@ Unit* BotMgr::findTarget(Player& bot, bool onlyAttackers, bool elitesToo) const
         {
             // a creature of a quest comes before one that only stands nearer
             score *= 0.2f;
+        }
+        else if (professions != nullptr && sBotProfession.dropsMissing(*professions, creature->getEntry()))
+        {
+            // ... and then one that drops what the bot needs for its craft
+            score *= 0.5f;
         }
 
         s_candidates.push_back({ creature, score, forQuest });

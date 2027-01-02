@@ -594,6 +594,12 @@
 #        Range 0 - 50.
 #        Default: 5
 #
+#    HuntReagents
+#        1: a bot that crafts attacks creatures first that drop what its
+#        recipes still need, when there is a choice nearby.
+#        0: it takes what comes.
+#        Default: 1
+#
 #    Skinning
 #        1: bots with skinning skin the creatures they or their party killed,
 #        once the corpse is looted.
@@ -608,6 +614,7 @@
                 CraftPercent   = "40"
                 SecondaryPercent = "70"
                 CraftsPerVisit = "5"
+                HuntReagents   = "1"
                 Skinning       = "1">
 
 ################################################################################

@@ -119,6 +119,8 @@ namespace Bots
         // a bot in a city
         bool clockSet = false;                  // nextCityCraftAt is set
         uint32_t nextCityCraftAt = 0;           // ms time of its next look at its recipes
+        std::vector<uint32_t> missing;          // what its recipes need and its bags lack, sorted
+        uint32_t missingAt = 0;                 // ms time of the next look at that
     };
 
     struct ProfessionTotals
@@ -152,6 +154,12 @@ namespace Bots
         /// Map thread, once per session of a bot when it is set up for its level: teaches
         /// the professions of the bot and finds out what it can do with them.
         void prepare(Player& bot, BotState& state) const;
+
+        /// Map thread: what the recipes of the bot still need, looked at again every few minutes.
+        void updateMissing(Player& bot, BotState& state) const;
+
+        /// The creature often drops something of that.
+        [[nodiscard]] bool dropsMissing(ProfessionState const& profession, uint32_t creatureEntry) const;
 
         /// Map thread, the bot has killed that creature: a skinner remembers it.
         void onKill(Player& bot, BotState& state, Creature& creature) const;
@@ -232,6 +240,7 @@ namespace Bots
 
         [[nodiscard]] Profession const* professionOf(uint16_t skill) const;
 
+        void findReagentDrops();
         void choose(Player const& bot, uint16_t& gatherSkill, uint16_t& craftSkill) const;
         bool learn(Player& bot, uint16_t skill, uint32_t wantedValue) const;
         void train(Player& bot, uint16_t skill, uint32_t wantedValue) const;
@@ -254,6 +263,7 @@ namespace Bots
         std::unordered_map<uint32_t, Node> m_nodes;                     // by game object entry
         std::unordered_map<uint32_t, std::vector<FocusSpot>> m_focusSpots;  // by spell focus
         SpellInfo const* m_fireSpell = nullptr;                         // lights a cooking fire
+        std::unordered_map<uint32_t, std::vector<uint32_t>> m_reagentDrops; // what a creature often drops for a recipe, sorted
         std::unordered_set<uint32_t> m_toolItems;                       // every item a bot gets as a tool
 
         std::atomic<uint64_t> m_gathered = 0;

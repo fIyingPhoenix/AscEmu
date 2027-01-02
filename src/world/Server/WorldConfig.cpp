@@ -669,6 +669,7 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.professionGatherRange = std::clamp(file.getFloatDefault("BotProfessions", "GatherRange", 40.0f), 10.0f, 100.0f);
         bots.professionGatherPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotProfessions", "GatherPercent", 60), 0, 100));
         bots.professionCraftPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotProfessions", "CraftPercent", 40), 0, 100));
+        bots.professionHuntReagents = file.getBoolDefault("BotProfessions", "HuntReagents", true);
         bots.professionCraftsPerVisit = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotProfessions", "CraftsPerVisit", 5), 0, 50));
         bots.professionSecondaryPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotProfessions", "SecondaryPercent", 70), 0, 100));
 

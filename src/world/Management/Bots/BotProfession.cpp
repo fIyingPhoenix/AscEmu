@@ -12,6 +12,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Management/ItemProperties.hpp"
 #include "Management/Loot/Loot.hpp"
 #include "Management/Loot/LootMgr.hpp"
+#include "Management/Loot/LootTemplate.hpp"
 #include "Management/ObjectMgr.hpp"
 #include "Management/Skill.hpp"
 #include "Map/Management/MapMgr.hpp"
@@ -58,6 +59,10 @@ using namespace Bots;
 
 namespace
 {
+    constexpr float ReagentDropPercent = 8.0f;      // a creature that drops it less often is not hunted for it
+    constexpr uint32_t MissingTime = 300000;        // ms between two looks at what the recipes need
+    constexpr uint32_t RecipesAhead = 4;            // recipes of each profession the bot hunts for
+
     constexpr uint32_t MoveIdProfession = 0xB075;
 
     // the bot stands this close to a node or a corpse before it casts on it
@@ -587,10 +592,170 @@ void BotProfession::build()
         }
     }
 
+    if (worldConfig.bots.professionHuntReagents)
+        findReagentDrops();
+
     sLogger.info("TestBots : professions: {} skills with a trainer, {} recipes, {} kinds of nodes, {} anvils and forges",
         m_professions.size(), recipeCount, m_nodes.size(), focusCount);
 
     m_built = true;
+}
+
+// Which creatures often drop what a recipe needs: cloth, leather scraps, essences.
+void BotProfession::findReagentDrops()
+{
+    std::unordered_set<uint32_t> reagents;
+    for (const auto& [skill, profession] : m_professions)
+    {
+        for (Recipe const& recipe : profession.recipes)
+        {
+            for (uint8_t i = 0; i < MAX_SPELL_REAGENTS; ++i)
+            {
+                if (recipe.spell->getReagent(i) > 0)
+                    reagents.insert(static_cast<uint32_t>(recipe.spell->getReagent(i)));
+            }
+        }
+    }
+
+    // a group is shared by many creatures: it is read once. The chances are in percent.
+    using Drops = std::vector<std::pair<uint32_t, float>>;
+    std::unordered_map<uint32_t, Drops> groups;
+
+    const auto collect = [&reagents, &groups](auto const& self, LootRowSet const& rows, Drops& found, uint8_t depth) -> void
+    {
+        const auto add = [&](LootEntry const& entry, float chance)
+        {
+            if (entry.groupId == 0)
+            {
+                if (!entry.item.isCurrency && reagents.contains(entry.item.itemId))
+                    found.emplace_back(entry.item.itemId, chance);
+                return;
+            }
+
+            if (depth >= 4)
+                return;
+
+            auto itr = groups.find(entry.groupId);
+            if (itr == groups.end())
+            {
+                Drops inside;
+                if (LootRowSet const* group = sLootMgr.getLootGroup(entry.groupId))
+                    self(self, *group, inside, static_cast<uint8_t>(depth + 1));
+
+                itr = groups.emplace(entry.groupId, std::move(inside)).first;
+            }
+
+            for (const auto& [item, itemChance] : itr->second)
+                found.emplace_back(item, itemChance * chance / 100.0f);
+        };
+
+        for (LootEntry const& entry : rows.getIndependent())
+            add(entry, std::min(entry.item.chance, 100.0f));
+
+        // one row of these drops: what is without a chance shares what the others leave
+        for (const auto& [index, entries] : rows.getExclusive())
+        {
+            float left = 100.0f;
+            uint32_t sharing = 0;
+            for (LootEntry const& entry : entries)
+            {
+                left -= std::max(entry.item.chance, 0.0f);
+                sharing += entry.item.chance <= 0.0f ? 1 : 0;
+            }
+
+            for (LootEntry const& entry : entries)
+                add(entry, entry.item.chance > 0.0f ? std::min(entry.item.chance, 100.0f) : std::max(left, 0.0f) / static_cast<float>(sharing));
+        }
+    };
+
+    Drops found;
+    for (const auto& [creatureEntry, loot] : sLootMgr.getCreatureLoot())
+    {
+        LootRowSet const* rows = loot != nullptr ? loot->getRowSet(0) : nullptr;
+        if (rows == nullptr)
+            continue;
+
+        found.clear();
+        collect(collect, *rows, found, 0);
+
+        std::vector<uint32_t> often;
+        for (const auto& [item, chance] : found)
+        {
+            if (chance >= ReagentDropPercent)
+                often.push_back(item);
+        }
+
+        if (often.empty())
+            continue;
+
+        std::sort(often.begin(), often.end());
+        often.erase(std::unique(often.begin(), often.end()), often.end());
+        m_reagentDrops.emplace(creatureEntry, std::move(often));
+    }
+}
+
+void BotProfession::updateMissing(Player& bot, BotState& state) const
+{
+    ProfessionState& profession = state.profession;
+    const uint32_t now = Util::getMSTime();
+    if (!m_built.load() || m_reagentDrops.empty() || (profession.missingAt != 0 && !isReached(now, profession.missingAt)))
+        return;
+
+    profession.missingAt = std::max<uint32_t>(now + MissingTime, 1);
+    profession.missing.clear();
+    if (profession.craftSkill == 0 && !profession.hasSecondary)
+        return;
+
+    for (const uint16_t skill : { profession.craftSkill, static_cast<uint16_t>(SKILL_FIRST_AID), static_cast<uint16_t>(SKILL_COOKING) })
+    {
+        if (isSecondaryProfession(skill) && (!profession.hasSecondary || !bot.hasSkillLine(skill)))
+            continue;
+
+        Profession const* known = professionOf(skill);
+        if (known == nullptr)
+            continue;
+
+        // (the recipes with the highest skill come first: the few it makes next)
+        const uint32_t value = bot.getSkillLineCurrent(skill, false);
+        uint32_t looked = 0;
+        for (Recipe const& recipe : known->recipes)
+        {
+            if (recipe.requiredSkill > value || value >= recipe.grey || !bot.hasSpell(recipe.spell->getId()))
+                continue;
+
+            for (uint8_t i = 0; i < MAX_SPELL_REAGENTS; ++i)
+            {
+                if (recipe.spell->getReagent(i) <= 0)
+                    continue;
+
+                // enough for a visit to a town
+                const auto item = static_cast<uint32_t>(recipe.spell->getReagent(i));
+                if (bot.getItemInterface()->GetItemCount(item) < recipe.spell->getReagentCount(i) * std::max(1u, worldConfig.bots.professionCraftsPerVisit))
+                    profession.missing.push_back(item);
+            }
+
+            if (++looked >= RecipesAhead)
+                break;
+        }
+    }
+
+    std::sort(profession.missing.begin(), profession.missing.end());
+    profession.missing.erase(std::unique(profession.missing.begin(), profession.missing.end()), profession.missing.end());
+}
+
+bool BotProfession::dropsMissing(ProfessionState const& profession, uint32_t creatureEntry) const
+{
+    if (profession.missing.empty())
+        return false;
+
+    const auto itr = m_reagentDrops.find(creatureEntry);
+    if (itr == m_reagentDrops.end())
+        return false;
+
+    return std::any_of(itr->second.begin(), itr->second.end(), [&profession](uint32_t item)
+    {
+        return std::binary_search(profession.missing.begin(), profession.missing.end(), item);
+    });
 }
 
 void BotProfession::shutdown()
