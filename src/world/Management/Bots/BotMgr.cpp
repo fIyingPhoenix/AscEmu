@@ -1529,7 +1529,7 @@ void BotMgr::update(uint32_t diff)
 
         if (m_realistic && worldConfig.bots.roads)
             sLogger.info("TestBots : roads: ways found {}, no way {}, rides with an elevator {}, {} us for a search, the longest {} us",
-                totals.walk.routes, totals.walk.noWay, totals.walk.rides, totals.walk.planMicroseconds / std::max<uint64_t>(1, totals.walk.routes + totals.walk.noWay), totals.walk.slowestPlan);
+                totals.walk.routes, totals.walk.noWay, totals.walk.rides, totals.walk.planMicroseconds / std::max<uint64_t>(1, totals.walk.searches), totals.walk.slowestPlan);
 
         if (m_realistic)
             sLogger.info("TestBots : walks: begun {}, arrived {} in {} s (expected {} s) | did not get ahead: to the side {}, way again {}, other way {}, back {} | given up: stood {}, walked around {}, took too long {} | flight masters learned {}",

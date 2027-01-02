@@ -359,6 +359,12 @@
 #        finder knows the ground, and gives the place up at a cliff.
 #        Default: 1
 #
+#    RoadThreads
+#        Threads that look for the ways of the bots, so that no map waits for
+#        it. The log line of the bots names the time of a search: with 5 ms
+#        one thread answers about 200 a second. Range 1 - 16.
+#        Default: 2
+#
 #    KnownFlightsOnly
 #        1: a bot flies only to flight masters it has been at, like a player.
 #        It knows those a new character of its race knows and learns the
@@ -414,6 +420,7 @@
 
 <BotTravel PublicTransport      = "1"
            Roads                = "1"
+           RoadThreads          = "2"
            KnownFlightsOnly     = "1"
            WalkRange            = "300"
            MountMinGain         = "2000"

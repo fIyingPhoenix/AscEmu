@@ -12,6 +12,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string_view>
 #include <vector>
 
@@ -59,6 +60,8 @@ namespace Bots
         std::vector<float> lengths;     // yards from the end of each leg to the goal
         size_t leg = 0;                 // the next one
         bool isPlanned = false;
+        std::shared_ptr<RouteSearch const> search;  // the way is looked for, it waits for the answer
+        bool isSearchNew = false;       // ... for a new goal
         bool isOnRoad = false;          // the legs are known, else it walks straight to the goal
 
         uint32_t replanAt = 0;          // stands on no known ground: the way is looked for again then
@@ -94,6 +97,7 @@ namespace Bots
         uint64_t tooLong = 0;           // ... it took much longer than it should
         uint64_t expectedSeconds = 0;   // of the walks that arrived
         uint64_t actualSeconds = 0;
+        uint64_t searches = 0;
         uint64_t planMicroseconds = 0;  // all searches for a way together
         uint64_t slowestPlan = 0;       // us
     };
@@ -132,8 +136,9 @@ namespace Bots
         [[nodiscard]] WalkTotals getTotals() const;
 
     private:
-        RoadReach plan(Player& bot, WalkState& walk, uint32_t now);
-        WalkStep begin(Player& bot, WalkState& walk, uint32_t now);
+        void plan(Player& bot, WalkState& walk, bool isNew, uint32_t now);
+        WalkStep settle(Player& bot, WalkState& walk, uint32_t now);
+        void begin(Player& bot, WalkState& walk, uint32_t now);
         WalkStep close(Player& bot, WalkState& walk, WalkFailure failure, uint32_t now);
         WalkStep follow(Player& bot, WalkState& walk, WalkAdvice advice, uint32_t moveId, uint32_t now);
         WalkStep fail(Player& bot, WalkState& walk, uint32_t moveId, uint32_t now);
@@ -153,6 +158,7 @@ namespace Bots
         std::atomic<uint64_t> m_tooLong = 0;
         std::atomic<uint64_t> m_expectedSeconds = 0;
         std::atomic<uint64_t> m_actualSeconds = 0;
+        std::atomic<uint64_t> m_searches = 0;
         std::atomic<uint64_t> m_planMicroseconds = 0;
         std::atomic<uint64_t> m_slowestPlan = 0;
     };

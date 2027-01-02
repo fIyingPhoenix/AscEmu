@@ -144,12 +144,22 @@ BotRoutes::~BotRoutes()
 
 void BotRoutes::stop()
 {
-    m_isStopped = true;
+    {
+        std::lock_guard<std::mutex> guard(m_searchMutex);
+        m_isStopped = true;
+        m_searches.clear();
+    }
+    m_searchAdded.notify_all();
+
+    for (std::thread& searcher : m_searchers)
+        searcher.join();
+    m_searchers.clear();
+
     if (m_reader.joinable())
         m_reader.join();
 }
 
-void BotRoutes::start(std::string tileFolder, std::vector<uint32_t> mapIds, std::vector<RouteElevator> elevators)
+void BotRoutes::start(std::string tileFolder, std::vector<uint32_t> mapIds, std::vector<RouteElevator> elevators, uint32_t searchThreads)
 {
     if (m_reader.joinable() || isReady())
         return;
@@ -158,6 +168,53 @@ void BotRoutes::start(std::string tileFolder, std::vector<uint32_t> mapIds, std:
     m_mapIds = std::move(mapIds);
     m_elevators = std::move(elevators);
     m_reader = std::thread(&BotRoutes::readAll, this);
+    for (uint32_t i = 0; i < std::max<uint32_t>(searchThreads, 1); ++i)
+        m_searchers.emplace_back(&BotRoutes::searchAll, this);
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////
+// Searches on their own threads
+
+std::shared_ptr<RouteSearch const> BotRoutes::search(uint32_t mapId, LocationVector const& from, LocationVector const& to, std::vector<LocationVector> avoided)
+{
+    auto asked = std::make_shared<RouteSearch>();
+    asked->mapId = mapId;
+    asked->from = from;
+    asked->to = to;
+    asked->avoided = std::move(avoided);
+
+    {
+        std::lock_guard<std::mutex> guard(m_searchMutex);
+        m_searches.push_back(asked);
+    }
+    m_searchAdded.notify_one();
+    return asked;
+}
+
+void BotRoutes::searchAll()
+{
+    for (;;)
+    {
+        std::shared_ptr<RouteSearch> asked;
+        {
+            std::unique_lock<std::mutex> lock(m_searchMutex);
+            m_searchAdded.wait(lock, [this] { return m_isStopped || !m_searches.empty(); });
+            if (m_isStopped)
+                return;
+
+            asked = std::move(m_searches.front());
+            m_searches.pop_front();
+        }
+
+        // the bot has another goal by now, or is gone
+        if (asked.use_count() == 1)
+            continue;
+
+        const auto begun = std::chrono::steady_clock::now();
+        asked->reach = find(asked->mapId, asked->from, asked->to, asked->legs, asked->avoided);
+        asked->microseconds = static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - begun).count());
+        asked->isDone.store(true, std::memory_order_release);
+    }
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////

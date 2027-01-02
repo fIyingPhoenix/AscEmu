@@ -641,6 +641,7 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
 
         bots.publicTransport = file.getBoolDefault("BotTravel", "PublicTransport", true);
         bots.roads = file.getBoolDefault("BotTravel", "Roads", true);
+        bots.roadThreads = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotTravel", "RoadThreads", 2), 1, 16));
         bots.knownFlightsOnly = file.getBoolDefault("BotTravel", "KnownFlightsOnly", true);
         bots.walkRange = std::clamp(file.getFloatDefault("BotTravel", "WalkRange", 300.0f), 50.0f, 2000.0f);
         bots.mountMinGain = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotTravel", "MountMinGain", 2000), 0, 60000));

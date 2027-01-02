@@ -21,7 +21,6 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Utilities/Util.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <utility>
 
@@ -200,7 +199,7 @@ void BotWalk::build()
 
     std::vector<uint32_t> maps(std::begin(Continents), std::end(Continents));
     maps.insert(maps.end(), std::begin(Battlegrounds), std::end(Battlegrounds));
-    sBotRoutes.start(worldConfig.server.dataDir + "mmaps/", std::move(maps), std::move(elevators));
+    sBotRoutes.start(worldConfig.server.dataDir + "mmaps/", std::move(maps), std::move(elevators), worldConfig.bots.roadThreads);
 }
 
 void BotWalk::shutdown()
@@ -213,9 +212,9 @@ void BotWalk::keep(Player& bot, WalkState& walk)
     if (!walk.isPlanned)
         return;
 
-    // (a cast, an elevator and the way back are no walk to the goal)
+    // (a cast, a search, an elevator and the way back are no walk to the goal)
     const uint32_t now = Util::getMSTime();
-    if (bot.isCastingSpell() || walk.ride != RideStage::None || walk.retreatUntil != 0)
+    if (bot.isCastingSpell() || walk.search != nullptr || walk.isSearchNew || walk.ride != RideStage::None || walk.retreatUntil != 0)
     {
         walk.watchedAt = stamp(now);
         return;
@@ -266,31 +265,53 @@ void BotWalk::arrive(Player& bot, WalkState& walk, LocationVector const& target)
     walk.isPlanned = false;
 }
 
-RoadReach BotWalk::plan(Player& bot, WalkState& walk, uint32_t now)
+// Asks for the way from where the bot stands. The answer comes from another thread, settle()
+// takes it.
+void BotWalk::plan(Player& bot, WalkState& walk, bool isNew, uint32_t now)
 {
+    // (asked again before the first answer came: it is still a new goal)
+    walk.isSearchNew = isNew || (walk.search != nullptr && walk.isSearchNew);
     walk.leg = 0;
     walk.ride = RideStage::None;
     walk.isPlanned = true;
     walk.isOnRoad = false;
     walk.replanAt = 0;
+    walk.orderAt = 0;
     walk.retreatUntil = 0;
     walk.advice = WalkAdvice::GoOn;
     walk.legs.clear();
     walk.lengths.clear();
     walk.mark = bot.GetPosition();
+    walk.watchedAt = stamp(now);
 
-    RoadReach reach = RoadReach::Unknown;
+    walk.search.reset();
     if (worldConfig.bots.roads && sBotRoutes.isReady())
-    {
-        const auto begun = std::chrono::steady_clock::now();
-        reach = sBotRoutes.find(bot.GetMapId(), bot.GetPosition(), walk.target, walk.legs, walk.avoided);
-        const auto took = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - begun).count());
+        walk.search = sBotRoutes.search(walk.mapId, walk.mark, walk.target, walk.avoided);
+}
 
+// Busy: the way is known, or nothing is known about the ground and the bot walks straight on.
+WalkStep BotWalk::settle(Player& bot, WalkState& walk, uint32_t now)
+{
+    RoadReach reach = RoadReach::Unknown;
+    if (walk.search != nullptr)
+    {
+        reach = walk.search->reach;
+        walk.legs = walk.search->legs;
+
+        const uint64_t took = walk.search->microseconds;
+        walk.search.reset();
+        ++m_searches;
         m_planMicroseconds += took;
         uint64_t slowest = m_slowestPlan.load();
         while (took > slowest && !m_slowestPlan.compare_exchange_weak(slowest, took))
         {
         }
+    }
+
+    if (reach == RoadReach::No)
+    {
+        ++m_noWay;
+        return close(bot, walk, WalkFailure::NoRoute, now);
     }
 
     if (reach == RoadReach::Yes)
@@ -308,20 +329,30 @@ RoadReach BotWalk::plan(Player& bot, WalkState& walk, uint32_t now)
             next = walk.legs[i].to;
         }
     }
-    else if (reach == RoadReach::No)
-    {
-        ++m_noWay;
-    }
     else
     {
         // (not on any ground: that may be another place in a moment)
+        walk.legs.clear();
         walk.replanAt = stamp(now + UnknownTime);
     }
 
-    return reach;
+    const float remaining = remainingOf(walk, bot.GetPosition());
+    if (walk.isSearchNew)
+    {
+        TravelClock clock;
+        clock.walkSpeed = bot.getSpeedRate(TYPE_RUN, true);
+        walk.expectedTime = clock.walkTime(remaining);
+        walk.watch.start(remaining, walk.expectedTime);
+        walk.isSearchNew = false;
+    }
+    else
+    {
+        walk.watch.restart(remaining);
+    }
+    return WalkStep::Busy;
 }
 
-WalkStep BotWalk::begin(Player& bot, WalkState& walk, uint32_t now)
+void BotWalk::begin(Player& bot, WalkState& walk, uint32_t now)
 {
     ++m_walks;
     walk.hasGoal = true;
@@ -329,19 +360,8 @@ WalkStep BotWalk::begin(Player& bot, WalkState& walk, uint32_t now)
     walk.goal = walk.target;
     walk.avoided.clear();
     walk.rideAt = 0;
-    walk.orderAt = 0;
     walk.startedAt = now;
-    walk.watchedAt = stamp(now);
-
-    if (plan(bot, walk, now) == RoadReach::No)
-        return close(bot, walk, WalkFailure::NoRoute, now);
-
-    TravelClock clock;
-    clock.walkSpeed = bot.getSpeedRate(TYPE_RUN, true);
-    const float remaining = remainingOf(walk, bot.GetPosition());
-    walk.expectedTime = clock.walkTime(remaining);
-    walk.watch.start(remaining, walk.expectedTime);
-    return WalkStep::Busy;
+    plan(bot, walk, true, now);
 }
 
 WalkStep BotWalk::close(Player& bot, WalkState& walk, WalkFailure failure, uint32_t now)
@@ -366,6 +386,8 @@ WalkStep BotWalk::close(Player& bot, WalkState& walk, WalkFailure failure, uint3
 
     walk.hasGoal = false;
     walk.isPlanned = false;
+    walk.search.reset();
+    walk.isSearchNew = false;
     walk.retreatUntil = 0;
     walk.ride = RideStage::None;
     walk.avoided.clear();
@@ -436,11 +458,7 @@ WalkStep BotWalk::follow(Player& bot, WalkState& walk, WalkAdvice advice, uint32
             return WalkStep::Busy;
     }
 
-    if (plan(bot, walk, now) == RoadReach::No)
-        return close(bot, walk, WalkFailure::NoRoute, now);
-
-    walk.orderAt = 0;
-    walk.watch.restart(remainingOf(walk, own));
+    plan(bot, walk, false, now);
     return WalkStep::Busy;
 }
 
@@ -456,10 +474,10 @@ WalkStep BotWalk::step(Player& bot, WalkState& walk, LocationVector const& targe
     const bool isSameGoal = walk.hasGoal && walk.mapId == bot.GetMapId() && flatDistance(walk.goal, target) <= GoalMoved && std::fabs(walk.goal.z - target.z) <= GoalMoved;
     walk.target = target;
 
+    bool isAsked = !isSameGoal;
     if (!isSameGoal)
     {
-        if (begin(bot, walk, now) == WalkStep::Blocked)
-            return WalkStep::Blocked;
+        begin(bot, walk, now);
     }
     else
     {
@@ -478,14 +496,19 @@ WalkStep BotWalk::step(Player& bot, WalkState& walk, LocationVector const& targe
 
         if (!walk.isPlanned || isPaused || isMoved || isBack || (walk.replanAt != 0 && isReached(now, walk.replanAt)))
         {
-            if (plan(bot, walk, now) == RoadReach::No)
-                return close(bot, walk, WalkFailure::NoRoute, now);
-
-            walk.watch.restart(remainingOf(walk, own));
-            if (isPaused || isBack)
-                walk.watchedAt = stamp(now);
+            plan(bot, walk, false, now);
+            isAsked = true;
         }
     }
+
+    // The answer comes in a moment, the bot stands for it. Without the roads it goes on at once.
+    if (walk.search != nullptr && !walk.search->isDone.load(std::memory_order_acquire))
+    {
+        walk.watchedAt = stamp(now);
+        return WalkStep::Busy;
+    }
+    if ((walk.search != nullptr || isAsked) && settle(bot, walk, now) == WalkStep::Blocked)
+        return WalkStep::Blocked;
 
     // what is behind it
     while (walk.leg < walk.legs.size() && walk.legs[walk.leg].kind == RouteKind::Walk
@@ -714,6 +737,7 @@ WalkTotals BotWalk::getTotals() const
     totals.tooLong = m_tooLong.load();
     totals.expectedSeconds = m_expectedSeconds.load();
     totals.actualSeconds = m_actualSeconds.load();
+    totals.searches = m_searches.load();
     totals.planMicroseconds = m_planMicroseconds.load();
     totals.slowestPlan = m_slowestPlan.load();
     return totals;

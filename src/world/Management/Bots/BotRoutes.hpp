@@ -9,7 +9,9 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -38,6 +40,10 @@ This file is released under the MIT license. See README-MIT for more information
 // This file knows nothing of the bots or of the maps of the server. After the tiles are read
 // nothing is changed but the cache of tiles and the list of blocked steps, both behind a
 // mutex: every question may be asked on any thread.
+//
+// A search takes some milliseconds, and now and then much longer. search() hands it to threads
+// of their own, so no map waits for it. Such a search holds only numbers, no bot and no map:
+// who asked may be gone when it is done. When nobody holds it any more it is not begun.
 
 namespace Bots
 {
@@ -72,6 +78,20 @@ namespace Bots
         float baseHeight = 0.0f;        // where it was put: its animation counts from there
     };
 
+    /// A search on another thread. Everything but the first block is read only when isDone.
+    struct RouteSearch
+    {
+        uint32_t mapId = 0;
+        LocationVector from;
+        LocationVector to;
+        std::vector<LocationVector> avoided;
+
+        std::vector<RouteLeg> legs;
+        RoadReach reach = RoadReach::Unknown;
+        uint32_t microseconds = 0;              // the search alone, without the time it waited for its turn
+        std::atomic<bool> isDone = false;
+    };
+
     class BotRoutes
     {
     public:
@@ -86,9 +106,9 @@ namespace Bots
         static BotRoutes& getInstance();
 
         /// Begins to read the tiles in `tileFolder` (with a slash at its end). Once, at the start.
-        void start(std::string tileFolder, std::vector<uint32_t> mapIds, std::vector<RouteElevator> elevators);
+        void start(std::string tileFolder, std::vector<uint32_t> mapIds, std::vector<RouteElevator> elevators, uint32_t searchThreads);
 
-        /// Waits for the thread that reads, or ends it early.
+        /// Waits for the threads, or ends them early. Searches that were not begun are never done.
         void stop();
 
         [[nodiscard]] bool isReady() const { return m_isReady.load(std::memory_order_acquire); }
@@ -97,6 +117,9 @@ namespace Bots
         /// same patch. A place on loose ground (a tent, a cart) is reached from the ground beside it.
         /// `avoided`: places that are only passed when everything else is much longer.
         RoadReach find(uint32_t mapId, LocationVector const& from, LocationVector const& to, std::vector<RouteLeg>& legs, std::span<LocationVector const> avoided = {});
+
+        /// The same on another thread. To give it up, let the pointer go.
+        [[nodiscard]] std::shared_ptr<RouteSearch const> search(uint32_t mapId, LocationVector const& from, LocationVector const& to, std::vector<LocationVector> avoided);
 
         /// Something stands in a step: it is not used again in this run of the server.
         void blockStep(uint32_t mapId, LocationVector const& place);
@@ -222,6 +245,7 @@ namespace Bots
         using FoundGate = std::pair<uint32_t, Gate>;        // the patch in front of it, and the gate
 
         void readAll();
+        void searchAll();
         bool readMap(uint32_t mapId, std::vector<std::pair<uint8_t, uint8_t>> const& files, MapRoads& roads);
         [[nodiscard]] TilePointer readTile(uint32_t mapId, uint8_t fileX, uint8_t fileY) const;
         static void splitIntoPatches(Tile& tile);
@@ -248,6 +272,11 @@ namespace Bots
         std::thread m_reader;
         std::atomic<bool> m_isReady = false;
         std::atomic<bool> m_isStopped = false;
+
+        std::vector<std::thread> m_searchers;
+        std::mutex m_searchMutex;                           // m_searches. Leaf.
+        std::condition_variable m_searchAdded;
+        std::deque<std::shared_ptr<RouteSearch>> m_searches;
 
         std::mutex m_cacheMutex;                            // m_cache, m_cacheIndex. Leaf.
         std::list<std::pair<uint64_t, TilePointer>> m_cache;    // the one used last first
