@@ -73,6 +73,8 @@ namespace Bots
         uint32_t racialAt = 0;          // ... at the abilities of its race
         uint32_t buffAt = 0;            // ... for a scroll or an elixir
         uint32_t fleeUntil = 0;         // it runs until then, 0: it does not run
+        uint32_t fleeLimit = 0;         // ... and no longer than that
+        uint32_t fleeHealth = 0;        // its health when the run began
         uint32_t fleeAgainAt = 0;       // it does not run again before
         uint32_t fleeStepAt = 0;        // ... the next piece of the way
         uint32_t racialLevel = 0;       // the level `racials` is for

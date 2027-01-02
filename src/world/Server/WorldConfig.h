@@ -399,6 +399,8 @@ public:
         uint32_t dungeonEvents;         // levers and talks a group tries in a dungeon that does not go on, 0: none
 
         // how they behave
+        uint8_t soloHealthPercent;      // a bot that hunts alone rests below it before the next fight
+        uint8_t soloManaPercent;
         float searchRange;              // yards in which a bot looks for something to hunt
         float leashRange;               // yards after which a bot gives a victim up
         bool chatter;                   // says a line now and then

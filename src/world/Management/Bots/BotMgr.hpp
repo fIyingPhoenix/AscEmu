@@ -710,7 +710,9 @@ private:
     bool foodTrip(Player& bot, Bots::BotState& state);
     bool startFoodErrand(Player& bot, Bots::BotState& state);
     bool startTownErrand(Player& bot, Bots::BotState& state);
+    bool errandStep(Player& bot, Bots::BotState& state);
     bool startErrand(Player& bot, Bots::BotState& state);
+    void noteSoloTime(Player& bot, Bots::BotState const& state, uint32_t thinkTime);
     void endGoal(Player& bot, Bots::BotState& state, bool hasWorked);
     void watchActivity(Player& bot, Bots::BotState& state, uint32_t thinkTime);
 
@@ -846,6 +848,22 @@ private:
     std::array<std::atomic<uint64_t>, 15> m_groupTime{};         // index: what the group does, see BotMgr.cpp
     std::array<std::atomic<int64_t>, 16> m_census{};            // index: the bit of BotState::censusMask
     std::array<std::atomic<int64_t>, 4> m_liveVisit{};          // see Totals::liveVisit
+    /// what a bot that hunts alone does, see noteSoloTime()
+    enum class SoloTime : uint8_t
+    {
+        Looking,
+        Fight,
+        Approach,
+        Rest,
+        Dead,
+        Running,
+        Errand,
+        Ground,
+        Quest,
+        Count
+    };
+    std::array<std::atomic<uint64_t>, static_cast<size_t>(SoloTime::Count)> m_soloTime{};   // ms since the last line in the log
+
     std::atomic<uint64_t> m_goalsFailed = 0;
     std::atomic<uint64_t> m_idleActivities = 0;
     std::array<std::atomic<uint64_t>, 5> m_endedVisits{};       // see Totals::endedVisits

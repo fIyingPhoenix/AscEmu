@@ -629,6 +629,8 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.dungeonEvents = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotDungeons", "EventTries", 6), 0, 50));
 
         bots.searchRange = std::clamp(file.getFloatDefault("BotBehaviour", "SearchRange", 30.0f), 10.0f, 80.0f);
+        bots.soloHealthPercent = static_cast<uint8_t>(std::clamp(file.getIntDefault("BotBehaviour", "SoloHealthPercent", 75), 30, 90));
+        bots.soloManaPercent = static_cast<uint8_t>(std::clamp(file.getIntDefault("BotBehaviour", "SoloManaPercent", 45), 10, 85));
         bots.leashRange = std::clamp(file.getFloatDefault("BotBehaviour", "LeashRange", 60.0f), 20.0f, 150.0f);
         bots.chatter = file.getBoolDefault("BotBehaviour", "Chatter", true);
         bots.mounted = file.getBoolDefault("BotBehaviour", "Mounted", true);

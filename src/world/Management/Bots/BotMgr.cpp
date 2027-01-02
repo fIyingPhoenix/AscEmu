@@ -224,6 +224,7 @@ namespace
     constexpr float ErrandWayFactor = 1.3f;         // a way is longer than the straight line
     constexpr uint32_t ErrandDangerLevels = 4;      // creatures that many levels above the bot make a way dangerous
     constexpr uint32_t FullBackpack = 12;           // used slots of the 16 from which on it wants to sell
+    constexpr uint32_t HuntlessTime = 20000;        // ms without anything to hunt, then the bot goes to another hunting ground
     constexpr float ActivityYards = 20.0f;          // a bot on its way that came this much nearer has done something
     constexpr uint32_t FoodTripLimit = 300000;      // ms one way of that trip may take
     constexpr uint32_t FoodTripLook = 30000;        // ms between two looks of such a bot at what it carries
@@ -1714,6 +1715,22 @@ void BotMgr::update(uint32_t diff)
                 m_deathsByRole[6].load(), m_deathsOnTheWay.load());
 
         if (m_realistic)
+        {
+            std::array<uint64_t, static_cast<size_t>(SoloTime::Count)> share{};
+            uint64_t all = 0;
+            for (size_t i = 0; i < share.size(); ++i)
+            {
+                share[i] = m_soloTime[i].exchange(0, std::memory_order_relaxed);
+                all += share[i];
+            }
+
+            const auto percent = [&share, all](SoloTime kind) { return share[static_cast<size_t>(kind)] * 100 / std::max<uint64_t>(all, 1); };
+            sLogger.info("TestBots : time of who hunts alone since the last line, percent: fights {}, walks to a creature or loot {}, rests {}, dead {}, runs away {}, errands {}, to another ground {}, quests {}, looks for something {}",
+                percent(SoloTime::Fight), percent(SoloTime::Approach), percent(SoloTime::Rest), percent(SoloTime::Dead), percent(SoloTime::Running),
+                percent(SoloTime::Errand), percent(SoloTime::Ground), percent(SoloTime::Quest), percent(SoloTime::Looking));
+        }
+
+        if (m_realistic)
             sLogger.info("TestBots : sessions: on a break {}, logging in, between maps or not updated for 5 seconds {}", totals.onBreak, totals.notUpdated);
 
         if (m_realistic)
@@ -2134,6 +2151,9 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
     countDown(state.groundTimer, thinkTime);
     countDown(state.dungeonPause, thinkTime);
 
+    if (state.plan.role == Role::Solo)
+        noteSoloTime(bot, state, thinkTime);
+
     if (handleDeath(bot, state, thinkTime))
     {
         // a journey starts over from where the bot comes back to life
@@ -2257,8 +2277,10 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
     if (state.wipeNoted && bot.isAlive())
         state.wipeNoted = false;
 
-    uint8_t restHealth = 60;
-    uint8_t restMana = 30;
+    // (one that hunts alone has nobody who heals it in the next fight)
+    const bool isAlone = plan.role == Role::Solo && bot.getGroup() == nullptr;
+    uint8_t restHealth = isAlone ? worldConfig.bots.soloHealthPercent : 60;
+    uint8_t restMana = isAlone ? worldConfig.bots.soloManaPercent : 30;
     if (inGroup)
     {
         restHealth = std::max(restHealth, worldConfig.bots.pullHealthPercent);
@@ -2889,6 +2911,11 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t thinkTime, bool e
         && !bot.isInCombat() && startFoodErrand(bot, state))
         return;
 
+    // Broken equipment, full bags, a lesson: before the next creature too, for the same reason.
+    if (errands && state.errand == 0 && !state.travelling && state.targetGuid == 0 && state.lootGuid == 0
+        && !bot.isInCombat() && errandStep(bot, state))
+        return;
+
     // Its quests: to the giver, to where the creatures of a quest live, to who takes the quest.
     // Asked before the next creature is picked, else a bot between many creatures never leaves.
     if (errands && state.errand == 0 && !state.travelling && !state.anchored && state.targetGuid == 0 && state.lootGuid == 0
@@ -2897,7 +2924,10 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t thinkTime, bool e
 
     // on the road only what attacks is fought
     if (grindStep(bot, state, !state.travelling, false))
+    {
+        state.goals.huntless = 0;
         return;
+    }
 
     if (state.travelling)
     {
@@ -3024,36 +3054,15 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t thinkTime, bool e
         return;
     }
 
-    if (errands && state.bagTimer == 0)
+    // nothing to hunt here, or not enough for all who hunt here: not for minutes
+    // (the places of a quest change by themselves, see BotQuest::work())
+    if (!state.anchored && !state.quest.atSite)
     {
-        state.bagTimer = 30000;
-
-        // Broken equipment, full bags, a lesson (for food and drink it goes before that, see
-        // startFoodErrand()): what is worth the most of it.
-        const bool isBroken = BotUpkeep::needsRepair(bot);
-        const bool isFull = usedBackpackSlots(bot) >= FullBackpack;
-        if (isBroken || isFull || worldConfig.bots.trainerTrips)
+        state.goals.huntless += thinkTime;
+        if (state.goals.huntless >= HuntlessTime)
         {
-            if (isBroken && sBotUpkeep.useHearthstone(bot))
-            {
-                sBotUpkeep.noteRepairTrip();
-                state.goals.current = GoalKind::Repair;
-                state.goals.target = 0;
-                state.upkeep.isHearthing = true;
-                state.upkeep.hearthCastAt = Util::getMSTime();
-                state.errand = 1;
-                state.huntingGround = state.home;
-                state.travelling = true;
-                state.travelTarget = bot.getBindPosition();
-                return;
-            }
-
-            if (startErrand(bot, state))
-                return;
-
-            // no town in reach: the junk is thrown away
-            if ((isBroken || isFull) && !worldConfig.bots.earnedProgress)
-                sellAndRepair(bot);
+            state.goals.huntless = 0;
+            state.travelTimer = 0;
         }
     }
 
@@ -6580,6 +6589,68 @@ bool BotMgr::startTownErrand(Player& bot, BotState& state)
     state.travelling = true;
     state.travelTarget = town->points.empty() ? town->pos : town->points[Util::getRandomUInt(static_cast<uint32_t>(town->points.size()) - 1)];
     return true;
+}
+
+// Once in a while: does it have to go somewhere. For food and drink it goes before that, see
+// startFoodErrand(). true: it is on its way.
+bool BotMgr::errandStep(Player& bot, BotState& state)
+{
+    if (state.bagTimer != 0)
+        return false;
+
+    state.bagTimer = 30000;
+
+    const bool isBroken = BotUpkeep::needsRepair(bot);
+    const bool isFull = usedBackpackSlots(bot) >= FullBackpack;
+    if (!isBroken && !isFull && !worldConfig.bots.trainerTrips)
+        return false;
+
+    if (isBroken && sBotUpkeep.useHearthstone(bot))
+    {
+        sBotUpkeep.noteRepairTrip();
+        state.goals.current = GoalKind::Repair;
+        state.goals.target = 0;
+        state.upkeep.isHearthing = true;
+        state.upkeep.hearthCastAt = Util::getMSTime();
+        state.errand = 1;
+        state.huntingGround = state.home;
+        state.travelling = true;
+        state.travelTarget = bot.getBindPosition();
+        return true;
+    }
+
+    if (startErrand(bot, state))
+        return true;
+
+    // no town in reach: the junk is thrown away
+    if ((isBroken || isFull) && !worldConfig.bots.earnedProgress)
+        sellAndRepair(bot);
+
+    return false;
+}
+
+// What a bot that hunts alone spends its time with, for the log.
+void BotMgr::noteSoloTime(Player& bot, BotState const& state, uint32_t thinkTime)
+{
+    SoloTime kind = SoloTime::Looking;
+    if (!bot.isAlive())
+        kind = SoloTime::Dead;
+    else if (state.survival.fleeUntil != 0)
+        kind = SoloTime::Running;
+    else if (bot.isInCombat())
+        kind = SoloTime::Fight;
+    else if (state.sitting)
+        kind = SoloTime::Rest;
+    else if (state.targetGuid != 0 || state.lootGuid != 0)
+        kind = SoloTime::Approach;
+    else if (state.errand != 0)
+        kind = SoloTime::Errand;
+    else if (state.travelling || !state.hasHome)
+        kind = SoloTime::Ground;
+    else if (state.quest.heldCount != 0 || state.quest.hasGiver)
+        kind = SoloTime::Quest;
+
+    m_soloTime[static_cast<size_t>(kind)].fetch_add(thinkTime, std::memory_order_relaxed);
 }
 
 // What is worth a way the most: the repair of broken equipment, room in the bags, a lesson, a mount.

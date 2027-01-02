@@ -126,6 +126,7 @@ namespace Bots
         GoalKind current = GoalKind::None;
         uint32_t target = 0;
         float score = 0.0f;
+        uint32_t huntless = 0;          // ms without anything to hunt
         uint32_t kills = 0;             // creatures it has killed in this session, hunting alone
         GoalMemory memory;
         ActivityWatch watch;

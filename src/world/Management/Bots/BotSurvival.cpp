@@ -63,6 +63,7 @@ namespace
     constexpr uint8_t HurtBelow = 60;               // percent of health of a bot for which every fight is serious
     constexpr uint8_t VanishBelow = 50;             // percent of health of a bot that slips out of sight
     constexpr uint32_t FleeStepTime = 2000;         // ms between two pieces of the way of a bot that runs
+    constexpr uint32_t FleeLonger = 3;          // times as long a bot runs when nobody hits it
     constexpr float FleeStep = 30.0f;               // yards of one piece
     constexpr float FleeClimb = 12.0f;              // yards up or down in one piece
     constexpr uint32_t MoveIdFlee = 0xB077;
@@ -796,6 +797,7 @@ void BotSurvival::runFromUnreachable(Player& bot, BotState& state)
 
     const uint32_t now = Util::getMSTime();
     state.survival.fleeUntil = stamp(now + worldConfig.bots.survivalFleeSeconds * 1000);
+    state.survival.fleeLimit = state.survival.fleeUntil;
     state.survival.fleeStepAt = 0;
     ++m_flees;
 }
@@ -941,6 +943,10 @@ bool BotSurvival::step(Player& bot, BotState& state)
 
     if (survival.fleeUntil != 0)
     {
+        // nobody hits it: it runs on until they give up, to turn round now would be its death
+        if (isReached(now, survival.fleeUntil) && !isReached(now, survival.fleeLimit) && bot.getHealth() >= survival.fleeHealth)
+            survival.fleeUntil = stamp(now + FleeStepTime);
+
         if (!isReached(now, survival.fleeUntil) && !bot.hasUnitStateFlag(UNIT_STATE_ROOTED | UNIT_STATE_STUNNED))
         {
             fleeOn(bot, survival);
@@ -958,6 +964,8 @@ bool BotSurvival::step(Player& bot, BotState& state)
     if (shouldFlee(bot, state, victim))
     {
         survival.fleeUntil = stamp(now + worldConfig.bots.survivalFleeSeconds * 1000);
+        survival.fleeLimit = stamp(now + worldConfig.bots.survivalFleeSeconds * 1000 * FleeLonger);
+        survival.fleeHealth = bot.getHealth();
         survival.fleeAgainAt = stamp(now + worldConfig.bots.survivalFleePauseSeconds * 1000);
         survival.fleeStepAt = 0;
         ++m_flees;

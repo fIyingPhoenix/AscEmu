@@ -266,6 +266,10 @@
 #        which a party member helps its tank. Range 20 - 150.
 #        Default: 60
 #
+#    SoloHealthPercent, SoloManaPercent
+#        A bot that hunts alone eats or drinks below it before the next fight.
+#        Range 30 - 90 and 10 - 85. Default: 75, 45
+#
 #    Chatter
 #        1: a bot says a line now and then. 0: bots are silent.
 #        Default: 1
@@ -276,10 +280,12 @@
 #
 ################################################################################
 
-<BotBehaviour SearchRange = "30"
-              LeashRange  = "60"
-              Chatter     = "1"
-              Mounted     = "1">
+<BotBehaviour SearchRange       = "30"
+              LeashRange        = "60"
+              SoloHealthPercent = "75"
+              SoloManaPercent   = "45"
+              Chatter           = "1"
+              Mounted           = "1">
 
 ################################################################################
 # What the bots wear
