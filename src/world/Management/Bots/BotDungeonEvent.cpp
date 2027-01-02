@@ -134,8 +134,7 @@ bool BotDungeonEvent::follow(Player& bot, BotState& state, DungeonRoute const* r
         const LocationVector place = escort->GetPosition();
         if (bot.GetPosition().getExactDist(place) > EscortRange)
         {
-            if (bot.movespline->Finalized() && !bot.isCastingSpell())
-                bot.getMovementManager()->movePoint(MoveIdEvent, place.x, place.y, place.z, true);
+            sBotWalk.approach(bot, state.shortWalk, event.escortGuid, place, MoveIdEvent, bot.movespline->Finalized());
         }
         else if (!bot.movespline->Finalized())
         {
@@ -222,10 +221,11 @@ bool BotDungeonEvent::step(Player& bot, BotState& state, DungeonRoute const& rou
     if (own.getExactDist(point.pos) > UseRange)
     {
         // (no way to it, or a long one: another one is tried at the next look)
-        if (isReached(now, event.targetUntil))
+        if (isReached(now, event.targetUntil)
+            || sBotWalk.approach(bot, state.shortWalk, BotWalk::keyOf(point.pos), point.pos, MoveIdEvent, bot.movespline->Finalized()) == WalkStep::Blocked)
+        {
             finish();
-        else if (bot.movespline->Finalized() && !bot.isCastingSpell())
-            bot.getMovementManager()->movePoint(MoveIdEvent, point.pos.x, point.pos.y, point.pos.z, true);
+        }
         return true;
     }
 

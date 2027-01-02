@@ -95,6 +95,25 @@ void ProgressWatch::restart(float remaining)
     m_trailNext = 0;
 }
 
+void ProgressWatch::follow(NavPoint const& own, float remaining)
+{
+    // (after something that moves a walk may be as long as it likes)
+    m_walked = 0;
+    m_recoveredAt += remaining - m_best;
+    m_best = remaining;
+    if (!m_hasLast || distance(own, m_last) < StandingRange)
+        return;
+
+    m_stall = 0;
+    m_detour = 0;
+    m_circled = 0;
+    m_stage = 0;
+    m_trailCount = 0;
+    m_trailNext = 0;
+    m_safePlace = own;
+    m_hasSafePlace = true;
+}
+
 void ProgressWatch::skip(NavPoint const& own)
 {
     m_last = own;

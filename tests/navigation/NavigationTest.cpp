@@ -233,6 +233,37 @@ namespace
         CHECK(outcome.time <= 143000 * 4 + 120000);
     }
 
+    void testMovingGoal()
+    {
+        // ten minutes behind a leader that is as fast as the bot: nothing is wrong
+        ProgressWatch behind;
+        behind.start(10.0f, 1500);
+        int advices = 0;
+        for (uint32_t time = 0; time < 600000; time += Look)
+        {
+            const NavPoint own{ time * 0.007f, 0.0f, 0.0f };
+            behind.follow(own, 10.0f);
+            advices += behind.update(own, 10.0f, Look, Rules) != WalkAdvice::GoOn;
+        }
+        CHECK(advices == 0);
+        CHECK(behind.getFailure() == WalkFailure::None);
+
+        // the leader goes on, the bot stands at a fence: that is seen
+        ProgressWatch fence;
+        fence.start(10.0f, 1500);
+        uint32_t givenUp = 0;
+        for (uint32_t time = 0; time < 300000 && givenUp == 0; time += Look)
+        {
+            const NavPoint own{ 5.0f, 5.0f, 0.0f };
+            const float remaining = 10.0f + time * 0.007f;
+            fence.follow(own, remaining);
+            if (fence.update(own, remaining, Look, Rules) == WalkAdvice::GiveUp)
+                givenUp = time;
+        }
+        CHECK(givenUp > 20000 && givenUp < 90000);
+        CHECK(fence.getFailure() == WalkFailure::Standing);
+    }
+
     void testRecovery()
     {
         // a new plan for the same goal does not set back what was tried
@@ -333,6 +364,7 @@ int main()
     testFlight();
     testWalking();
     testStuck();
+    testMovingGoal();
     testRecovery();
     testFailedPlaces();
 

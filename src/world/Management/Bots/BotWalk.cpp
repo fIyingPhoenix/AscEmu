@@ -43,6 +43,12 @@ namespace
     constexpr uint32_t UnknownTime = 10000;     // ms until the way is looked for again, when the bot stood on no ground
     constexpr uint32_t OrderPause = 1500;       // ms until the next try to move, when there was no path
 
+    constexpr uint8_t ShortRecoveries = 3;      // tries for a short walk: 25 seconds without getting nearer
+    constexpr uint32_t ShortClosed = 60000;     // ms until it is tried again
+    constexpr float ShortStraight = 30.0f;      // yards it goes straight to what it sees, without a path
+    constexpr float GoalStep = 1.5f;            // yards from which the goal of a short walk has moved
+    constexpr uint32_t SideTime = 900;          // ms for a step to the side
+
     constexpr float SideStep = 5.0f;            // yards to the side, when it does not get ahead
     constexpr float SideHeight = 3.0f;
     constexpr uint32_t RetreatTime = 8000;      // ms for the way back to where it last got ahead
@@ -102,11 +108,36 @@ namespace
         return own.getExactDist(walk.target);
     }
 
+    /// it cannot walk, that is no fault of the way
+    bool isHeld(Player const& bot)
+    {
+        return bot.hasUnitStateFlag(UNIT_STATE_ROOTED | UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING);
+    }
+
+    /// One step to the side of the way to a place, where the ground is even.
+    void stepAside(Player& bot, LocationVector const& ahead, float length, uint32_t moveId)
+    {
+        const LocationVector own = bot.GetPosition();
+        const float direction = std::atan2(ahead.y - own.y, ahead.x - own.x);
+        const float first = Util::getRandomUInt(1) == 0 ? 1.2f : -1.2f;
+        for (const float turn : { first, -first })
+        {
+            LocationVector side(own.x + std::cos(direction + turn) * length, own.y + std::sin(direction + turn) * length, own.z + SideHeight, 0.0f);
+            const float ground = bot.getMapHeight(side);
+            if (std::fabs(ground - own.z) > SideHeight)
+                continue;
+
+            side.z = ground;
+            if (bot.IsWithinLOS(LocationVector(side.x, side.y, side.z + 1.5f, 0.0f)) && BotWalk::walkToward(bot, side, moveId))
+                return;
+        }
+    }
+
     /// One look whether the bot gets ahead. After a fight or a rest that time does not count.
     WalkAdvice look(Player& bot, WalkState& walk, uint32_t now)
     {
         const LocationVector own = bot.GetPosition();
-        const uint32_t passed = walk.watchedAt != 0 ? now - walk.watchedAt : 0;
+        const uint32_t passed = walk.watchedAt != 0 && !isHeld(bot) ? now - walk.watchedAt : 0;
         walk.watchedAt = stamp(now);
         walk.mark = own;
         return walk.watch.update(pointOf(own), remainingOf(walk, own), passed < PauseTime ? passed : 0, rulesOf());
@@ -412,19 +443,7 @@ WalkStep BotWalk::follow(Player& bot, WalkState& walk, WalkAdvice advice, uint32
         {
             ++m_steered;
             LocationVector const& ahead = hasLeg ? walk.legs[walk.leg].to : walk.target;
-            const float direction = std::atan2(ahead.y - own.y, ahead.x - own.x);
-            const float first = Util::getRandomUInt(1) == 0 ? 1.2f : -1.2f;
-            for (const float turn : { first, -first })
-            {
-                LocationVector side(own.x + std::cos(direction + turn) * SideStep, own.y + std::sin(direction + turn) * SideStep, own.z + SideHeight, 0.0f);
-                const float ground = bot.getMapHeight(side);
-                if (std::fabs(ground - own.z) > SideHeight)
-                    continue;
-
-                side.z = ground;
-                if (bot.IsWithinLOS(LocationVector(side.x, side.y, side.z + 1.5f, 0.0f)) && walkToward(bot, side, moveId))
-                    break;
-            }
+            stepAside(bot, ahead, SideStep, moveId);
             return WalkStep::Busy;
         }
         case WalkAdvice::Avoid:
@@ -720,6 +739,109 @@ WalkStep BotWalk::rideStep(Player& bot, WalkState& walk, RouteLeg const& leg, ui
     return WalkStep::Busy;
 }
 
+uint64_t BotWalk::keyOf(LocationVector const& place)
+{
+    // (no guid has all of its upper bits set)
+    const auto part = [](float value) { return static_cast<uint64_t>(static_cast<uint32_t>(static_cast<int32_t>(value / 4.0f)) & 0x3FFF); };
+    return uint64_t{ 0xFFFFF } << 44 | part(place.x) << 28 | part(place.y) << 14 | part(place.z);
+}
+
+bool BotWalk::isClosed(ShortWalk const& walk, uint64_t key)
+{
+    for (size_t i = 0; i < walk.closedKeys.size(); ++i)
+    {
+        if (walk.closedKeys[i] == key && walk.closedUntil[i] != 0 && !isReached(Util::getMSTime(), walk.closedUntil[i]))
+            return true;
+    }
+
+    return false;
+}
+
+WalkStep BotWalk::approach(Player& bot, ShortWalk& walk, uint64_t key, LocationVector const& place, uint32_t moveId, bool mayOrder, LocationVector const* goal /*= nullptr*/)
+{
+    if (isClosed(walk, key))
+        return WalkStep::Blocked;
+
+    const uint32_t now = Util::getMSTime();
+    const LocationVector own = bot.GetPosition();
+    const float remaining = own.getExactDist(place);
+    LocationVector const& anchor = goal != nullptr ? *goal : place;
+
+    // something else, or it was busy with something else for a while
+    if (walk.key != key || walk.lookedAt == 0 || isReached(now, walk.lookedAt + PauseTime))
+    {
+        walk.key = key;
+        walk.goal = anchor;
+        walk.advice = WalkAdvice::GoOn;
+        walk.holdUntil = 0;
+        walk.lookedAt = stamp(now);
+
+        TravelClock clock;
+        clock.walkSpeed = bot.getSpeedRate(TYPE_RUN, true);
+        walk.watch.start(remaining, clock.walkTime(remaining));
+    }
+    else if (walk.goal.getExactDist(anchor) > GoalStep)
+    {
+        walk.goal = anchor;
+        walk.watch.follow(pointOf(own), remaining);
+    }
+
+    WatchRules rules = rulesOf();
+    rules.maxRecoveries = std::min(rules.maxRecoveries, ShortRecoveries);
+
+    const uint32_t passed = now - walk.lookedAt;
+    walk.lookedAt = stamp(now);
+    walk.advice = std::max(walk.advice, walk.watch.update(pointOf(own), remaining, isHeld(bot) || bot.isCastingSpell() ? 0 : passed, rules));
+
+    if (walk.advice == WalkAdvice::GiveUp)
+    {
+        ++m_shortClosed;
+        walk.closedKeys[walk.nextClosed] = key;
+        walk.closedUntil[walk.nextClosed] = stamp(now + ShortClosed);
+        walk.nextClosed = static_cast<uint8_t>((walk.nextClosed + 1) % walk.closedKeys.size());
+        walk.key = 0;
+        return WalkStep::Blocked;
+    }
+
+    if (!mayOrder || isHeld(bot) || bot.isCastingSpell() || (walk.holdUntil != 0 && !isReached(now, walk.holdUntil)))
+        return WalkStep::Busy;
+
+    const WalkAdvice advice = walk.advice;
+    walk.advice = WalkAdvice::GoOn;
+    walk.holdUntil = 0;
+    switch (advice)
+    {
+        case WalkAdvice::Steer:
+        case WalkAdvice::Avoid:
+        {
+            ++m_steered;
+            stepAside(bot, place, advice == WalkAdvice::Steer ? SideStep : SideStep * 2.0f, moveId);
+            walk.holdUntil = stamp(now + (advice == WalkAdvice::Steer ? SideTime : SideTime * 2));
+            return WalkStep::Busy;
+        }
+        case WalkAdvice::Retreat:
+        {
+            ++m_retreated;
+            NavPoint const& safe = walk.watch.getSafePlace();
+            walkToward(bot, LocationVector(safe.x, safe.y, safe.z, 0.0f), moveId);
+            walk.holdUntil = stamp(now + RetreatTime / 2);
+            return WalkStep::Busy;
+        }
+        default:
+            break;
+    }
+
+    // No path, but it sees it at its own height: a map without navigation tiles, or a hole in
+    // them. Everything else waits for the watch.
+    if (!walkToward(bot, place, moveId) && remaining < ShortStraight && std::fabs(own.z - place.z) < GateHeight / 2.0f
+        && bot.IsWithinLOS(LocationVector(place.x, place.y, place.z + 1.5f, 0.0f)))
+    {
+        moveStraight(bot, place, moveId);
+    }
+
+    return WalkStep::Busy;
+}
+
 WalkTotals BotWalk::getTotals() const
 {
     WalkTotals totals;
@@ -735,6 +857,7 @@ WalkTotals BotWalk::getTotals() const
     totals.standing = m_standing.load();
     totals.circling = m_circling.load();
     totals.tooLong = m_tooLong.load();
+    totals.shortClosed = m_shortClosed.load();
     totals.expectedSeconds = m_expectedSeconds.load();
     totals.actualSeconds = m_actualSeconds.load();
     totals.searches = m_searches.load();

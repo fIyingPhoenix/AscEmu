@@ -192,21 +192,19 @@ namespace
         return std::max<uint32_t>(value, 1);
     }
 
-    /// asks for the way to a place in front of the target
-    void walkTo(Player& bot, BotState& state, LocationVector const& target, float stopBefore)
+    /// on the way to a place in front of the target. False: there is no way to it
+    bool walkTo(Player& bot, BotState& state, LocationVector const& target, float stopBefore)
     {
-        state.moveTimer = 1000;
-
         const LocationVector own = bot.GetPosition();
         const float distance = distance2d(own, target);
         if (distance < 0.1f)
-            return;
+            return true;
 
         // on the side the bot comes from
         const float keep = std::min(stopBefore, distance);
         const float x = target.x + (own.x - target.x) / distance * keep;
         const float y = target.y + (own.y - target.y) / distance * keep;
-        bot.getMovementManager()->movePoint(MoveIdProfession, x, y, target.z, true);
+        return sBotWalk.approach(bot, state.shortWalk, BotWalk::keyOf(target), LocationVector(x, y, target.z, 0.0f), MoveIdProfession, bot.movespline->Finalized()) != WalkStep::Blocked;
     }
 }
 
@@ -1143,13 +1141,17 @@ bool BotProfession::gatherStep(Player& bot, BotState& state)
                     return true;
                 }
 
-                // once, and again when the bot has come to a stop on the way
-                if (state.moveTimer == 0 && (!profession.walking || bot.movespline->Finalized()))
-                {
-                    profession.walking = true;
-                    walkTo(bot, state, profession.targetPos, StopBefore);
-                }
-                return true;
+                // what it did before is broken off once
+                if (!profession.walking && !bot.movespline->Finalized())
+                    bot.stopMoving();
+
+                profession.walking = true;
+                if (walkTo(bot, state, profession.targetPos, StopBefore))
+                    return true;
+
+                // no way to it
+                resetGather(profession, true);
+                return false;
             }
 
             case GatherStage::Casting:
@@ -1535,9 +1537,8 @@ bool BotProfession::craftStep(Player& bot, BotState& state)
     {
         if (distance2d(bot.GetPosition(), profession.focusPos) > FocusReach)
         {
-            if (state.moveTimer == 0 && bot.movespline->Finalized())
-                walkTo(bot, state, profession.focusPos, 2.0f);
-
+            // (no way to it: the limits of this stage end it)
+            walkTo(bot, state, profession.focusPos, 2.0f);
             return true;
         }
 

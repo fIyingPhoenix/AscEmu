@@ -585,15 +585,13 @@ bool BotAuction::walkTo(Player& bot, BotState& state, LocationVector const& targ
         state.sitting = false;
     }
 
-    if (!bot.movespline->Finalized() || state.moveTimer != 0 || bot.isCastingSpell())
-        return false;
-
-    state.moveTimer = 1000;
-
     // in front of it, on the side the bot comes from
     const float x = target.x + (own.x - target.x) / distance * 2.0f;
     const float y = target.y + (own.y - target.y) / distance * 2.0f;
-    bot.getMovementManager()->movePoint(MoveIdAuction, x, y, target.z, true);
+
+    // no way to it: the visit ends here
+    if (sBotWalk.approach(bot, state.shortWalk, BotWalk::keyOf(target), LocationVector(x, y, target.z, 0.0f), MoveIdAuction, bot.movespline->Finalized()) == WalkStep::Blocked)
+        state.auction.stageUntil = Util::getMSTime();
     return false;
 }
 

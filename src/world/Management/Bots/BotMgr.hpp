@@ -182,6 +182,7 @@ namespace Bots
 
         // the way on foot, see BotWalk.hpp
         WalkState walk;
+        ShortWalk shortWalk;                // ... to what it fights, loots, gathers or follows
 
         // class play, see BotCombat.hpp
         SpellBook book;                     // the spells of the bot by what they do
@@ -711,7 +712,7 @@ private:
     void fightClassPlay(Player& bot, Bots::BotState& state, Unit& victim);
     void updateCombatRole(Player& bot, Bots::BotState& state);
     void wander(Player& bot, Bots::BotState& state);
-    void moveNear(Player& bot, Bots::BotState& state, Unit const& target, float distance);
+    bool moveNear(Player& bot, Bots::BotState& state, Unit const& target, float distance);
 
     mutable std::recursive_mutex m_mutex;       // the records. World thread and GM commands.
     mutable std::mutex m_sessionMutex;          // Record::session. Nothing else is locked while it is held.

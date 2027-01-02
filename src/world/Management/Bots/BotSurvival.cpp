@@ -777,13 +777,8 @@ void BotSurvival::useAbilities(Player& bot, BotState& state, Unit& victim)
     }
 }
 
-// Alone, in the open, hurt badly and the enemy far from dead: a player turns and runs. In a
-// group the healer is the answer, and in a dungeon one that runs brings more.
-bool BotSurvival::shouldFlee(Player& bot, BotState& state, Unit* victim) const
+bool BotSurvival::mayRun(Player& bot)
 {
-    if (!worldConfig.bots.survivalFlee || bot.getHealthPct() >= worldConfig.bots.survivalFleeHealthPercent || !isReached(Util::getMSTime(), state.survival.fleeAgainAt))
-        return false;
-
     WorldMap* map = bot.getWorldMap();
     if (bot.getGroup() != nullptr || map == nullptr || map->getBaseMap() == nullptr || !map->getBaseMap()->isWorldMap())
         return false;
@@ -791,7 +786,28 @@ bool BotSurvival::shouldFlee(Player& bot, BotState& state, Unit* victim) const
     if (bot.isOnTaxi() || bot.isOnVehicle() || bot.GetTransport() != nullptr)
         return false;
 
-    if (bot.hasUnitStateFlag(UNIT_STATE_ROOTED | UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING))
+    return !bot.hasUnitStateFlag(UNIT_STATE_ROOTED | UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING);
+}
+
+void BotSurvival::runFromUnreachable(Player& bot, BotState& state)
+{
+    if (!m_isBuilt || !worldConfig.bots.survivalEnabled || !worldConfig.bots.survivalFlee || state.survival.fleeUntil != 0 || !mayRun(bot))
+        return;
+
+    const uint32_t now = Util::getMSTime();
+    state.survival.fleeUntil = stamp(now + worldConfig.bots.survivalFleeSeconds * 1000);
+    state.survival.fleeStepAt = 0;
+    ++m_flees;
+}
+
+// Alone, in the open, hurt badly and the enemy far from dead: a player turns and runs. In a
+// group the healer is the answer, and in a dungeon one that runs brings more.
+bool BotSurvival::shouldFlee(Player& bot, BotState& state, Unit* victim) const
+{
+    if (!worldConfig.bots.survivalFlee || bot.getHealthPct() >= worldConfig.bots.survivalFleeHealthPercent || !isReached(Util::getMSTime(), state.survival.fleeAgainAt))
+        return false;
+
+    if (!mayRun(bot))
         return false;
 
     thread_local std::vector<Creature*> s_attackers;
@@ -879,7 +895,8 @@ void BotSurvival::fleeOn(Player& bot, SurvivalState& survival) const
         return;
     }
 
-    bot.getMovementManager()->movePoint(MoveIdFlee, best.x, best.y, best.z, true);
+    if (!BotWalk::walkToward(bot, best, MoveIdFlee))
+        survival.fleeUntil = stamp(now);
 }
 
 bool BotSurvival::step(Player& bot, BotState& state)

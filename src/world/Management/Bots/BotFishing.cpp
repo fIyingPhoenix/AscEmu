@@ -269,7 +269,8 @@ bool BotFishing::begin(Player& bot, BotState& state)
     fishing.castsLeft = worldConfig.bots.fishingCastsMin + Util::getRandomUInt(worldConfig.bots.fishingCastsMax - worldConfig.bots.fishingCastsMin);
 
     sBotMgr.setSitting(bot, state, false);
-    bot.getMovementManager()->movePoint(MoveIdFishing, fishing.shore.x, fishing.shore.y, fishing.shore.z, true);
+    if (!bot.movespline->Finalized())
+        bot.stopMoving();
     return true;
 }
 
@@ -325,10 +326,19 @@ bool BotFishing::step(Player& bot, BotState& state, bool mayStart)
     {
         case FishingStage::ToWater:
         {
+            if (bot.GetPosition().getExactDist2dSq(fishing.shore) > ShoreReach * ShoreReach)
+            {
+                if (sBotWalk.approach(bot, state.shortWalk, BotWalk::keyOf(fishing.shore), fishing.shore, MoveIdFishing, bot.movespline->Finalized()) != WalkStep::Blocked)
+                    return true;
+
+                end(bot, state);
+                return false;
+            }
+
             if (!bot.movespline->Finalized())
                 return true;
 
-            if (bot.GetPosition().getExactDist2dSq(fishing.shore) > ShoreReach * ShoreReach || !takePole(bot, fishing))
+            if (!takePole(bot, fishing))
             {
                 end(bot, state);
                 return false;

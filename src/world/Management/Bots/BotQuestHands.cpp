@@ -253,12 +253,11 @@ bool BotQuest::useHands(Player& bot, BotState& state, uint32_t now)
                 return true;
             }
 
-            if (state.moveTimer == 0 && bot.movespline->Finalized())
-            {
-                state.moveTimer = 1000;
-                bot.getMovementManager()->movePoint(MoveIdHands, place.x, place.y, place.z, true);
-            }
-            return true;
+            if (sBotWalk.approach(bot, state.shortWalk, hands.guid, place, MoveIdHands, bot.movespline->Finalized()) != WalkStep::Blocked)
+                return true;
+
+            letGo(hands, now);
+            return false;
         }
         case HandStage::Using:
         {

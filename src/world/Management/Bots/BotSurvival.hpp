@@ -103,6 +103,9 @@ namespace Bots
         /// nothing else is done in this step.
         bool step(Player& bot, BotState& state);
 
+        /// Something hits the bot that it has no way to: away from it, when it is alone.
+        void runFromUnreachable(Player& bot, BotState& state);
+
         /// A bot that is seen for the first time in this server run has a few potions of its level.
         void giveStartItems(Player& bot);
 
@@ -142,6 +145,7 @@ namespace Bots
 
         void breakControl(Player& bot, SurvivalState& survival);
         void useAbilities(Player& bot, BotState& state, Unit& victim);
+        [[nodiscard]] static bool mayRun(Player& bot);
         bool shouldFlee(Player& bot, BotState& state, Unit* victim) const;
         void fleeOn(Player& bot, SurvivalState& survival) const;
 

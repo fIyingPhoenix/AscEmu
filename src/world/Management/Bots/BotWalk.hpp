@@ -9,6 +9,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "BotRoutes.hpp"
 #include "Utilities/LocationVector.hpp"
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -81,6 +82,21 @@ namespace Bots
         uint32_t rideAt = 0;            // it came to the elevator
     };
 
+    /// A short walk: to a victim, a corpse, a plant, the one it follows. Watched like a long one,
+    /// but what is given up is the thing it walks to and not the place.
+    struct ShortWalk
+    {
+        uint64_t key = 0;               // what it walks to
+        LocationVector goal;            // where that was at the last look
+        ProgressWatch watch;
+        WalkAdvice advice = WalkAdvice::GoOn;       // not followed yet
+        uint32_t lookedAt = 0;
+        uint32_t holdUntil = 0;         // it makes a step to the side or back: no other order before
+        std::array<uint64_t, 8> closedKeys{};
+        std::array<uint32_t, 8> closedUntil{};
+        uint8_t nextClosed = 0;
+    };
+
     struct WalkTotals
     {
         uint64_t routes = 0;            // ways that were looked for and found
@@ -95,6 +111,7 @@ namespace Bots
         uint64_t standing = 0;          // given up: it did not move
         uint64_t circling = 0;          // ... it walked around at the same places
         uint64_t tooLong = 0;           // ... it took much longer than it should
+        uint64_t shortClosed = 0;       // short walks given up
         uint64_t expectedSeconds = 0;   // of the walks that arrived
         uint64_t actualSeconds = 0;
         uint64_t searches = 0;
@@ -129,6 +146,15 @@ namespace Bots
 
         [[nodiscard]] static std::string_view nameOf(WalkFailure failure);
 
+        /// One step of a short walk. `key` names what the bot walks to (a guid, or keyOf a place).
+        /// Called at every decision, also while the bot moves, else nothing is watched. An order is
+        /// given only when `mayOrder`. Blocked: no way there, it is left alone for a while.
+        /// `goal`: where it is, when `place` is only a place next to it.
+        WalkStep approach(Player& bot, ShortWalk& walk, uint64_t key, LocationVector const& place, uint32_t moveId, bool mayOrder, LocationVector const* goal = nullptr);
+
+        [[nodiscard]] static bool isClosed(ShortWalk const& walk, uint64_t key);
+        [[nodiscard]] static uint64_t keyOf(LocationVector const& place);
+
         /// One stretch straight to a place, around what is in the way. False: the path
         /// finder knows no way there, the bot has no new order.
         static bool walkToward(Player& bot, LocationVector const& place, uint32_t moveId);
@@ -156,6 +182,7 @@ namespace Bots
         std::atomic<uint64_t> m_standing = 0;
         std::atomic<uint64_t> m_circling = 0;
         std::atomic<uint64_t> m_tooLong = 0;
+        std::atomic<uint64_t> m_shortClosed = 0;
         std::atomic<uint64_t> m_expectedSeconds = 0;
         std::atomic<uint64_t> m_actualSeconds = 0;
         std::atomic<uint64_t> m_searches = 0;

@@ -918,8 +918,7 @@ bool BotFood::shareStep(Player& bot, BotState& state)
     // the few steps to it, as for a trade
     if (bot.CalcDistance(taker) > TradeRange)
     {
-        if (bot.movespline->Finalized() && !bot.isCastingSpell())
-            bot.getMovementManager()->movePoint(MoveIdShare, taker->GetPositionX(), taker->GetPositionY(), taker->GetPositionZ(), true);
+        sBotWalk.approach(bot, state.shortWalk, taker->getGuid(), taker->GetPosition(), MoveIdShare, bot.movespline->Finalized());
         return true;
     }
 

@@ -530,10 +530,9 @@ namespace
     // ... and walks behind it, the bots next to each other and not on one spot.
     void moveBehind(Player& bot, BotState& state, Player& anchor, float distance)
     {
-        if (state.moveTimer != 0)
-            return;
-
-        state.moveTimer = 1000;
+        const bool mayOrder = state.moveTimer == 0;
+        if (mayOrder)
+            state.moveTimer = 1000;
 
         float dirX = 0.0f;
         float dirY = 0.0f;
@@ -543,7 +542,9 @@ namespace
         const float turnedX = dirX * std::cos(turn) - dirY * std::sin(turn);
         const float turnedY = dirX * std::sin(turn) + dirY * std::cos(turn);
 
-        bot.getMovementManager()->movePoint(MoveIdChase, anchor.GetPositionX() + turnedX * distance, anchor.GetPositionY() + turnedY * distance, anchor.GetPositionZ(), true);
+        const LocationVector place(anchor.GetPositionX() + turnedX * distance, anchor.GetPositionY() + turnedY * distance, anchor.GetPositionZ(), 0.0f);
+        const LocationVector there = anchor.GetPosition();
+        sBotWalk.approach(bot, state.shortWalk, anchor.getGuid(), place, MoveIdChase, mayOrder, &there);
     }
 }
 
@@ -1532,9 +1533,9 @@ void BotMgr::update(uint32_t diff)
                 totals.walk.routes, totals.walk.noWay, totals.walk.rides, totals.walk.planMicroseconds / std::max<uint64_t>(1, totals.walk.searches), totals.walk.slowestPlan);
 
         if (m_realistic)
-            sLogger.info("TestBots : walks: begun {}, arrived {} in {} s (expected {} s) | did not get ahead: to the side {}, way again {}, other way {}, back {} | given up: stood {}, walked around {}, took too long {} | flight masters learned {}",
+            sLogger.info("TestBots : walks: begun {}, arrived {} in {} s (expected {} s) | did not get ahead: to the side {}, way again {}, other way {}, back {} | given up: stood {}, walked around {}, took too long {}, short walks {} | flight masters learned {}",
                 totals.walk.walks, totals.walk.arrived, totals.walk.actualSeconds, totals.walk.expectedSeconds, totals.walk.steered, totals.walk.replanned, totals.walk.avoided, totals.walk.retreated,
-                totals.walk.standing, totals.walk.circling, totals.walk.tooLong, totals.learnedFlights);
+                totals.walk.standing, totals.walk.circling, totals.walk.tooLong, totals.walk.shortClosed, totals.learnedFlights);
 
         if (m_realistic && worldConfig.bots.auctionEnabled)
             sLogger.info("TestBots : auction house: auctions posted {}, auctions bought {}, mails taken {}", totals.auctionsPosted, totals.auctionsBought, totals.mailsTaken);
@@ -2728,6 +2729,14 @@ bool BotMgr::grindStep(Player& bot, BotState& state, bool searchNew, bool elites
     }
     else if (victim != nullptr && (!bot.isValidAttackableTarget(victim) || bot.CalcDistance(victim) > worldConfig.bots.leashRange))
     {
+        victim = nullptr;
+    }
+    else if (victim != nullptr && BotWalk::isClosed(state.shortWalk, victim->getGuid()))
+    {
+        // It did not get to it: on a ledge, behind a fence. What can hit the bot from there is
+        // run from when it is alone, else it goes on with something else.
+        if (victim->isInCombat() && victim->getTargetGuid() == bot.getGuid())
+            sBotSurvival.runFromUnreachable(bot, state);
         victim = nullptr;
     }
 
@@ -4264,6 +4273,9 @@ Unit* BotMgr::findGroupTarget(Player& bot, BotState const& state) const
 
     for (Creature* creature : s_fighting)
     {
+        if (creature != nullptr && BotWalk::isClosed(state.shortWalk, creature->getGuid()))
+            continue;
+
         if (creature == nullptr || !creature->IsInWorld() || !creature->isAlive() || creature->isPet() || !creature->isInCombat())
             continue;
 
@@ -4786,11 +4798,9 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         // behind a wall. The look above stops the walk as soon as the group is not together.
         state.leadWalking = true;
         state.timeKind = state.restedNext ? TimeWalkBack : TimeWalk;
-        if (bot.movespline->Finalized() && !bot.isCastingSpell())
-        {
-            const LocationVector there = walkTo->GetPosition();
-            bot.getMovementManager()->movePoint(MoveIdTravel, there.x, there.y, there.z, true);
-        }
+        // (given up: the next look takes another one)
+        if (sBotWalk.approach(bot, state.shortWalk, walkTo->getGuid(), walkTo->GetPosition(), MoveIdTravel, bot.movespline->Finalized()) == WalkStep::Blocked)
+            state.walkTimer = WalkLimit;
         return;
     }
 
@@ -5342,11 +5352,10 @@ bool BotMgr::walkRoute(Player& bot, BotState& state, Bots::DungeonRoute const& r
     }
 
     // on the way a player would walk
-    if (bot.movespline->Finalized() && !bot.isCastingSpell())
-    {
-        Bots::RoutePoint const& point = route.points[next];
-        bot.getMovementManager()->movePoint(MoveIdTravel, point.x, point.y, point.z, true);
-    }
+    // (the limits above leave the place out when it does not get there)
+    Bots::RoutePoint const& point = route.points[next];
+    const LocationVector place(point.x, point.y, point.z, 0.0f);
+    sBotWalk.approach(bot, state.shortWalk, BotWalk::keyOf(place), place, MoveIdTravel, bot.movespline->Finalized());
 
     return true;
 }
@@ -5787,8 +5796,7 @@ bool BotMgr::leaveGround(Player& bot, BotState& state)
 
         // (the fight does not call it back in at once)
         state.moveTimer = 1500;
-        bot.getMovementManager()->movePoint(MoveIdChase, x, y, ground, true);
-        return true;
+        return BotWalk::walkToward(bot, LocationVector(x, y, ground, 0.0f), MoveIdChase);
     }
 
     return false;
@@ -6378,8 +6386,7 @@ bool BotMgr::retreatToRest(Player& bot, BotState& state, uint32_t thinkTime)
 
         state.retreatTimer += std::max<uint32_t>(thinkTime, 1);
         setSitting(bot, state, false);
-        if (bot.movespline->Finalized() && !bot.isCastingSpell())
-            bot.getMovementManager()->movePoint(MoveIdTravel, crumb.x, crumb.y, crumb.z, true);
+        sBotWalk.approach(bot, state.shortWalk, BotWalk::keyOf(crumb), crumb, MoveIdTravel, bot.movespline->Finalized());
         return true;
     }
 
@@ -7012,7 +7019,9 @@ Unit* BotMgr::findTarget(Player& bot, bool onlyAttackers, bool elitesToo) const
     QuestState const* quests = Bots::questTargetsOf(bot);
 
     // what its recipes ask for, see BotProfession.hpp
-    BotState* ownState = !onlyAttackers && bot.getSession() != nullptr ? bot.getSession()->getBotState() : nullptr;
+    BotState* anyState = bot.getSession() != nullptr ? bot.getSession()->getBotState() : nullptr;
+    Bots::ShortWalk const* ownWalk = anyState != nullptr ? &anyState->shortWalk : nullptr;
+    BotState* ownState = onlyAttackers ? nullptr : anyState;
     ProfessionState const* professions = nullptr;
     if (ownState != nullptr)
     {
@@ -7023,6 +7032,10 @@ Unit* BotMgr::findTarget(Player& bot, bool onlyAttackers, bool elitesToo) const
     for (Creature* creature : s_creatures)
     {
         if (creature == nullptr || !creature->IsInWorld() || !creature->isAlive() || creature->isPet())
+            continue;
+
+        // no way to it a moment ago
+        if (ownWalk != nullptr && BotWalk::isClosed(*ownWalk, creature->getGuid()))
             continue;
 
         const bool attacksBot = creature->getTargetGuid() == ownGuid && creature->isInCombat();
@@ -7125,13 +7138,9 @@ Unit* BotMgr::findTarget(Player& bot, bool onlyAttackers, bool elitesToo) const
     return avoided;
 }
 
-void BotMgr::moveNear(Player& bot, BotState& state, Unit const& target, float distance)
+// false: there is no way to it, it is left alone for a while.
+bool BotMgr::moveNear(Player& bot, BotState& state, Unit const& target, float distance)
 {
-    if (state.moveTimer != 0)
-        return;
-
-    state.moveTimer = 1000;
-
     const LocationVector own = bot.GetPosition();
     const LocationVector there = target.GetPosition();
 
@@ -7139,13 +7148,18 @@ void BotMgr::moveNear(Player& bot, BotState& state, Unit const& target, float di
     float dirY = own.y - there.y;
     const float length = std::sqrt(dirX * dirX + dirY * dirY);
     if (length < 0.1f)
-        return;
+        return true;
 
     dirX /= length;
     dirY /= length;
 
+    const bool mayOrder = state.moveTimer == 0;
+    if (mayOrder)
+        state.moveTimer = 1000;
+
     const float stopAt = std::min(distance, length);
-    bot.getMovementManager()->movePoint(MoveIdChase, there.x + dirX * stopAt, there.y + dirY * stopAt, there.z, true);
+    const LocationVector place(there.x + dirX * stopAt, there.y + dirY * stopAt, there.z, 0.0f);
+    return sBotWalk.approach(bot, state.shortWalk, target.getGuid(), place, MoveIdChase, mayOrder, &there) != WalkStep::Blocked;
 }
 
 void BotMgr::fight(Player& bot, BotState& state, Unit& victim)
@@ -7211,7 +7225,7 @@ void BotMgr::fight(Player& bot, BotState& state, Unit& victim)
     if (fromRange)
     {
         if (distance > worldConfig.bots.casterRange + 5.0f || !bot.IsWithinLOSInMap(&victim))
-            moveNear(bot, state, victim, worldConfig.bots.casterRange - 5.0f);
+            moveNear(bot, state, victim, bot.IsWithinLOSInMap(&victim) ? worldConfig.bots.casterRange - 5.0f : 1.5f);
     }
     else if (!bot.canReachWithAttack(&victim))
     {
@@ -7276,8 +7290,9 @@ void BotMgr::fightClassPlay(Player& bot, BotState& state, Unit& victim)
             // on its way, or there and the pack is still coming
             if (left >= 4.0f)
             {
-                if (bot.movespline->Finalized())
-                    bot.getMovementManager()->movePoint(MoveIdChase, state.pullFrom.x, state.pullFrom.y, state.pullFrom.z, true);
+                // (no way back to it: the fight is here)
+                if (sBotWalk.approach(bot, state.shortWalk, BotWalk::keyOf(state.pullFrom), state.pullFrom, MoveIdChase, bot.movespline->Finalized()) == WalkStep::Blocked)
+                    state.pullBackUntil = 0;
             }
             else if (!bot.isInFront(&victim))
             {
@@ -7472,7 +7487,7 @@ void BotMgr::fightClassPlay(Player& bot, BotState& state, Unit& victim)
     if (fromRange)
     {
         if (distance > worldConfig.bots.casterRange + 5.0f || !bot.IsWithinLOSInMap(&victim))
-            moveNear(bot, state, victim, worldConfig.bots.casterRange - 5.0f);
+            moveNear(bot, state, victim, bot.IsWithinLOSInMap(&victim) ? worldConfig.bots.casterRange - 5.0f : 1.5f);
     }
     else if (!bot.canReachWithAttack(&victim))
     {
@@ -7489,7 +7504,7 @@ void BotMgr::fightClassPlay(Player& bot, BotState& state, Unit& victim)
         const LocationVector there = victim.GetPosition();
         const float reach = std::max(1.0f, victim.getCombatReach() * 0.8f);
         const float angle = victim.GetOrientation() + 3.1415927f;
-        bot.getMovementManager()->movePoint(MoveIdChase, there.x + std::cos(angle) * reach, there.y + std::sin(angle) * reach, there.z, true);
+        BotWalk::walkToward(bot, LocationVector(there.x + std::cos(angle) * reach, there.y + std::sin(angle) * reach, there.z, 0.0f), MoveIdChase);
     }
 }
 
@@ -7643,8 +7658,12 @@ bool BotMgr::tryLoot(Player& bot, BotState& state)
 
     if (bot.CalcDistance(corpse) > 4.5f)
     {
-        moveNear(bot, state, *corpse, 1.5f);
-        return true;
+        if (moveNear(bot, state, *corpse, 1.5f))
+            return true;
+
+        // no way to it
+        state.lootGuid = 0;
+        return false;
     }
 
     WorldSession* session = bot.getSession();
@@ -7735,6 +7754,6 @@ void BotMgr::wander(Player& bot, BotState& state)
     if (ground < -5000.0f || std::fabs(ground - own.z) > 6.0f)
         return;
 
-    bot.getMovementManager()->movePoint(MoveIdWander, destination.x, destination.y, ground, true);
-    ++m_walks;
+    if (BotWalk::walkToward(bot, LocationVector(destination.x, destination.y, ground, 0.0f), MoveIdWander))
+        ++m_walks;
 }

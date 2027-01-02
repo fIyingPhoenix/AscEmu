@@ -158,6 +158,10 @@ namespace Bots
         /// The way was looked for again: what is left may be more now. What was tried stays counted.
         void restart(float remaining);
 
+        /// The goal itself has moved: what is left is measured anew. A bot that runs after it gets
+        /// ahead, also when it does not come nearer. One that stands does not.
+        void follow(NavPoint const& own, float remaining);
+
         /// One look. `elapsed`: ms since the last one in which the bot walked (no fight, no rest).
         WalkAdvice update(NavPoint const& own, float remaining, uint32_t elapsed, WatchRules const& rules);
 
