@@ -602,6 +602,20 @@ bool BotQuest::resolveGoals(QuestPlan& plan, Giver const& giver, Sources const& 
             continue;
         }
 
+        // nobody to kill: somebody to talk to
+        if (isTalker(entry, giver, creatures))
+        {
+            Goal goal;
+            goal.kind = GoalKind::Cast;
+            goal.index = i;
+            goal.id = entry;
+            goal.count = quest.required_mob_or_go_count[i];
+            goal.isTalk = true;
+            if (!addPlaceGoal(plan, goal, giver, creatures, entries))
+                return false;
+            continue;
+        }
+
         if (const auto itr = sources.credits.find(entry); itr != sources.credits.end())
             entries.insert(entries.end(), itr->second.begin(), itr->second.end());
 

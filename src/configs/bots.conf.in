@@ -671,9 +671,9 @@
 #
 #    The bots do the quests that ask them to kill creatures, to collect what
 #    creatures drop or what lies in chests and plants, to use an object, to
-#    use an item, a spell or an emote on a creature, to walk into an area or
-#    to bring word from one npc to another, with a giver that stands on a
-#    continent. They leave out quests for a group, dungeons, raids, pvp,
+#    use an item, a spell or an emote on a creature, to talk to somebody, to
+#    walk into an area or to bring word from one npc to another, with a giver
+#    that stands on a continent. They leave out quests for a group, dungeons, raids, pvp,
 #    holidays, repeatable and timed quests, and quests that need a script or
 #    a key. The server writes to its log how many quests of the world
 #    database the bots can do, when the first bots start.

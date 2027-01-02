@@ -277,8 +277,10 @@ void BotDungeonEvent::queueUse(Player& bot, uint32_t entry, LocationVector const
                 continue;
 
             BotState* state = player->getSession() != nullptr ? player->getSession()->getBotState() : nullptr;
-            if (!talk(*player, *creature) || state == nullptr)
+            if (!talkTo(*player, *creature) || state == nullptr)
                 return;
+
+            m_talked.fetch_add(1, std::memory_order_relaxed);
 
             // the next looks see whether it sets out
             DungeonEventState& event = state->dungeonEvent;
@@ -304,8 +306,7 @@ void BotDungeonEvent::press(Player& bot, GameObject& object)
     m_pressed.fetch_add(1, std::memory_order_relaxed);
 }
 
-// The first thing that can be said, until the creature has nothing more to hear. False: it had nothing to choose.
-bool BotDungeonEvent::talk(Player& bot, Creature& creature)
+bool Bots::talkTo(Player& bot, Creature& creature)
 {
     GossipScript* script = GossipScript::getInterface(&creature);
     if (script == nullptr)
@@ -329,9 +330,6 @@ bool BotDungeonEvent::talk(Player& bot, Creature& creature)
         if (!creature.IsInWorld() || !bot.IsInWorld() || !creature.isAlive() || creature.isInCombat())
             break;
     }
-
-    if (hasChosen)
-        m_talked.fetch_add(1, std::memory_order_relaxed);
 
     return hasChosen;
 }

@@ -41,6 +41,7 @@ struct QuestProperties;
 // - use a game object that the quest counts
 // - use an item the giver handed out, a spell of its own or an emote on a creature the quest
 //   names
+// - talk to a friendly creature the quest counts, when a script answers there
 // - walk into an area (an area trigger of the quest)
 // - bring word from one npc to another: no objective, who gives and who takes the quest differ
 // The giver and the taker are creatures or game objects that stand on a continent, and what
@@ -95,6 +96,7 @@ namespace Bots
         uint32_t spell = 0;             // 0: what opens the lock
         uint32_t item = 0;              // the spell belongs to this item
         uint32_t emote = 0;             // an emote in place of a spell
+        bool isTalk = false;            // a talk in place of a spell
         uint32_t until = 0;             // the stage is given up
         uint32_t usedAt = 0;
         uint32_t nextAt = 0;            // the next look for something to use
@@ -208,6 +210,7 @@ namespace Bots
             uint32_t spell = 0;         // Cast: the spell
             uint32_t item = 0;          // ... and the item it belongs to, 0: the bot knows it
             uint32_t emote = 0;         // Cast: an emote in place of a spell
+            bool isTalk = false;        // Cast: a talk in place of a spell
         };
 
         /// a quest a bot can do
@@ -292,6 +295,7 @@ namespace Bots
         void findOpenSpells();
         [[nodiscard]] uint32_t openSpellFor(GameObjectProperties const& properties, bool& isOpen) const;
         [[nodiscard]] bool canUseObject(uint32_t entry) const;
+        [[nodiscard]] static bool isTalker(uint32_t entry, Giver const& giver, std::vector<SpawnRef> const& creatures);
         [[nodiscard]] bool isWayDangerous(Player const& bot, BotState const& state, LocationVector const& target) const;
         bool useHands(Player& bot, BotState& state, uint32_t now);
         bool reachFor(Player& bot, BotState& state, Goal const& goal, uint32_t now);

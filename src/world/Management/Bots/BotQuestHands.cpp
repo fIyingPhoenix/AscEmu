@@ -25,10 +25,12 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Objects/Item.hpp"
 #include "Objects/ItemDefines.hpp"
 #include "Objects/Units/Creatures/Creature.h"
+#include "Objects/Units/Creatures/CreatureDefines.hpp"
 #include "Objects/Units/Players/Player.hpp"
 #include "Server/Script/CreatureAIScript.hpp"
 #include "Server/Script/GameObjectAIScript.hpp"
 #include "Server/Script/InstanceScript.hpp"
+#include "Server/Script/ScriptMgr.hpp"
 #include "Server/World.h"
 #include "Server/WorldConfig.h"
 #include "Server/WorldSession.h"
@@ -179,6 +181,23 @@ bool BotQuest::canUseObject(uint32_t entry) const
     return openSpellFor(*properties, isOpen) != 0 || isOpen;
 }
 
+// A friend of the side of the giver with something to say, and a script that hears the answer:
+// without one the talk changes nothing and the quest would never be done.
+bool BotQuest::isTalker(uint32_t entry, Giver const& giver, std::vector<SpawnRef> const& creatures)
+{
+    CreatureProperties const* properties = sMySQLStore.getCreatureProperties(entry);
+    if (properties == nullptr || (properties->NPCFLags & UNIT_NPC_FLAG_GOSSIP) == 0 || sScriptMgr.get_creature_gossip(entry) == nullptr)
+        return false;
+
+    for (SpawnRef const& spawn : BotWorld::spawnsOf(creatures, entry))
+    {
+        if (spawn.mapId == giver.mapId && (spawn.friendly & giver.teams) == giver.teams)
+            return true;
+    }
+
+    return false;
+}
+
 // The way leads past creatures that attack the bot and are much above its level. Looked at along
 // a straight line: what the roads make of it is close enough. The first and the last yards do
 // not count, the bot stands there or wants to be there.
@@ -306,7 +325,7 @@ bool BotQuest::reachFor(Player& bot, BotState& state, Goal const& goal, uint32_t
     if (goal.kind == GoalKind::Cast)
     {
         SpellInfo const* spell = goal.spell != 0 ? sSpellMgr.getSpellInfo(goal.spell) : nullptr;
-        if (spell == nullptr && goal.emote == 0)
+        if (spell == nullptr && goal.emote == 0 && !goal.isTalk)
             return false;
 
         // on nobody, or on the bot itself: where it stands
@@ -347,6 +366,7 @@ bool BotQuest::reachFor(Player& bot, BotState& state, Goal const& goal, uint32_t
     hands.spell = goal.spell;
     hands.item = goal.item;
     hands.emote = goal.emote;
+    hands.isTalk = goal.isTalk;
     hands.stage = HandStage::Walking;
     hands.until = now + WalkTime;
     return true;
@@ -362,6 +382,18 @@ void BotQuest::useTarget(Player& bot, BotState& state)
     hands.usedAt = Util::getMSTime();
     if (bot.isInCombat() || bot.isCastingSpell())
         return;
+
+    if (hands.isTalk)
+    {
+        Creature* creature = bot.getWorldMapCreature(hands.guid);
+        if (creature == nullptr || !creature->isAlive() || creature->isInCombat() || bot.CalcDistance(creature) > LootRange)
+            return;
+
+        // (a client tells the server that it has turned to somebody: the creature stops)
+        creature->pauseMovement(30000);
+        talkTo(bot, *creature);
+        return;
+    }
 
     // what the handler of the emote of a client does
     if (hands.emote != 0)

@@ -27,6 +27,10 @@ namespace Bots
     struct BotState;
     struct DungeonRoute;
 
+    /// As a task of the map: the bot talks to the creature and says the first thing it can, until
+    /// there is nothing more to say. False: it had nothing to choose.
+    bool talkTo(Player& bot, Creature& creature);
+
     /// part of the state of the one who goes first. Times are ms times, 0: none
     struct DungeonEventState
     {
@@ -75,7 +79,6 @@ namespace Bots
     private:
         void queueUse(Player& bot, uint32_t entry, LocationVector const& place, bool isObject);
         void press(Player& bot, GameObject& object);
-        bool talk(Player& bot, Creature& creature);
 
         std::atomic<uint64_t> m_pressed = 0;
         std::atomic<uint64_t> m_talked = 0;
