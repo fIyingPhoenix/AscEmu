@@ -230,7 +230,9 @@ WalkStep BotWalk::step(Player& bot, WalkState& walk, LocationVector const& targe
     const bool isPaused = walk.steppedAt == 0 || isReached(now, walk.steppedAt + PauseTime);
     walk.steppedAt = stamp(now);
 
-    if (!isSameGoal || !walk.isPlanned || isPaused)
+    // (put somewhere else on the map: the way begins there)
+    const bool isMoved = flatDistance(own, walk.mark) > StretchLength * 2.0f;
+    if (!isSameGoal || !walk.isPlanned || isPaused || isMoved)
     {
         const RoadReach reach = plan(bot, walk, target, now);
         if (reach != RoadReach::Yes)

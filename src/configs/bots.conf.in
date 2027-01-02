@@ -1085,3 +1085,41 @@
          Challenge             = "0"
          ChallengePlayers      = "0"
          ChallengeEveryMinutes = "10">
+
+################################################################################
+# BotUpkeep
+#
+#    RealMounts
+#        1: a bot has the riding skill and a mount of its race from the level
+#        on at which a player gets them, and casts the spell of the mount.
+#        Below that level it goes on foot. Only with Mounted = 1 (see
+#        BotBehaviour).
+#        0: every bot from level 20 on sits on a brown horse, as before.
+#        Default: 1
+#
+#    BuyBags
+#        1: in a town a bot puts on the bags it has looted and buys one for
+#        each bag slot that is still empty.
+#        Default: 1
+#
+#    BagMoneyPercent
+#        The most a bot spends on a bag, in percent of its money.
+#        Range 0 - 100. Default: 60
+#
+#    RepairBelowPercent
+#        A bot goes to a town when a piece of its equipment is below this
+#        durability and it can pay for a repair. 0: it only repairs when it is
+#        in a town anyway. Range 0 - 100. Default: 30
+#
+#    HearthBelowPercent
+#        ... and below this it uses its hearthstone for the way, when its home
+#        is on the same continent. Innkeepers in the towns it visits become
+#        its home. 0: no bot uses its hearthstone. Range 0 - 100. Default: 15
+#
+################################################################################
+
+<BotUpkeep RealMounts         = "1"
+           BuyBags            = "1"
+           BagMoneyPercent    = "60"
+           RepairBelowPercent = "30"
+           HearthBelowPercent = "15">

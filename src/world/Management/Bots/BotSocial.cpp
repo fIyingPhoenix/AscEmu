@@ -1333,6 +1333,10 @@ bool BotSocial::step(Player& bot, BotState& state, uint32_t thinkTime)
     // rides when the player rides
     sBotMgr.setMounted(bot, state, player->isMounted());
 
+    // (the spell of the mount ends when it walks)
+    if (player->isMounted() && bot.isCastingSpell())
+        return true;
+
     const float distance = bot.CalcDistance(player);
     if (distance > FarRange)
     {

@@ -104,6 +104,9 @@ namespace
     constexpr uint32_t MoveIdWander = 0xB072;
     constexpr uint32_t MoveIdTravel = 0xB073;
 
+    constexpr uint32_t HearthDelay = 2000;        // ms after the cast in which the teleport has to come
+    constexpr float HearthArrival = 200.0f;        // yards from its home within which a hearthstone has worked
+    constexpr float MountDistance = 80.0f;         // yards below which it is not worth to mount
     constexpr uint32_t MountDisplay = 2404;        // a brown horse
     constexpr uint32_t HearthstoneEntry = 6948;
     // better items a bot keeps in its backpack when it sells
@@ -715,6 +718,7 @@ uint32_t BotMgr::addBots(uint32_t count)
         {
             sBotFood.build();
             sBotSurvival.build();
+            sBotUpkeep.build();
             s_world.keepFoodVendors([](uint32_t entry, uint32_t& foodLevel, uint32_t& drinkLevel) { return sBotFood.isSoldBy(entry, foodLevel, drinkLevel); });
         }
 
@@ -1516,6 +1520,10 @@ void BotMgr::update(uint32_t diff)
             totals.bots, totals.inWorld, totals.kills, totals.casts, totals.lootedItems, totals.lootedCopper, totals.deaths, totals.walks,
             totals.flights, totals.transportRides, totals.portals, totals.teleportFallbacks, totals.finderJoins, totals.finderGroups, totals.finderDungeons, totals.finderCleared, totals.finderQueued);
 
+        if (m_realistic)
+            sLogger.info("TestBots : upkeep: mount spells {}, bags put on {}, trips for a repair {}, hearthstones {}",
+                totals.upkeep.mounted, totals.upkeep.bags, totals.upkeep.repairTrips, totals.upkeep.hearthstones);
+
         if (m_realistic && worldConfig.bots.roads)
             sLogger.info("TestBots : roads: ways found {}, no way {}, rides with an elevator {}, did not get ahead {}, given up {}",
                 totals.walk.routes, totals.walk.noWay, totals.walk.rides, totals.walk.stuck, totals.walk.givenUp);
@@ -1826,6 +1834,7 @@ Totals BotMgr::getTotals() const
     totals.duels = sBotDuel.getTotals();
     totals.walk = sBotWalk.getTotals();
     totals.fishCaught = sBotFishing.getCaught();
+    totals.upkeep = sBotUpkeep.getTotals();
 
     const ProfessionTotals profession = sBotProfession.getTotals();
     totals.nodesGathered = profession.gathered;
@@ -2086,6 +2095,7 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
 
         // its professions, with the skill and the recipes of its level
         sBotProfession.prepare(bot, state);
+        sBotUpkeep.prepare(bot, state);
 
         // logs in rested, whatever state it was saved in
         bot.setHealth(bot.getMaxHealth());
@@ -2795,7 +2805,29 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
 
     if (state.travelling)
     {
-        setMounted(bot, state, true);
+        if (state.upkeep.isHearthing)
+        {
+            const uint32_t now = Util::getMSTime();
+            const bool hasArrived = distance2d(bot.GetPosition(), state.travelTarget) <= HearthArrival;
+            if (bot.isCastingSpell())
+                state.upkeep.hearthCastAt = now;
+
+            // (the teleport comes a moment after the end of the cast)
+            if (!hasArrived && now - state.upkeep.hearthCastAt < HearthDelay)
+                return;
+
+            // Interrupted: it is still where it was. Not all the way home on foot, the next
+            // look at its equipment tries again or picks the nearest town.
+            state.upkeep.isHearthing = false;
+            if (!hasArrived)
+            {
+                state.travelling = false;
+                state.errand = 0;
+                return;
+            }
+        }
+
+        rideTo(bot, state, state.travelTarget);
 
         if (!travelStep(bot, state, state.travelTarget))
             return;
@@ -2860,8 +2892,9 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
             return;
         }
 
-        // with the money of what it sold: food and drink from a vendor here
+        // with the money of what it sold: food and drink from a vendor here, then a bag
         sBotFood.buyNear(bot, state);
+        sBotUpkeep.visitTown(bot);
 
         state.errand = 3;
         state.travelling = true;
@@ -2873,11 +2906,27 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
     {
         state.bagTimer = 30000;
 
-        // a full backpack (for food and drink it goes before that, see startFoodErrand())
-        if (usedBackpackSlots(bot) >= 12)
+        // full bags (for food and drink it goes before that, see startFoodErrand()), or broken equipment
+        const bool isBroken = BotUpkeep::needsRepair(bot);
+        if (isBroken || usedBackpackSlots(bot) >= 12)
         {
+            if (isBroken && sBotUpkeep.useHearthstone(bot))
+            {
+                sBotUpkeep.noteRepairTrip();
+                state.upkeep.isHearthing = true;
+                state.upkeep.hearthCastAt = Util::getMSTime();
+                state.errand = 1;
+                state.huntingGround = state.home;
+                state.travelling = true;
+                state.travelTarget = bot.getBindPosition();
+                return;
+            }
+
             if (TownSpot const* town = s_world.nearestTown(bot.GetMapId(), bot.GetPosition(), state.plan.teamBit, 2500.0f))
             {
+                if (isBroken)
+                    sBotUpkeep.noteRepairTrip();
+
                 state.errand = 1;
                 state.huntingGround = state.home;
                 state.travelling = true;
@@ -2981,8 +3030,12 @@ void BotMgr::updateMember(Player& bot, BotState& state, Player& leader)
 
     const float distance = bot.CalcDistance(&leader);
 
-    // rides when the leader rides
-    setMounted(bot, state, leader.isMounted() && distance > 8.0f);
+    // rides when the leader rides, and stays on the mount beside it
+    setMounted(bot, state, leader.isMounted() && (distance > 8.0f || state.mounted));
+
+    // (the spell of the mount ends when it walks)
+    if (bot.isCastingSpell())
+        return;
 
     if (distance > 250.0f)
     {
@@ -5909,7 +5962,7 @@ void BotMgr::goHome(Player& bot, BotState& state, uint32_t thinkTime)
         }
         case TravelStep::Walk:
         {
-            setMounted(bot, state, true);
+            rideTo(bot, state, state.travel.walkTarget);
             travelStep(bot, state, state.travel.walkTarget);
             break;
         }
@@ -6533,7 +6586,7 @@ bool BotMgr::foodTrip(Player& bot, BotState& state)
     if (grindStep(bot, state, false, false))
         return true;
 
-    setMounted(bot, state, true);
+    rideTo(bot, state, target);
     if (!travelStep(bot, state, target))
         return true;
 
@@ -6560,23 +6613,48 @@ bool BotMgr::foodTrip(Player& bot, BotState& state)
     return false;
 }
 
+// On the mount for a way that is long enough for it.
+void BotMgr::rideTo(Player& bot, BotState& state, LocationVector const& target)
+{
+    if (distance2d(bot.GetPosition(), target) >= MountDistance)
+        setMounted(bot, state, true);
+}
+
 void BotMgr::setMounted(Player& bot, BotState& state, bool mounted)
 {
+    const bool hasRealMount = worldConfig.bots.realMounts && sBotUpkeep.hasMounts();
+
+    // what the core has taken from it (indoors, in water), or a cast that was finished in the meantime
+    if (hasRealMount && !state.upkeep.hasPlainMount)
+        state.mounted = bot.isMounted();
+
     if (state.mounted == mounted || (mounted && !worldConfig.bots.mounted))
         return;
 
     if (mounted)
     {
-        if (bot.getLevel() < 20 || bot.isInCombat() || !onContinent(bot))
+        if (bot.isInCombat() || !onContinent(bot))
             return;
 
+        if (hasRealMount)
+        {
+            state.mounted = sBotUpkeep.mount(bot, state) == MountStep::Sits;
+            return;
+        }
+
+        if (bot.getLevel() < 20)
+            return;
+
+        state.upkeep.hasPlainMount = true;
         bot.mount(MountDisplay);
         bot.setSpeedRate(TYPE_RUN, bot.getLevel() >= 40 ? 2.0f : 1.6f, true);
     }
     else
     {
         bot.dismount();
-        bot.setSpeedRate(TYPE_RUN, bot.getSpeedRate(TYPE_RUN, false), true);
+        if (state.upkeep.hasPlainMount)
+            bot.setSpeedRate(TYPE_RUN, bot.getSpeedRate(TYPE_RUN, false), true);
+        state.upkeep.hasPlainMount = false;
     }
 
     state.mounted = mounted;
@@ -6611,13 +6689,28 @@ uint32_t BotMgr::usedBackpackSlots(Player& bot) const
         return 0;
 
     uint32_t used = 0;
+    uint32_t free = 0;
     for (int16_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
     {
         if (items->GetInventoryItem(slot) != nullptr)
             ++used;
     }
 
-    return used;
+    // as long as there is room in the other bags the backpack counts as that much emptier
+    for (int16_t bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+    {
+        Item const* bag = items->GetInventoryItem(bagSlot);
+        if (bag == nullptr || !bag->isContainer() || bag->getItemProperties() == nullptr)
+            continue;
+
+        for (uint32_t slot = 0; slot < bag->getItemProperties()->ContainerSlots; ++slot)
+        {
+            if (items->GetInventoryItem(bagSlot, static_cast<int16_t>(slot)) == nullptr)
+                ++free;
+        }
+    }
+
+    return used - std::min(used, free);
 }
 
 void BotMgr::sellAndRepair(Player& bot)
@@ -6643,11 +6736,29 @@ void BotMgr::sellAndRepair(Player& bot)
     // ... and some of the potions, scrolls and elixirs it may use (see BotSurvival.KeepStacks)
     uint32_t keptPotions = 0;
 
-    // everything else in the backpack but the hearthstone goes to the vendor
+    // everything else in the bags but the hearthstone goes to the vendor
+    thread_local std::vector<std::pair<int16_t, int16_t>> s_places;
+    s_places.clear();
     for (int16_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        s_places.emplace_back(static_cast<int16_t>(INVENTORY_SLOT_NOT_SET), slot);
+    for (int16_t bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
     {
-        Item* item = items->GetInventoryItem(slot);
+        Item const* bag = items->GetInventoryItem(bagSlot);
+        if (bag == nullptr || !bag->isContainer() || bag->getItemProperties() == nullptr)
+            continue;
+
+        for (uint32_t slot = 0; slot < bag->getItemProperties()->ContainerSlots; ++slot)
+            s_places.emplace_back(bagSlot, static_cast<int16_t>(slot));
+    }
+
+    for (auto const& [container, slot] : s_places)
+    {
+        Item* item = items->GetInventoryItem(container, slot);
         if (item == nullptr || item->getEntry() == HearthstoneEntry)
+            continue;
+
+        // a bag it can still put on
+        if (worldConfig.bots.buyBags && item->isContainer())
             continue;
 
         // what it shoots with
@@ -6686,8 +6797,12 @@ void BotMgr::sellAndRepair(Player& bot)
         if (price != 0)
             bot.modCoinage(price);
 
-        items->SafeFullRemoveItemFromSlot(INVENTORY_SLOT_NOT_SET, slot);
+        items->SafeFullRemoveItemFromSlot(container, slot);
     }
+
+    // the weapon first, should the money not do for everything
+    if (Item* weapon = items->GetInventoryItem(EQUIPMENT_SLOT_MAINHAND))
+        weapon->repairItem(&bot);
 
     for (int16_t slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
     {

@@ -669,6 +669,12 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.professionCraftsPerVisit = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotProfessions", "CraftsPerVisit", 5), 0, 50));
         bots.professionSecondaryPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotProfessions", "SecondaryPercent", 70), 0, 100));
 
+        bots.realMounts = file.getBoolDefault("BotUpkeep", "RealMounts", true);
+        bots.buyBags = file.getBoolDefault("BotUpkeep", "BuyBags", true);
+        bots.bagMoneyPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotUpkeep", "BagMoneyPercent", 60), 0, 100));
+        bots.repairBelowPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotUpkeep", "RepairBelowPercent", 30), 0, 100));
+        bots.hearthBelowPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotUpkeep", "HearthBelowPercent", 15), 0, 100));
+
         bots.fishingEnabled = file.getBoolDefault("BotFishing", "Enabled", true);
         bots.fishingEveryMinutes = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotFishing", "EveryMinutes", 20), 1, 1440));
         bots.fishingSearchRange = std::clamp(file.getFloatDefault("BotFishing", "SearchRange", 90.0f), 20.0f, 200.0f);

@@ -17,6 +17,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "BotSocial.hpp"
 #include "BotSurvival.hpp"
 #include "BotTravel.hpp"
+#include "BotUpkeep.hpp"
 #include "BotWalk.hpp"
 #include "Platform/SymbolVisibility.hpp"
 #include "Utilities/LocationVector.hpp"
@@ -317,6 +318,9 @@ namespace Bots
         // its fishing, see BotFishing.hpp
         FishingState fishing;
 
+        // its mount, see BotUpkeep.hpp
+        UpkeepState upkeep;
+
         bool routeAims = false;             // the one who goes first: it is on its way to a boss, and fights only what stands in that way
         uint16_t visitPulls = 0;            // ... packs it pulled in this visit
         uint16_t aimBlocked = 0xFFFF;       // ... the place of a boss it finds no way to from where it is, 0xFFFF: none
@@ -452,6 +456,7 @@ namespace Bots
         Bots::SurvivalTotals survival;      // what they used to stay alive
         Bots::HumanTotals human;            // breaks, answered emotes, lines in a group
         Bots::DuelTotals duels;
+        Bots::UpkeepTotals upkeep;          // mounts, bags, repairs, hearthstones
         uint64_t fishCaught = 0;            // times a bot took something off the hook
         Bots::WalkTotals walk;              // long ways on foot
         uint64_t questsAccepted = 0;        // quests the bots took from a giver
@@ -472,6 +477,7 @@ class SERVER_DECL BotMgr
     friend class Bots::BotHuman;
     friend class Bots::BotDuel;
     friend class Bots::BotFishing;
+    friend class Bots::BotUpkeep;
 
 private:
     BotMgr() = default;
@@ -638,6 +644,7 @@ private:
     void goHome(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     bool walkToDoor(Player& bot, Bots::BotState& state, uint32_t thinkTime);
     void setMounted(Player& bot, Bots::BotState& state, bool mounted);
+    void rideTo(Player& bot, Bots::BotState& state, LocationVector const& target);
     void bringPet(Player& bot, const LocationVector& to) const;
     void updatePet(Player& bot, Bots::BotState const& state, Unit* victim) const;
     void noteUnplannedFight(Player& bot, Bots::BotState const& state);

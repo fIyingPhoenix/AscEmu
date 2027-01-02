@@ -557,6 +557,30 @@ uint32_t Bots::upgradeGear(Player& bot, CombatRole role)
 
     const Wearer wearer = makeWearer(bot, *items, role, true);
 
+    // what is better and lies in another bag comes into the backpack first
+    for (int16_t bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+    {
+        Item const* bag = items->GetInventoryItem(bagSlot);
+        if (bag == nullptr || !bag->isContainer() || bag->getItemProperties() == nullptr)
+            continue;
+
+        for (uint32_t i = 0; i < bag->getItemProperties()->ContainerSlots; ++i)
+        {
+            const auto slot = static_cast<int16_t>(i);
+            Item const* item = items->GetInventoryItem(bagSlot, slot);
+            ItemProperties const* properties = item != nullptr ? item->getItemProperties() : nullptr;
+            if (properties == nullptr || properties->InventoryType == INVTYPE_NON_EQUIP || findPlacement(wearer, *properties).slot == ITEM_NO_SLOT_AVAILABLE)
+                continue;
+
+            const int8_t freeSlot = freeBackpackSlot(*items);
+            if (freeSlot == ITEM_NO_SLOT_AVAILABLE)
+                break;
+
+            if (auto moved = items->SafeRemoveAndRetreiveItemFromSlot(bagSlot, slot, false))
+                items->SafeAddItem(std::move(moved), INVENTORY_SLOT_NOT_SET, freeSlot);
+        }
+    }
+
     uint32_t changed = 0;
     for (int16_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
     {

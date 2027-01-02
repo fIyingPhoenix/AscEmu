@@ -442,6 +442,13 @@ public:
         uint32_t professionCraftsPerVisit;  // most items a bot makes in one visit to a town
         uint32_t professionSecondaryPercent;    // share of the bots with cooking, first aid and fishing
 
+        // block BotUpkeep
+        bool realMounts;                // a mount of its race with its spell; off: a brown horse from level 20 on
+        bool buyBags;
+        uint32_t bagMoneyPercent;       // share of its money a bot spends on a bag
+        uint32_t repairBelowPercent;    // durability below which a bot goes to a town, 0: never for that
+        uint32_t hearthBelowPercent;    // ... and uses its hearthstone for it, 0: never
+
         // block BotFishing
         bool fishingEnabled;
         uint32_t fishingEveryMinutes;   // minutes between two times a bot fishes
