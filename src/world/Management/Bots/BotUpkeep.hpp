@@ -11,6 +11,8 @@ This file is released under the MIT license. See README-MIT for more information
 #include <unordered_set>
 #include <vector>
 
+class Creature;
+class Item;
 class Player;
 
 //////////////////////////////////////////////////////////////////////////////////////////
@@ -72,6 +74,22 @@ namespace Bots
         /// Once per session, when the bot is set up for its level: its riding skill and mount.
         void prepare(Player& bot, BotState& state) const;
 
+        /// Looks again at which mounts the bot has, and learns those in its bags. Only for bots
+        /// that have to buy them, see BotTraining.hpp.
+        void refreshMounts(Player& bot, BotState& state) const;
+
+        /// the item is a mount of a vendor
+        [[nodiscard]] bool isMountItem(uint32_t entry) const { return m_mountItems.contains(entry); }
+
+        /// The items of the best mounts the bot can ride and pay, and that are better than what it has.
+        [[nodiscard]] std::vector<uint32_t> findMountsToBuy(Player& bot, uint64_t budget) const;
+
+        /// Buys one of them from the vendor and learns it. False: it has none for the bot.
+        bool buyMount(Player& bot, BotState& state, Creature& vendor, uint64_t budget) const;
+
+        /// Arrows or bullets for what the bot shoots with, from a vendor around it.
+        void buyAmmo(Player& bot);
+
         /// This build has mounts with a spell, a bot without one goes on foot.
         [[nodiscard]] bool hasMounts() const { return !m_mounts.empty(); }
 
@@ -119,6 +137,9 @@ namespace Bots
             int64_t classes = 0;
             uint32_t faction = 0;
             uint32_t standing = 0;
+            uint32_t item = 0;              // what a vendor sells
+            uint64_t price = 0;             // copper
+            bool isTaught = false;          // the item teaches the spell, else the bot needs it in its bags
         };
 
         struct RidingRank
@@ -129,6 +150,10 @@ namespace Bots
 
         /// The fastest of them it may have, and the skill for it. nullptr: none
         Mount const* chooseMount(Player& bot, std::vector<Mount> const& mounts) const;
+        void chooseMounts(Player& bot, BotState& state) const;
+        [[nodiscard]] static bool isForBot(Player& bot, Mount const& mount);
+        [[nodiscard]] static bool owns(Player& bot, Mount const& mount);
+        static bool canRide(Player& bot, Mount const& mount);
         MountStep castMount(Player& bot, BotState& state, uint32_t spellId, uint32_t& nextAt);
 
         [[nodiscard]] static Item* findHearthstone(Player& bot);
@@ -139,6 +164,7 @@ namespace Bots
         // written once by build, then only read
         std::vector<Mount> m_mounts;
         std::vector<Mount> m_flyingMounts;
+        std::unordered_set<uint32_t> m_mountItems;
         std::unordered_map<uint32_t, uint32_t> m_licences;  // what a trainer teaches for flying on a continent: level by spell
         std::vector<RidingRank> m_ridingRanks;      // by step
         std::unordered_map<uint32_t, uint32_t> m_bags;  // bags of the vendors: slots by item entry

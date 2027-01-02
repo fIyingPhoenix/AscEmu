@@ -17,6 +17,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Objects/Item.hpp"
 #include "Objects/ItemDefines.hpp"
 #include "Objects/Units/Creatures/Creature.h"
+#include "Objects/Units/Creatures/CreatureDefines.hpp"
 #include "Objects/Units/Players/Player.hpp"
 #include "Server/World.h"
 #include "Server/WorldConfig.h"
@@ -47,6 +48,8 @@ namespace
     constexpr uint32_t FlyingLicences[] = { 54197, 90267, 115913 };
 
     constexpr uint32_t MountRetry = 15000;      // ms after a mount spell that did not work
+    constexpr uint32_t AmmoLow = 200;           // shots below which the bot buys more
+    constexpr uint32_t AmmoWanted = 600;
     constexpr float TownRange = 60.0f;          // yards around the bot in which it talks to somebody
     constexpr float HomeNear = 300.0f;          // its home is here already
     constexpr float HearthMin = 600.0f;         // yards below which it walks home
@@ -278,6 +281,10 @@ void BotUpkeep::build()
             mount.classes = properties->AllowableClass;
             mount.faction = properties->RequiredFaction;
             mount.standing = properties->RequiredFactionStanding;
+            mount.item = entry;
+            mount.price = properties->BuyPrice;
+            mount.isTaught = itemSpell.Id != properties->Spells[0].Id;
+            m_mountItems.insert(entry);
             for (MountRank const& rank : ranks)
             {
                 mount.speed = rank.speed;
@@ -319,6 +326,23 @@ uint32_t BotUpkeep::ridingLevel(uint32_t skillValue) const
 void BotUpkeep::prepare(Player& bot, BotState& state) const
 {
     state.upkeep = UpkeepState{};
+    chooseMounts(bot, state);
+
+    // what the trainers of the continents teach
+    if (worldConfig.bots.earnedProgress || state.upkeep.flySpell == 0)
+        return;
+
+    for (auto const& [licence, level] : m_licences)
+    {
+        if (bot.getLevel() >= level && !bot.hasSpell(licence))
+            bot.addSpell(licence);
+    }
+}
+
+void BotUpkeep::chooseMounts(Player& bot, BotState& state) const
+{
+    state.upkeep.mountSpell = 0;
+    state.upkeep.flySpell = 0;
     if (!worldConfig.bots.mounted || !worldConfig.bots.realMounts)
         return;
 
@@ -340,13 +364,127 @@ void BotUpkeep::prepare(Player& bot, BotState& state) const
     state.upkeep.flySpeed = flying->speed;
     state.upkeep.flyType = flying->type;
     state.upkeep.flyCastTime = std::max<uint32_t>(getCastTime(sSpellCastTimesStore.lookupEntry(spell->getCastingTimeIndex())), 1);
+}
 
-    // what the trainers of the continents teach
-    for (auto const& [licence, level] : m_licences)
+void BotUpkeep::refreshMounts(Player& bot, BotState& state) const
+{
+    ItemInterface* items = bot.getItemInterface();
+    if (items == nullptr || bot.isMounted() || bot.isInCombat())
+        return;
+
+    for (int16_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END && !bot.isCastingSpell(); ++slot)
     {
-        if (bot.getLevel() >= level && !bot.hasSpell(licence))
-            bot.addSpell(licence);
+        Item* item = items->GetInventoryItem(slot);
+        if (item == nullptr || !isMountItem(item->getEntry()))
+            continue;
+
+        const auto teaches = [&bot, item](Mount const& mount) { return mount.item == item->getEntry() && mount.isTaught && isForBot(bot, mount) && canRide(bot, mount) && !owns(bot, mount); };
+        if (std::none_of(m_mounts.begin(), m_mounts.end(), teaches) && std::none_of(m_flyingMounts.begin(), m_flyingMounts.end(), teaches))
+            continue;
+
+        // the spell of the item, cast by the bot with the item as its caster
+        SpellInfo const* spellInfo = sSpellMgr.getSpellInfo(static_cast<uint32_t>(item->getItemProperties()->Spells[0].Id));
+        if (spellInfo == nullptr)
+            continue;
+
+        if (!bot.movespline->Finalized())
+            bot.stopMoving();
+
+        Spell* spell = sSpellMgr.newSpell(&bot, spellInfo, false, nullptr);
+        if (spell == nullptr)
+            continue;
+
+        spell->setItemCaster(item);
+        SpellCastTargets targets(bot.getGuid());
+        spell->prepare(&targets);
     }
+
+    chooseMounts(bot, state);
+}
+
+bool BotUpkeep::isForBot(Player& bot, Mount const& mount)
+{
+    if (mount.level > bot.getLevel())
+        return false;
+
+    if (mount.races > 0 && (static_cast<uint32_t>(mount.races) & bot.getRaceMask()) == 0)
+        return false;
+
+    if (mount.classes > 0 && (static_cast<uint64_t>(mount.classes) & bot.getClassMask()) == 0)
+        return false;
+
+    return mount.faction == 0 || static_cast<uint32_t>(bot.getFactionStandingRank(mount.faction)) >= mount.standing;
+}
+
+bool BotUpkeep::owns(Player& bot, Mount const& mount)
+{
+    return bot.hasSpell(mount.spell) || (!mount.isTaught && bot.getItemInterface() != nullptr && bot.getItemInterface()->GetItemCount(mount.item) != 0);
+}
+
+bool BotUpkeep::canRide(Player& bot, Mount const& mount)
+{
+    return bot.hasSkillLine(SKILL_RIDING) && bot.getSkillLineCurrent(SKILL_RIDING) >= mount.riding;
+}
+
+std::vector<uint32_t> BotUpkeep::findMountsToBuy(Player& bot, uint64_t budget) const
+{
+    std::vector<uint32_t> found;
+    for (auto const* mounts : { &m_mounts, &m_flyingMounts })
+    {
+        if (mounts == &m_flyingMounts && !worldConfig.bots.flyingMounts)
+            continue;
+
+        // (the speed of one goes with the skill from 4.x on: what it has is as good then)
+        uint32_t speed = 0;
+        for (Mount const& mount : *mounts)
+        {
+            if (isForBot(bot, mount) && canRide(bot, mount) && owns(bot, mount))
+                speed = std::max(speed, mount.speed);
+        }
+
+        std::vector<uint32_t> better;
+        for (Mount const& mount : *mounts)
+        {
+            if (mount.price > budget || mount.speed <= speed || !isForBot(bot, mount) || !canRide(bot, mount))
+                continue;
+
+            better.push_back(mount.item);
+        }
+        found.insert(found.end(), better.begin(), better.end());
+    }
+
+    return found;
+}
+
+bool BotUpkeep::buyMount(Player& bot, BotState& state, Creature& vendor, uint64_t budget) const
+{
+    ItemInterface* items = bot.getItemInterface();
+    auto const* offers = sObjectMgr.getVendorList(vendor.getEntry());
+    if (items == nullptr || offers == nullptr)
+        return false;
+
+    // of several always the same one
+    std::vector<uint32_t> sold;
+    for (const uint32_t item : findMountsToBuy(bot, budget))
+    {
+        if (items->GetItemCount(item) == 0 && std::any_of(offers->begin(), offers->end(), [item](CreatureItem const& offer) { return offer.itemid == item && offer.extended_cost == nullptr && offer.max_amount == 0; }))
+            sold.push_back(item);
+    }
+    if (sold.empty())
+        return false;
+
+    const uint32_t chosen = sold[(bot.getGuidLow() * 2654435761u >> 8) % sold.size()];
+    ItemProperties const* properties = sMySQLStore.getItemProperties(chosen);
+    if (properties == nullptr || !bot.hasEnoughCoinage(properties->BuyPrice))
+        return false;
+
+    items->AddItemById(chosen, 1, 0);
+    if (items->GetItemCount(chosen) == 0)
+        return false;
+
+    bot.modCoinage(-static_cast<int64_t>(properties->BuyPrice));
+    refreshMounts(bot, state);
+    return true;
 }
 
 bool BotUpkeep::isFlyingHere(Player& bot, UpkeepState const& upkeep)
@@ -361,25 +499,15 @@ bool BotUpkeep::isFlyingHere(Player& bot, UpkeepState const& upkeep)
 
 BotUpkeep::Mount const* BotUpkeep::chooseMount(Player& bot, std::vector<Mount> const& mounts) const
 {
-    const uint32_t level = bot.getLevel();
-    const uint32_t raceMask = bot.getRaceMask();
-    const uint32_t classMask = bot.getClassMask();
-
     // the fastest it may have; of several always the same one
     std::vector<Mount const*> fitting;
     uint32_t speed = 0;
     for (Mount const& mount : mounts)
     {
-        if (mount.level > level || mount.speed < speed)
+        if (mount.speed < speed || !isForBot(bot, mount))
             continue;
 
-        if (mount.races > 0 && (static_cast<uint32_t>(mount.races) & raceMask) == 0)
-            continue;
-
-        if (mount.classes > 0 && (static_cast<uint64_t>(mount.classes) & classMask) == 0)
-            continue;
-
-        if (mount.faction != 0 && static_cast<uint32_t>(bot.getFactionStandingRank(mount.faction)) < mount.standing)
+        if (worldConfig.bots.earnedProgress && (!owns(bot, mount) || !canRide(bot, mount)))
             continue;
 
         if (mount.speed > speed)
@@ -393,6 +521,9 @@ BotUpkeep::Mount const* BotUpkeep::chooseMount(Player& bot, std::vector<Mount> c
         return nullptr;
 
     Mount const& chosen = *fitting[(bot.getGuidLow() * 2654435761u >> 8) % fitting.size()];
+
+    if (worldConfig.bots.earnedProgress)
+        return &chosen;
 
     const auto wanted = static_cast<uint16_t>((chosen.riding + 74) / 75 * 75);
     if (!bot.hasSkillLine(SKILL_RIDING))
@@ -553,6 +684,7 @@ void BotUpkeep::visitTown(Player& bot)
         wearLootedBags(bot);
         buyBags(bot);
     }
+    buyAmmo(bot);
 
     if (worldConfig.bots.hearthBelowPercent == 0)
         return;
@@ -649,6 +781,60 @@ void BotUpkeep::buyBags(Player& bot)
         bot.modCoinage(-static_cast<int64_t>(best->BuyPrice));
         m_bagsWorn.fetch_add(1, std::memory_order_relaxed);
     }
+}
+
+void BotUpkeep::buyAmmo(Player& bot)
+{
+    ItemInterface* items = bot.getItemInterface();
+    Item* weapon = items != nullptr ? items->GetInventoryItem(EQUIPMENT_SLOT_RANGED) : nullptr;
+    const uint32_t kind = weapon != nullptr && weapon->getItemProperties() != nullptr ? weapon->getItemProperties()->AmmoType : 0;
+    if (kind != ITEM_SUBCLASS_PROJECTILE_ARROW && kind != ITEM_SUBCLASS_PROJECTILE_BULLET)
+        return;
+
+    if (bot.getAmmoId() != 0 && items->GetItemCount(bot.getAmmoId()) >= AmmoLow)
+        return;
+
+    thread_local std::vector<Creature*> s_around;
+    s_around.clear();
+    bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Creature>(bot.GetPosition(), TownRange, s_around);
+
+    ItemProperties const* best = nullptr;
+    uint32_t lot = 1;
+    const uint64_t budget = bot.getCoinage() / 2;
+    for (Creature* vendor : s_around)
+    {
+        if (vendor == nullptr || !vendor->IsInWorld() || !vendor->isAlive() || !vendor->isVendor() || vendor->isHostileTo(&bot))
+            continue;
+
+        auto const* offers = sObjectMgr.getVendorList(vendor->getEntry());
+        if (offers == nullptr)
+            continue;
+
+        for (CreatureItem const& offer : *offers)
+        {
+            ItemProperties const* ammo = offer.extended_cost == nullptr && offer.max_amount == 0 ? sMySQLStore.getItemProperties(offer.itemid) : nullptr;
+            if (ammo == nullptr || ammo->Class != ITEM_CLASS_PROJECTILE || ammo->SubClass != kind || ammo->RequiredLevel > bot.getLevel() || ammo->BuyPrice > budget)
+                continue;
+
+            if (best == nullptr || ammo->RequiredLevel > best->RequiredLevel)
+            {
+                best = ammo;
+                lot = std::max<uint32_t>(offer.amount, 1);
+            }
+        }
+    }
+    if (best == nullptr)
+        return;
+
+    const uint32_t lots = static_cast<uint32_t>(std::min<uint64_t>(AmmoWanted / lot + 1, best->BuyPrice != 0 ? budget / best->BuyPrice : AmmoWanted / lot + 1));
+    const uint32_t before = items->GetItemCount(best->ItemId);
+    items->AddItemById(best->ItemId, lots * lot, 0);
+    const uint32_t added = items->GetItemCount(best->ItemId) - before;
+    if (added == 0)
+        return;
+
+    bot.modCoinage(-static_cast<int64_t>((uint64_t{ best->BuyPrice } * added + lot - 1) / lot));
+    bot.setAmmoId(best->ItemId);
 }
 
 UpkeepTotals BotUpkeep::getTotals() const

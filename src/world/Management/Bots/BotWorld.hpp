@@ -161,6 +161,8 @@ namespace Bots
         [[nodiscard]] GrindSpot const* pickGrind(uint32_t teamBit, std::mt19937& rng, int32_t mapId = -1) const;
         /// another place on the same map, a walk away and of about the same level
         [[nodiscard]] GrindSpot const* pickGrindNear(uint32_t mapId, LocationVector const& pos, uint32_t level, uint32_t teamBit, std::mt19937& rng) const;
+        /// ... and when there is none, the nearest one of the map with a way that is not too dangerous for its level
+        [[nodiscard]] GrindSpot const* nearestGrind(uint32_t mapId, LocationVector const& pos, uint32_t level, uint32_t teamBit) const;
         [[nodiscard]] TownSpot const* pickCity(uint32_t teamBit, std::mt19937& rng, int32_t mapId = -1) const;
         [[nodiscard]] TownSpot const* nearestTown(uint32_t mapId, LocationVector const& pos, uint32_t teamBit, float maxDistance) const;
 

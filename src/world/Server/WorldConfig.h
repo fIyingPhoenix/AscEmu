@@ -469,6 +469,13 @@ public:
         uint32_t repairBelowPercent;    // durability below which a bot goes to a town, 0: never for that
         uint32_t hearthBelowPercent;    // ... and uses its hearthstone for it, 0: never
 
+        // block BotProgress
+        bool earnedProgress;            // a bot is given nothing: level, spells, equipment and money are earned
+        bool trainerTrips;              // it goes to trainers for what it can learn
+        float trainerRange;             // yards it goes for that
+        uint32_t moneyReservePercent;   // share of its money it does not spend on lessons and a mount
+        uint32_t activityMinutes;       // busy this long without getting anything done: something else, 0: never
+
         // block BotFishing
         bool fishingEnabled;
         uint32_t fishingEveryMinutes;   // minutes between two times a bot fishes

@@ -7,6 +7,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "Utilities/LocationVector.hpp"
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <unordered_map>
@@ -155,6 +156,9 @@ namespace Bots
         /// the professions of the bot and finds out what it can do with them.
         void prepare(Player& bot, BotState& state) const;
 
+        /// the professions this bot is to learn, 0: none
+        [[nodiscard]] std::array<uint16_t, 5> wantedSkills(Player const& bot) const;
+
         /// Map thread: what the recipes of the bot still need, looked at again every few minutes.
         void updateMissing(Player& bot, BotState& state) const;
 
@@ -242,6 +246,7 @@ namespace Bots
 
         void findReagentDrops();
         void choose(Player const& bot, uint16_t& gatherSkill, uint16_t& craftSkill) const;
+        [[nodiscard]] bool hasSecondarySkills(Player const& bot) const;
         bool learn(Player& bot, uint16_t skill, uint32_t wantedValue) const;
         void train(Player& bot, uint16_t skill, uint32_t wantedValue) const;
         [[nodiscard]] SpellInfo const* gatherSpellOf(Player const& bot, uint16_t skill) const;

@@ -218,7 +218,8 @@ namespace
             (talent->talentTree == mainTab ? spentInMain : spentElsewhere) += rank + 1u;
         }
 
-        if (spentElsewhere > spentInMain)
+        // (who has to earn everything does not take points back, a trainer wants money for that)
+        if (spentElsewhere > spentInMain && !worldConfig.bots.earnedProgress)
             bot.resetTalents();
         else
             bot.setInitialTalentPoints();

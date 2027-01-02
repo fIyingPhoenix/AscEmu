@@ -874,6 +874,17 @@ void BotProfession::prepare(Player& bot, BotState& state) const
     uint16_t craftSkill = 0;
     choose(bot, gatherSkill, craftSkill);
 
+    // what it has learned from trainers, see BotTraining.hpp
+    if (worldConfig.bots.earnedProgress)
+    {
+        profession.gatherSkill = gatherSkill != 0 && bot.hasSkillLine(gatherSkill) ? gatherSkill : 0;
+        profession.gatherSpell = profession.gatherSkill != 0 ? gatherSpellOf(bot, gatherSkill) : nullptr;
+        profession.craftSkill = craftSkill != 0 && bot.hasSkillLine(craftSkill) ? craftSkill : 0;
+        profession.hasSecondary = std::any_of(std::begin(SecondarySkills), std::end(SecondarySkills), [&bot](uint16_t skill) { return bot.hasSkillLine(skill); });
+        profession.scanAt = Util::getMSTime() + Util::getRandomUInt(ScanTime);
+        return;
+    }
+
     const uint32_t level = bot.getLevel();
 
     if (gatherSkill != 0 && learn(bot, gatherSkill, wantedSkillValue(level, bot.getGuidLow(), true)))
@@ -886,9 +897,7 @@ void BotProfession::prepare(Player& bot, BotState& state) const
         profession.craftSkill = craftSkill;
 
     // what everybody may learn besides: cooking, first aid and fishing
-    uint32_t hash = (bot.getGuidLow() + 1) * 2246822519u;
-    hash ^= hash >> 13;
-    if (hash % 100 < worldConfig.bots.professionSecondaryPercent)
+    if (hasSecondarySkills(bot))
     {
         for (const uint16_t skill : SecondarySkills)
         {
@@ -902,6 +911,32 @@ void BotProfession::prepare(Player& bot, BotState& state) const
 
     // not all bots look for nodes in the same update
     profession.scanAt = Util::getMSTime() + Util::getRandomUInt(ScanTime);
+}
+
+bool BotProfession::hasSecondarySkills(Player const& bot) const
+{
+    uint32_t hash = (bot.getGuidLow() + 1) * 2246822519u;
+    hash ^= hash >> 13;
+    return hash % 100 < worldConfig.bots.professionSecondaryPercent;
+}
+
+std::array<uint16_t, 5> BotProfession::wantedSkills(Player const& bot) const
+{
+    std::array<uint16_t, 5> skills{};
+    static_assert(std::size(SecondarySkills) + 2 <= skills.size());
+    if (!worldConfig.bots.professionsEnabled || !m_built.load() || m_stopped.load())
+        return skills;
+
+    choose(bot, skills[0], skills[1]);
+
+    size_t count = 2;
+    for (const uint16_t skill : SecondarySkills)
+    {
+        if (hasSecondarySkills(bot) && (skill != SKILL_FISHING || worldConfig.bots.fishingEnabled))
+            skills[count++] = skill;
+    }
+
+    return skills;
 }
 
 bool BotProfession::learn(Player& bot, uint16_t skill, uint32_t wantedValue) const
@@ -923,8 +958,13 @@ void BotProfession::train(Player& bot, uint16_t skill, uint32_t wantedValue) con
     const uint32_t level = bot.getLevel();
 
     // the ranks, one after the other, as far as the trainer gives them at this level and skill
+    // (who has to earn everything buys them and the recipes, see BotTraining.hpp)
+    const bool isEarned = worldConfig.bots.earnedProgress;
     for (Rank const& rank : profession->ranks)
     {
+        if (isEarned)
+            break;
+
         const auto rankMaximum = static_cast<uint16_t>(rank.step * 75);
         const bool hasSkill = bot.hasSkillLine(skill);
         if (hasSkill && bot.getSkillLineMax(skill) >= rankMaximum)
@@ -983,14 +1023,14 @@ void BotProfession::train(Player& bot, uint16_t skill, uint32_t wantedValue) con
     // the recipes of the trainers up to that value
     for (Recipe const& recipe : profession->recipes)
     {
-        if (recipe.requiredSkill > value || recipe.requiredLevel > level)
+        if (isEarned || recipe.requiredSkill > value || recipe.requiredLevel > level)
             continue;
 
         if (!bot.hasSpell(recipe.spell->getId()))
             bot.addSpell(recipe.spell->getId());
     }
 
-    if (skill == SKILL_COOKING && m_fireSpell != nullptr && !bot.hasSpell(m_fireSpell->getId()))
+    if (!isEarned && skill == SKILL_COOKING && m_fireSpell != nullptr && !bot.hasSpell(m_fireSpell->getId()))
         bot.addSpell(m_fireSpell->getId());
 
     // the tools its spells ask for
@@ -1003,8 +1043,13 @@ void BotProfession::train(Player& bot, uint16_t skill, uint32_t wantedValue) con
         if (tool.fromSkill > value)
             break;
 
-        if (!bot.hasItem(tool.item))
-            items->AddItemById(tool.item, 1, 0);
+        if (bot.hasItem(tool.item))
+            continue;
+
+        ItemProperties const* properties = sMySQLStore.getItemProperties(tool.item);
+        const uint64_t price = isEarned && properties != nullptr ? properties->BuyPrice : 0;
+        if (bot.hasEnoughCoinage(price) && items->AddItemById(tool.item, 1, 0))
+            bot.modCoinage(-static_cast<int64_t>(price));
     }
 
     // on a 1.x server a fire needs wood: bought here, enough for one

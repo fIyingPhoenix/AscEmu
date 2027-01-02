@@ -219,6 +219,12 @@ namespace
 
     constexpr float FoodAwayRange = 150.0f;         // yards from the door of its dungeon beyond which a member counts as away
     constexpr float FoodTripRange = 2500.0f;        // yards to a town that a bot of a group rides for food and drink
+    constexpr float TownErrandRange = 2500.0f;      // yards to a town a bot goes to repair and to sell
+    constexpr float FarErrandRange = 10000.0f;      // ... and one that is given nothing, and has to go to a town
+    constexpr float ErrandWayFactor = 1.3f;         // a way is longer than the straight line
+    constexpr uint32_t ErrandDangerLevels = 4;      // creatures that many levels above the bot make a way dangerous
+    constexpr uint32_t FullBackpack = 12;           // used slots of the 16 from which on it wants to sell
+    constexpr float ActivityYards = 20.0f;          // a bot on its way that came this much nearer has done something
     constexpr uint32_t FoodTripLimit = 300000;      // ms one way of that trip may take
     constexpr uint32_t FoodTripLook = 30000;        // ms between two looks of such a bot at what it carries
     constexpr float HealerFollowDistance = 14.0f;   // yards a healer stays behind the one it follows
@@ -579,7 +585,11 @@ namespace
     GrindSpot const* preferGround(Player& bot, uint32_t teamBit, std::mt19937& rng)
     {
         GrindSpot const* first = s_world.pickGrindNear(bot.GetMapId(), bot.GetPosition(), bot.getLevel(), teamBit, rng);
-        if (first == nullptr || !sBotMemory.isEnabled())
+        // it has outgrown everything around it: further on
+        if (first == nullptr)
+            return s_world.nearestGrind(bot.GetMapId(), bot.GetPosition(), bot.getLevel(), teamBit);
+
+        if (!sBotMemory.isEnabled())
             return first;
 
         const std::array<GrindSpot const*, 3> spots =
@@ -727,6 +737,7 @@ uint32_t BotMgr::addBots(uint32_t count)
             sBotFood.build();
             sBotSurvival.build();
             sBotUpkeep.build();
+            sBotTraining.build(s_world);
             sBotBattle.build();
             s_world.keepFoodVendors([](uint32_t entry, uint32_t& foodLevel, uint32_t& drinkLevel) { return sBotFood.isSoldBy(entry, foodLevel, drinkLevel); });
         }
@@ -895,6 +906,7 @@ bool BotMgr::createCharacter(Record& record, uint32_t index, WorldSession* sessi
         record.savedMap = newPlayer->GetMapId();
         record.savedX = newPlayer->GetPositionX();
         record.savedY = newPlayer->GetPositionY();
+        record.savedLevel = newPlayer->getLevel();
 
         newPlayer->m_isReadyToBeRemoved = true;
         delete newPlayer;
@@ -989,6 +1001,16 @@ void BotMgr::makePlan(Record& record, uint32_t index)
 
     Plan& plan = record.plan;
     plan.teamBit = info->team == TEAM_ALLIANCE ? TeamBitAlliance : TeamBitHorde;
+
+    // It earns everything: it goes on where it is, with the level it has.
+    if (worldConfig.bots.earnedProgress)
+    {
+        plan.role = Role::Solo;
+        plan.level = std::max<uint32_t>(record.savedLevel, 1);
+        plan.homeMap = record.savedMap;
+        plan.home = LocationVector(record.savedX, record.savedY, 0.0f, 0.0f);
+        return;
+    }
 
     // Bots.OnlyMaps: the continent of this bot, by turns
     const auto& onlyMaps = worldConfig.bots.onlyMaps;
@@ -1154,7 +1176,7 @@ void BotMgr::placeCharacter(Record& record)
 {
     record.placed = true;
 
-    if (record.plan.role == Role::Simple)
+    if (record.plan.role == Role::Simple || worldConfig.bots.earnedProgress)
         return;
 
     Plan const& plan = record.plan;
@@ -1537,6 +1559,10 @@ void BotMgr::update(uint32_t diff)
             sLogger.info("TestBots : upkeep: mount spells {}, bags put on {}, trips for a repair {}, hearthstones {}",
                 totals.upkeep.mounted, totals.upkeep.bags, totals.upkeep.repairTrips, totals.upkeep.hearthstones);
 
+        if (m_realistic && worldConfig.bots.trainerTrips)
+            sLogger.info("TestBots : training: trips to a trainer {}, lessons {} for {} copper, mounts bought {} | errands that failed {}, bots that got nothing done {}",
+                totals.training.trips, totals.training.lessons, totals.training.spentCopper, totals.training.mounts, totals.goalsFailed, totals.idleActivities);
+
         if (m_realistic && worldConfig.bots.roads)
             sLogger.info("TestBots : roads: ways found {}, no way {}, rides with an elevator {}, {} us for a search, the longest {} us",
                 totals.walk.routes, totals.walk.noWay, totals.walk.rides, totals.walk.planMicroseconds / std::max<uint64_t>(1, totals.walk.searches), totals.walk.slowestPlan);
@@ -1861,6 +1887,9 @@ Totals BotMgr::getTotals() const
     totals.fly = sBotFly.getTotals();
     totals.fishCaught = sBotFishing.getCaught();
     totals.upkeep = sBotUpkeep.getTotals();
+    totals.training = sBotTraining.getTotals();
+    totals.goalsFailed = m_goalsFailed.load();
+    totals.idleActivities = m_idleActivities.load();
     totals.battle = sBotBattle.getTotals();
 
     const ProfessionTotals profession = sBotProfession.getTotals();
@@ -2127,7 +2156,8 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
             return;
         }
 
-        if (bot.getLevel() != plan.level)
+        const bool isEarned = worldConfig.bots.earnedProgress;
+        if (!isEarned && bot.getLevel() != plan.level)
             s_world.prepareCharacter(bot, plan.level);
 
         // its professions, with the skill and the recipes of its level
@@ -2135,9 +2165,12 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
         sBotUpkeep.prepare(bot, state);
 
         // logs in rested, whatever state it was saved in
-        bot.setHealth(bot.getMaxHealth());
-        if (bot.getPowerType() == POWER_TYPE_MANA)
-            bot.setPower(POWER_TYPE_MANA, bot.getMaxPower(POWER_TYPE_MANA));
+        if (!isEarned)
+        {
+            bot.setHealth(bot.getMaxHealth());
+            if (bot.getPowerType() == POWER_TYPE_MANA)
+                bot.setPower(POWER_TYPE_MANA, bot.getMaxPower(POWER_TYPE_MANA));
+        }
 
         state.prepared = true;
         state.talentKey = 0;
@@ -2153,6 +2186,7 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
 
     // Equipment for its level, its class and its role: when it has none yet, and again when its
     // role or its kind of play changed. What it wears and what is as good stays.
+    if (!worldConfig.bots.earnedProgress)
     {
         Bots::GearTier tier = Bots::GearTier::World;
         if (plan.role == Role::Raid)
@@ -2191,7 +2225,7 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
     {
         // a journey that has begun is made to its end: a flight passes over many places
         const bool onJourney = worldConfig.bots.publicTransport && s_travel.isActive(state.travel);
-        if (inDungeon || (!onJourney && bot.GetMapId() == plan.homeMap && distance2d(bot.GetPosition(), plan.home) < 1500.0f))
+        if (inDungeon || worldConfig.bots.earnedProgress || (!onJourney && bot.GetMapId() == plan.homeMap && distance2d(bot.GetPosition(), plan.home) < 1500.0f))
         {
             state.travel = TravelState{};
             state.home = bot.GetPosition();
@@ -2727,7 +2761,10 @@ bool BotMgr::grindStep(Player& bot, BotState& state, bool searchNew, bool elites
 
             // (one that hunts alone: its memory is told of the fight and of the kill at its hunting ground)
             if (state.plan.role == Role::Solo)
+            {
+                ++state.goals.kills;
                 noteSoloKill(bot, state, *static_cast<Creature*>(victim));
+            }
 
             // (a boss a bot kills outside of a group that plays a dungeon; such a group
             // counts its bosses at one place, see findPull())
@@ -2822,8 +2859,11 @@ bool BotMgr::grindStep(Player& bot, BotState& state, bool searchNew, bool elites
     return true;
 }
 
-void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bool errands)
+void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t thinkTime, bool errands)
 {
+    if (errands)
+        watchActivity(bot, state, thinkTime);
+
     // (its way to a vendor was given up for something else)
     if (state.food.soloTrip && (state.errand != 1 || !state.travelling))
     {
@@ -2879,6 +2919,7 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
             {
                 state.travelling = false;
                 state.errand = 0;
+                endGoal(bot, state, false);
                 return;
             }
         }
@@ -2898,6 +2939,7 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
                 sBotFood.noteNoTown(state);
                 sBotFood.noteTripGivenUp();
             }
+            endGoal(bot, state, false);
             state.errand = 0;
             state.travelling = false;
             setMounted(bot, state, false);
@@ -2921,6 +2963,12 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
                 sBotFood.noteTripArrived();
                 sBotFood.buyNear(bot, state);
             }
+
+            // It came for a lesson or a mount: it stands before the one who has it. Who came for
+            // something else learns what there is to learn here too.
+            const bool hasLearned = worldConfig.bots.trainerTrips && sBotTraining.learnNear(bot, state) != 0;
+            const bool wantedLesson = state.goals.current == GoalKind::Train || state.goals.current == GoalKind::BuyMount;
+            endGoal(bot, state, !wantedLesson || hasLearned);
 
             // in the town: a crafter works first, what it makes is sold with the rest
             state.errand = 4;
@@ -2980,13 +3028,17 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
     {
         state.bagTimer = 30000;
 
-        // full bags (for food and drink it goes before that, see startFoodErrand()), or broken equipment
+        // Broken equipment, full bags, a lesson (for food and drink it goes before that, see
+        // startFoodErrand()): what is worth the most of it.
         const bool isBroken = BotUpkeep::needsRepair(bot);
-        if (isBroken || usedBackpackSlots(bot) >= 12)
+        const bool isFull = usedBackpackSlots(bot) >= FullBackpack;
+        if (isBroken || isFull || worldConfig.bots.trainerTrips)
         {
             if (isBroken && sBotUpkeep.useHearthstone(bot))
             {
                 sBotUpkeep.noteRepairTrip();
+                state.goals.current = GoalKind::Repair;
+                state.goals.target = 0;
                 state.upkeep.isHearthing = true;
                 state.upkeep.hearthCastAt = Util::getMSTime();
                 state.errand = 1;
@@ -2996,15 +3048,12 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t /*thinkTime*/, bo
                 return;
             }
 
-            if (startTownErrand(bot, state))
-            {
-                if (isBroken)
-                    sBotUpkeep.noteRepairTrip();
+            if (startErrand(bot, state))
                 return;
-            }
 
             // no town in reach: the junk is thrown away
-            sellAndRepair(bot);
+            if ((isBroken || isFull) && !worldConfig.bots.earnedProgress)
+                sellAndRepair(bot);
         }
     }
 
@@ -6513,10 +6562,16 @@ bool BotMgr::startFoodErrand(Player& bot, BotState& state)
     return true;
 }
 
+// How far a bot goes to a town.
+static float getErrandRange()
+{
+    return worldConfig.bots.earnedProgress ? FarErrandRange : TownErrandRange;
+}
+
 // To the nearest town, and back to the hunting ground after it. False: there is none in reach.
 bool BotMgr::startTownErrand(Player& bot, BotState& state)
 {
-    TownSpot const* town = s_world.nearestTown(bot.GetMapId(), bot.GetPosition(), state.plan.teamBit, 2500.0f);
+    TownSpot const* town = s_world.nearestTown(bot.GetMapId(), bot.GetPosition(), state.plan.teamBit, getErrandRange());
     if (town == nullptr)
         return false;
 
@@ -6525,6 +6580,148 @@ bool BotMgr::startTownErrand(Player& bot, BotState& state)
     state.travelling = true;
     state.travelTarget = town->points.empty() ? town->pos : town->points[Util::getRandomUInt(static_cast<uint32_t>(town->points.size()) - 1)];
     return true;
+}
+
+// What is worth a way the most: the repair of broken equipment, room in the bags, a lesson, a mount.
+bool BotMgr::startErrand(Player& bot, BotState& state)
+{
+    const LocationVector own = bot.GetPosition();
+    const uint32_t now = Util::getMSTime();
+    const auto travelTime = [&bot, &own](LocationVector const& place)
+    {
+        return static_cast<uint32_t>(distance2d(own, place) * ErrandWayFactor / std::max(bot.getSpeedRate(TYPE_RUN, false), 1.0f) * 1000.0f);
+    };
+    const auto danger = [&](LocationVector const& place)
+    {
+        return s_world.leadsThroughDanger(bot.GetMapId(), own, place, bot.getLevel() + ErrandDangerLevels, state.plan.teamBit) ? 1.0f : 0.0f;
+    };
+
+    std::array<GoalOffer, 3> offers;
+    if (TownSpot const* town = s_world.nearestTown(bot.GetMapId(), own, state.plan.teamBit, getErrandRange()))
+    {
+        const uint32_t key = static_cast<uint32_t>(static_cast<int32_t>(town->pos.x / 50.0f)) * 65599u + static_cast<uint32_t>(static_cast<int32_t>(town->pos.y / 50.0f));
+
+        offers[0].kind = GoalKind::Repair;
+        offers[0].target = key;
+        offers[0].isPossible = BotUpkeep::needsRepair(bot);
+        offers[0].benefit = 1.0f;
+        offers[0].urgency = 1.0f - static_cast<float>(BotUpkeep::lowestDurability(bot)) / 200.0f;
+        offers[0].travelTime = travelTime(town->pos);
+
+        offers[1].kind = GoalKind::EmptyBags;
+        offers[1].target = key;
+        offers[1].isPossible = usedBackpackSlots(bot) >= FullBackpack;
+        offers[1].benefit = 0.9f;
+        offers[1].urgency = static_cast<float>(usedBackpackSlots(bot)) / 16.0f;
+        offers[1].travelTime = offers[0].travelTime;
+    }
+
+    LessonTrip trip;
+    if (worldConfig.bots.trainerTrips && onContinent(bot))
+        trip = sBotTraining.findTrip(bot, state);
+
+    offers[2].kind = trip.isMount ? GoalKind::BuyMount : GoalKind::Train;
+    offers[2].target = trip.entry;
+    offers[2].isPossible = trip.entry != 0;
+    offers[2].benefit = trip.isMount ? 0.85f : 0.75f;
+    offers[2].urgency = trip.isMount ? 1.0f : std::min(0.55f + static_cast<float>(trip.lessons) * 0.1f, 1.0f);
+    offers[2].travelTime = travelTime(trip.place);
+    if (offers[2].isPossible)
+        offers[2].danger = danger(trip.place);
+
+    const GoalChoice choice = chooseGoal(offers, state.goals.memory, bot.getLevel(), now);
+    if (choice.index == SIZE_MAX)
+        return false;
+
+    GoalOffer const& chosen = offers[choice.index];
+    if (chosen.kind == GoalKind::Train || chosen.kind == GoalKind::BuyMount)
+    {
+        state.errand = 1;
+        state.huntingGround = state.home;
+        state.travelling = true;
+        state.travelTarget = trip.place;
+        sBotTraining.noteTrip();
+    }
+    else
+    {
+        if (!startTownErrand(bot, state))
+            return false;
+
+        if (chosen.kind == GoalKind::Repair)
+            sBotUpkeep.noteRepairTrip();
+    }
+
+    state.goals.current = chosen.kind;
+    state.goals.target = chosen.target;
+    state.goals.score = choice.score;
+    return true;
+}
+
+// The errand is over. What did not work is left alone for a while, longer every time.
+void BotMgr::endGoal(Player& bot, BotState& state, bool hasWorked)
+{
+    GoalState& goals = state.goals;
+    if (goals.current == GoalKind::None)
+        return;
+
+    if (hasWorked)
+    {
+        goals.memory.succeed(goals.current, goals.target);
+    }
+    else
+    {
+        goals.memory.fail(goals.current, goals.target, GoalFailure::Retry, bot.getLevel(), Util::getMSTime());
+        ++m_goalsFailed;
+        state.training = TrainingState{};
+    }
+
+    goals.current = GoalKind::None;
+}
+
+// It hunts and kills nothing, or is on its way and does not come nearer: something else.
+void BotMgr::watchActivity(Player& bot, BotState& state, uint32_t thinkTime)
+{
+    if (state.anchored || bot.isInCombat() || bot.isOnTaxi())
+        return;
+
+    // what it does, and how much of it is done
+    const uint32_t activity = (state.travelling ? 1u : 0u) + state.errand * 2u;
+    const uint64_t marker = state.travelling ? static_cast<uint64_t>(distance2d(bot.GetPosition(), state.travelTarget) / ActivityYards)
+        : (uint64_t{ state.goals.kills } << 32 | (bot.getXp() ^ bot.getLevel() << 24));
+    if (!state.goals.watch.update(activity, marker, thinkTime, worldConfig.bots.activityMinutes * 60000u))
+        return;
+
+    ++m_idleActivities;
+    if (!state.travelling && state.errand == 0)
+    {
+        // nothing to hunt here
+        state.travelTimer = 0;
+        return;
+    }
+
+    endGoal(bot, state, false);
+    if (state.food.soloTrip)
+    {
+        state.food.soloTrip = false;
+        sBotFood.noteTripGivenUp();
+    }
+
+    // in a town: back to where it hunts
+    if (!state.travelling)
+    {
+        state.auction.stage = AuctionStage::None;
+        state.profession.craft = CraftStage::None;
+        state.errand = 3;
+        state.travelling = true;
+        state.travelTarget = state.huntingGround;
+        return;
+    }
+
+    state.errand = 0;
+    state.travelling = false;
+    setMounted(bot, state, false);
+    state.home = bot.GetPosition();
+    state.groundSince = 0;
 }
 
 // What the bot is right now, for the counts of all bots that the statistics print: every bot
@@ -6807,7 +7004,7 @@ TravelClock BotMgr::getClock(Player& bot, BotState const& state) const
     if (!worldConfig.bots.realMounts || !sBotUpkeep.hasMounts())
     {
         // (only a display, as if it had cast)
-        if (bot.getLevel() >= 20)
+        if (bot.getLevel() >= 20 && !worldConfig.bots.earnedProgress)
         {
             clock.rideSpeed = plainSpeed * (bot.getLevel() >= 40 ? 2.0f : 1.6f);
             clock.mountTime = DefaultMountTime;
@@ -6861,7 +7058,7 @@ void BotMgr::setMounted(Player& bot, BotState& state, bool mounted)
             return;
         }
 
-        if (bot.getLevel() < 20)
+        if (bot.getLevel() < 20 || worldConfig.bots.earnedProgress)
             return;
 
         state.upkeep.hasPlainMount = true;
@@ -6978,6 +7175,10 @@ void BotMgr::sellAndRepair(Player& bot)
 
         // a bag it can still put on
         if (worldConfig.bots.buyBags && item->isContainer())
+            continue;
+
+        // a mount it has paid for
+        if (worldConfig.bots.earnedProgress && sBotUpkeep.isMountItem(item->getEntry()))
             continue;
 
         // what it shoots with

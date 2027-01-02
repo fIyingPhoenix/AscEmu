@@ -126,7 +126,7 @@ namespace Bots
         bool knowsNode(Player& player, uint32_t nodeId)
         {
             TaxiPath const* taxi = player.getTaxiData();
-            return !worldConfig.bots.knownFlightsOnly || (taxi != nullptr && taxi->isTaximaskNodeKnown(nodeId));
+            return (!worldConfig.bots.knownFlightsOnly && !worldConfig.bots.earnedProgress) || (taxi != nullptr && taxi->isTaximaskNodeKnown(nodeId));
         }
 
         // Dry ground next to the stop of a ship: the pier or the platform of the tower. Looked for
@@ -546,7 +546,7 @@ namespace Bots
     // A flight master near its way whose node it does not know: there first.
     bool BotTravel::findNewMaster(Player& bot, TravelState& travel, uint32_t team, LocationVector const& target) const
     {
-        if (!worldConfig.bots.knownFlightsOnly || team > 1)
+        if ((!worldConfig.bots.knownFlightsOnly && !worldConfig.bots.earnedProgress) || team > 1)
             return false;
 
         const LocationVector own = bot.GetPosition();

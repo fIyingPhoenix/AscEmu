@@ -1232,6 +1232,50 @@
            HearthBelowPercent = "15">
 
 ################################################################################
+# BotProgress
+#
+#    Earned
+#        1: a bot is given nothing. It starts like a new character, hunts alone
+#        and does quests, and goes on where it logged out. Its level, spells,
+#        riding, mount, professions, equipment, money and flight points are
+#        earned, looted or bought. No bot is put into a dungeon party, a raid, a
+#        city or a battleground by its plan. Meant for a realm with new bots:
+#        those that exist keep what they have.
+#        0: a bot gets the level of the place it is sent to, and what goes with
+#        that level.
+#        Default: 0
+#
+#    TrainerTrips
+#        1: a bot that hunts alone goes to a trainer when there is something for
+#        it that it can pay. With Earned = 0 that is the spells of its class
+#        after a new level, with Earned = 1 also riding, its professions and then
+#        a mount from a vendor.
+#        0: it learns nothing after its start.
+#        Default: 1
+#
+#    TrainerRange
+#        How far it goes for that, in yards on its continent.
+#        Range 100 - 20000. Default: 3000
+#
+#    MoneyReservePercent
+#        This share of its money is not spent on lessons and mounts.
+#        Range 0 - 90. Default: 10
+#
+#    ActivityMinutes
+#        A bot that hunts or is on the way to a town and gets nothing done for
+#        this long (no kill, no experience, not nearer) does something else. An
+#        errand that failed is tried again later, every time after a longer
+#        pause. 0: never. Range 0 - 240. Default: 15
+#
+################################################################################
+
+<BotProgress Earned              = "0"
+             TrainerTrips        = "1"
+             TrainerRange        = "3000"
+             MoneyReservePercent = "10"
+             ActivityMinutes     = "15">
+
+################################################################################
 # BotBattle
 #
 #    Objectives

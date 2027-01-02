@@ -259,7 +259,7 @@ namespace Bots
         std::map<CellKey, TownSpot> townCells;
 
         // the spawns by entry are only needed for the quests of the bots
-        const bool keepSpawns = worldConfig.bots.questsEnabled;
+        const bool keepSpawns = worldConfig.bots.questsEnabled || worldConfig.bots.trainerTrips;
 
         for (const uint32_t mapId : Continents)
         {
@@ -924,6 +924,27 @@ namespace Bots
             ++seen;
             if (rng() % seen == 0)
                 found = &spot;
+        }
+
+        return found;
+    }
+
+    GrindSpot const* BotWorld::nearestGrind(uint32_t mapId, LocationVector const& pos, uint32_t level, uint32_t teamBit) const
+    {
+        GrindSpot const* found = nullptr;
+        float best = 0.0f;
+
+        for (GrindSpot const& spot : m_grind)
+        {
+            if (spot.mapId != mapId || (spot.teams & teamBit) == 0 || spot.level > level + 1 || spot.level + 4 < level)
+                continue;
+
+            const float distance = distance2d(spot.pos, pos);
+            if (distance < 100.0f || (found != nullptr && distance >= best) || leadsThroughDanger(mapId, pos, spot.pos, level + 4, teamBit))
+                continue;
+
+            best = distance;
+            found = &spot;
         }
 
         return found;

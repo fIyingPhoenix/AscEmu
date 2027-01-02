@@ -149,6 +149,12 @@ std::vector<std::string> BotMgr::describeBotFully(Player& bot, BotState const& s
     if (walk.failed.size() != 0)
         lines.push_back(fmt::format("places given up {}, the last one: {}", walk.failed.size(), BotWalk::nameOf(walk.failed.getLastFailure())));
 
+    if (state.goals.current != GoalKind::None)
+        lines.push_back(fmt::format("goal: {} (score {:.0f})", nameOf(state.goals.current), state.goals.score));
+    if (state.training.trip.entry != 0)
+        lines.push_back(fmt::format("could go to {} for {} {}, {:.0f} yards away", state.training.trip.entry, state.training.trip.lessons, state.training.trip.isMount ? "mount" : "lessons", bot.GetPosition().getExactDist2d(state.training.trip.place)));
+    lines.push_back(fmt::format("errands given up {}, nothing done for {} s", state.goals.memory.size(), state.goals.watch.getIdleTime() / 1000));
+
     for (uint32_t i = 0; i < state.quest.heldCount; ++i)
         lines.push_back(fmt::format("quest {}, progress {}, failed to hand in {} times", state.quest.held[i].questId, state.quest.held[i].progress, state.quest.held[i].failures));
 

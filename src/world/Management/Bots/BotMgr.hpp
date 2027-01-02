@@ -22,6 +22,8 @@ This file is released under the MIT license. See README-MIT for more information
 #include "BotSwim.hpp"
 #include "BotTravel.hpp"
 #include "BotUpkeep.hpp"
+#include "BotGoals.hpp"
+#include "BotTraining.hpp"
 #include "BotWalk.hpp"
 #include "Platform/SymbolVisibility.hpp"
 #include "Utilities/LocationVector.hpp"
@@ -339,6 +341,10 @@ namespace Bots
         // its mount, see BotUpkeep.hpp
         UpkeepState upkeep;
 
+        // what it does next, and what it learns, see BotGoals.hpp and BotTraining.hpp
+        GoalState goals;
+        TrainingState training;
+
         bool routeAims = false;             // the one who goes first: it is on its way to a boss, and fights only what stands in that way
         uint16_t visitPulls = 0;            // ... packs it pulled in this visit
         uint16_t aimBlocked = 0xFFFF;       // ... the place of a boss it finds no way to from where it is, 0xFFFF: none
@@ -480,6 +486,9 @@ namespace Bots
         Bots::DuelTotals duels;
         Bots::BattleTotals battle;          // banners, flags
         Bots::UpkeepTotals upkeep;          // mounts, bags, repairs, hearthstones
+        Bots::TrainingTotals training;      // lessons, mounts bought
+        uint64_t goalsFailed = 0;           // errands that did not work
+        uint64_t idleActivities = 0;        // times a bot got nothing done for a long time
         uint64_t fishCaught = 0;            // times a bot took something off the hook
         Bots::WalkTotals walk;              // long ways on foot
         uint64_t questsAccepted = 0;        // quests the bots took from a giver
@@ -701,6 +710,9 @@ private:
     bool foodTrip(Player& bot, Bots::BotState& state);
     bool startFoodErrand(Player& bot, Bots::BotState& state);
     bool startTownErrand(Player& bot, Bots::BotState& state);
+    bool startErrand(Player& bot, Bots::BotState& state);
+    void endGoal(Player& bot, Bots::BotState& state, bool hasWorked);
+    void watchActivity(Player& bot, Bots::BotState& state, uint32_t thinkTime);
 
     // BotReport.cpp
     bool queueForBot(Player const& caller, uint32_t botGuidLow, std::function<std::vector<std::string>(Player&, Bots::BotState&)> work);
@@ -834,6 +846,8 @@ private:
     std::array<std::atomic<uint64_t>, 15> m_groupTime{};         // index: what the group does, see BotMgr.cpp
     std::array<std::atomic<int64_t>, 16> m_census{};            // index: the bit of BotState::censusMask
     std::array<std::atomic<int64_t>, 4> m_liveVisit{};          // see Totals::liveVisit
+    std::atomic<uint64_t> m_goalsFailed = 0;
+    std::atomic<uint64_t> m_idleActivities = 0;
     std::array<std::atomic<uint64_t>, 5> m_endedVisits{};       // see Totals::endedVisits
     std::array<std::atomic<int64_t>, 2> m_gateMissing{};        // index: dungeons, raids
     std::array<std::atomic<uint64_t>, 3> m_bossFirstDeaths{};   // index: tank, healer, damage
