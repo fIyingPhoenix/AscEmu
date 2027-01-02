@@ -47,6 +47,7 @@ namespace Bots
         uint32_t flySpell = 0;          // the spell of its flying mount, 0: none
         uint32_t flySpeed = 0;          // percent it is faster with it in the air
         uint32_t flyCastTime = 0;       // ms
+        uint32_t flyType = 0;           // from 4.x on: the type of it, its speed comes from there
         bool hasPlainMount = false;     // sits on a display alone, without a spell
         bool isHearthing = false;       // has begun to use its hearthstone
         uint32_t hearthCastAt = 0;      // last seen casting it
@@ -80,6 +81,9 @@ namespace Bots
         /// The same with its flying mount. Off the other one first.
         MountStep mountFlying(Player& bot, BotState& state);
 
+        /// The flying mount of the bot would fly here. Always so before 4.x, there the spell says it.
+        [[nodiscard]] static bool isFlyingHere(Player& bot, UpkeepState const& upkeep);
+
         /// Lowest durability of what the bot wears, in percent. 100: nothing can break.
         [[nodiscard]] static uint32_t lowestDurability(Player& bot);
 
@@ -107,6 +111,7 @@ namespace Bots
         struct Mount
         {
             uint32_t spell = 0;
+            uint32_t type = 0;              // from 4.x on, see MountType.dbc
             uint32_t speed = 0;             // percent
             uint32_t level = 0;
             uint32_t riding = 0;            // value of the skill it asks for
@@ -134,7 +139,7 @@ namespace Bots
         // written once by build, then only read
         std::vector<Mount> m_mounts;
         std::vector<Mount> m_flyingMounts;
-        uint32_t m_coldWeatherLevel = 0;            // for flying in Northrend, 0: no trainer teaches it
+        std::unordered_map<uint32_t, uint32_t> m_licences;  // what a trainer teaches for flying on a continent: level by spell
         std::vector<RidingRank> m_ridingRanks;      // by step
         std::unordered_map<uint32_t, uint32_t> m_bags;  // bags of the vendors: slots by item entry
 

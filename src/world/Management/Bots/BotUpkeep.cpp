@@ -28,9 +28,13 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Spell/SpellInfo.hpp"
 #include "Spell/SpellMgr.hpp"
 #include "Storage/MySQLDataStore.hpp"
+#include "Storage/WDB/WDBStores.hpp"
+#include "Storage/WDB/WDBStructures.hpp"
 #include "Utilities/Util.hpp"
 
 #include <algorithm>
+#include <iterator>
+#include <limits>
 #include <set>
 
 using namespace Bots;
@@ -38,7 +42,10 @@ using namespace Bots;
 namespace
 {
     constexpr uint32_t HearthstoneEntry = 6948;
-    constexpr uint32_t ColdWeatherFlying = 54197;
+
+    // for flying in Northrend, in the old world from 4.x on, and in Pandaria
+    constexpr uint32_t FlyingLicences[] = { 54197, 90267, 115913 };
+
     constexpr uint32_t MountRetry = 15000;      // ms after a mount spell that did not work
     constexpr float TownRange = 60.0f;          // yards around the bot in which it talks to somebody
     constexpr float HomeNear = 300.0f;          // its home is here already
@@ -84,6 +91,78 @@ namespace
         }
 
         return isMount && speed > 0 ? static_cast<uint32_t>(speed) : 0;
+    }
+
+    /// one speed a mount has, with the riding skill for it
+    struct MountRank
+    {
+        uint32_t riding = 0;
+        uint32_t speed = 0;         // percent
+        bool isFlying = false;
+    };
+
+    /// From 4.x on the spell of a mount has no speed, only a type. The speed is that of the best
+    /// capability of the type the rider has the skill, the place and the spell for.
+    uint32_t readRanks(SpellInfo const& spell, std::unordered_map<uint32_t, uint32_t> const& licences, std::vector<MountRank>& ranks)
+    {
+        ranks.clear();
+        if (!WoW::isServerExpansionAtLeast(WoW::Expansion::_Cata))
+            return 0;
+
+        uint32_t typeId = 0;
+        for (uint8_t i = 0; i < MAX_SPELL_EFFECTS; ++i)
+        {
+            if (spell.getEffectApplyAuraName(i) == SPELL_AURA_MOUNTED)
+                typeId = static_cast<uint32_t>(std::max(spell.getEffectMiscValueB(i), 0));
+        }
+
+        auto const* type = typeId != 0 ? sMountTypeStore.lookupEntry(typeId) : nullptr;
+        if (type == nullptr)
+            return 0;
+
+        for (const uint32_t capabilityId : type->capabilities)
+        {
+            auto const* capability = capabilityId != 0 ? sMountCapabilityStore.lookupEntry(capabilityId) : nullptr;
+            SpellInfo const* speedSpell = capability != nullptr && capability->speedModSpell != 0 ? sSpellMgr.getSpellInfo(capability->speedModSpell) : nullptr;
+            if (speedSpell == nullptr)
+                continue;
+
+            // not one that only swims, and none for a single place
+            if ((capability->flag & 0x3) == 0 || capability->reqArea != 0 || capability->reqAura != 0)
+                continue;
+
+            MountRank rank;
+            rank.riding = capability->reqRidingSkill;
+            for (uint8_t i = 0; i < MAX_SPELL_EFFECTS; ++i)
+            {
+                const uint32_t aura = speedSpell->getEffectApplyAuraName(i);
+                if (aura == SPELL_AURA_ENABLE_FLIGHT2)
+                {
+                    rank.isFlying = true;
+                    rank.speed = static_cast<uint32_t>(std::max(speedSpell->calculateEffectValue(i), 0));
+                }
+                else if (aura == SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED && !rank.isFlying)
+                {
+                    rank.speed = static_cast<uint32_t>(std::max(speedSpell->calculateEffectValue(i), 0));
+                }
+            }
+
+            // a flying speed is listed once for every continent, one on the ground is for all of them
+            if (rank.speed == 0 || (rank.isFlying ? capability->reqSpell != 0 && !licences.contains(capability->reqSpell)
+                : capability->reqSpell != 0 || capability->reqMap != std::numeric_limits<uint32_t>::max()))
+            {
+                continue;
+            }
+
+            if (std::none_of(ranks.begin(), ranks.end(), [&rank](MountRank const& other) { return other.riding == rank.riding && other.speed == rank.speed && other.isFlying == rank.isFlying; }))
+                ranks.push_back(rank);
+        }
+
+        // what flies is not ridden on the ground: it would take off on its own
+        if (std::any_of(ranks.begin(), ranks.end(), [](MountRank const& rank) { return rank.isFlying; }))
+            std::erase_if(ranks, [](MountRank const& rank) { return !rank.isFlying; });
+
+        return typeId;
     }
 
     int8_t emptyBagSlot(ItemInterface& items)
@@ -133,8 +212,12 @@ void BotUpkeep::build()
         {
             for (SpellInfo const* spell : { trainerSpell.castRealSpell, trainerSpell.learnSpell, trainerSpell.castSpell })
             {
-                if (spell != nullptr && spell->getId() == ColdWeatherFlying)
-                    m_coldWeatherLevel = m_coldWeatherLevel == 0 ? trainerSpell.requiredLevel : std::min(m_coldWeatherLevel, trainerSpell.requiredLevel);
+                if (spell != nullptr && std::find(std::begin(FlyingLicences), std::end(FlyingLicences), spell->getId()) != std::end(FlyingLicences))
+                {
+                    const auto [known, isNew] = m_licences.try_emplace(spell->getId(), trainerSpell.requiredLevel);
+                    if (!isNew)
+                        known->second = std::min(known->second, trainerSpell.requiredLevel);
+                }
 
                 for (uint8_t i = 0; spell != nullptr && i < MAX_SPELL_EFFECTS; ++i)
                 {
@@ -154,6 +237,9 @@ void BotUpkeep::build()
     }
     std::sort(m_ridingRanks.begin(), m_ridingRanks.end(), [](RidingRank const& left, RidingRank const& right) { return left.step < right.step; });
 
+    uint32_t groundMounts = 0;
+    uint32_t flyingMounts = 0;
+    std::vector<MountRank> ranks;
     for (const uint32_t entry : sold)
     {
         ItemProperties const* properties = sMySQLStore.getItemProperties(entry);
@@ -170,26 +256,42 @@ void BotUpkeep::build()
         for (auto const& itemSpell : properties->Spells)
         {
             SpellInfo const* spell = itemSpell.Id > 0 ? sSpellMgr.getSpellInfo(static_cast<uint32_t>(itemSpell.Id)) : nullptr;
-            const uint32_t flying = spell != nullptr ? flyingSpeed(*spell) : 0;
-            const uint32_t speed = flying == 0 && spell != nullptr ? mountSpeed(*spell) : flying;
-            if (speed == 0)
+            if (spell == nullptr)
+                continue;
+
+            const uint32_t type = readRanks(*spell, m_licences, ranks);
+            if (type == 0)
+            {
+                // the speed is in the spell itself
+                const uint32_t flying = flyingSpeed(*spell);
+                const uint32_t speed = flying != 0 ? flying : mountSpeed(*spell);
+                if (speed != 0)
+                    ranks.push_back({ properties->RequiredSkill == SKILL_RIDING ? properties->RequiredSkillRank : flying != 0 ? 225u : 75u, speed, flying != 0 });
+            }
+            if (ranks.empty())
                 continue;
 
             Mount mount;
             mount.spell = spell->getId();
-            mount.speed = speed;
-            mount.riding = properties->RequiredSkill == SKILL_RIDING ? properties->RequiredSkillRank : flying != 0 ? 225 : 75;
-            mount.level = std::max(properties->RequiredLevel, ridingLevel(mount.riding));
+            mount.type = type;
             mount.races = properties->AllowableRace;
             mount.classes = properties->AllowableClass;
             mount.faction = properties->RequiredFaction;
             mount.standing = properties->RequiredFactionStanding;
-            (flying != 0 ? m_flyingMounts : m_mounts).push_back(mount);
+            for (MountRank const& rank : ranks)
+            {
+                mount.speed = rank.speed;
+                mount.riding = std::max<uint32_t>(std::max<uint32_t>(rank.riding, rank.isFlying ? 225 : 75), properties->RequiredSkill == SKILL_RIDING ? properties->RequiredSkillRank : 0);
+                mount.level = std::max(properties->RequiredLevel, ridingLevel(mount.riding));
+                (rank.isFlying ? m_flyingMounts : m_mounts).push_back(mount);
+            }
+
+            ++(ranks.front().isFlying ? flyingMounts : groundMounts);
             break;
         }
     }
 
-    sLogger.info("TestBots : upkeep: {} mounts, {} that fly, {} ranks of riding, {} kinds of bags", m_mounts.size(), m_flyingMounts.size(), m_ridingRanks.size(), m_bags.size());
+    sLogger.info("TestBots : upkeep: {} mounts, {} that fly, {} ranks of riding, {} kinds of bags", groundMounts, flyingMounts, m_ridingRanks.size(), m_bags.size());
 }
 
 // The level from which on a player can have that much of the skill.
@@ -202,6 +304,9 @@ uint32_t BotUpkeep::ridingLevel(uint32_t skillValue) const
     }
 
     // no trainer teaches it: as the game had it
+    if (skillValue > 300)
+        return 80;
+
     if (skillValue > 150)
         return skillValue <= 225 && WoW::isServerExpansionAtLeast(WoW::Expansion::_WotLK) ? 60 : 70;
 
@@ -233,11 +338,25 @@ void BotUpkeep::prepare(Player& bot, BotState& state) const
 
     state.upkeep.flySpell = flying->spell;
     state.upkeep.flySpeed = flying->speed;
+    state.upkeep.flyType = flying->type;
     state.upkeep.flyCastTime = std::max<uint32_t>(getCastTime(sSpellCastTimesStore.lookupEntry(spell->getCastingTimeIndex())), 1);
 
-    // what the trainer in Northrend teaches
-    if (m_coldWeatherLevel != 0 && bot.getLevel() >= m_coldWeatherLevel && !bot.hasSpell(ColdWeatherFlying))
-        bot.addSpell(ColdWeatherFlying);
+    // what the trainers of the continents teach
+    for (auto const& [licence, level] : m_licences)
+    {
+        if (bot.getLevel() >= level && !bot.hasSpell(licence))
+            bot.addSpell(licence);
+    }
+}
+
+bool BotUpkeep::isFlyingHere(Player& bot, UpkeepState const& upkeep)
+{
+    if (upkeep.flyType == 0)
+        return true;
+
+    auto const* capability = bot.getMountCapability(upkeep.flyType);
+    SpellInfo const* speedSpell = capability != nullptr && capability->speedModSpell != 0 ? sSpellMgr.getSpellInfo(capability->speedModSpell) : nullptr;
+    return speedSpell != nullptr && speedSpell->hasEffectApplyAuraName(SPELL_AURA_ENABLE_FLIGHT2);
 }
 
 BotUpkeep::Mount const* BotUpkeep::chooseMount(Player& bot, std::vector<Mount> const& mounts) const

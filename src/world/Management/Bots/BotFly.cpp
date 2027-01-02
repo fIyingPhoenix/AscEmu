@@ -161,7 +161,8 @@ bool BotFly::canFly(Player& bot, BotState const& state)
 {
     return worldConfig.bots.flyingMounts && worldConfig.bots.mounted && state.upkeep.flySpell != 0
         && worldConfig.terrainCollision.isCollisionEnabled && bot.isAlive() && !bot.isInCombat() && bot.GetTransport() == nullptr
-        && !BotSwim::isSwimming(bot) && bot.isOutdoors() && bot.canUseFlyingMountHere();
+        && !BotSwim::isSwimming(bot) && bot.isOutdoors() && bot.canUseFlyingMountHere()
+        && BotUpkeep::isFlyingHere(bot, state.upkeep);
 }
 
 bool BotFly::isWorthIt(Player& bot, BotState& state, LocationVector const& goal) const
