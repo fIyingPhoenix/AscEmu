@@ -100,6 +100,7 @@ namespace Bots
         LocationVector targetPos;
         bool walking = false;                   // the way to it was asked for
         uint32_t stageUntil = 0;                // ms time at which the bot gives it up
+        uint32_t openUntil = 0;                 // ms time until which it kneels at the open node, 0: not open
         uint32_t scanAt = 0;                    // ms time of the next look for a node
         uint64_t skinGuid = 0;                  // a corpse it may skin
         uint32_t skinUntil = 0;                 // ms time until which it tries to

@@ -119,6 +119,7 @@ namespace
         hands.doneCursor = static_cast<uint8_t>((hands.doneCursor + 1) % hands.doneGuids.size());
         hands.stage = HandStage::None;
         hands.guid = 0;
+        hands.openUntil = 0;
         hands.nextAt = now + 500;
     }
 }
@@ -267,6 +268,14 @@ bool BotQuest::useHands(Player& bot, BotState& state, uint32_t now)
             // the spell has opened the loot
             if (bot.getLootGuid() == hands.guid)
             {
+                // it kneels there for a moment, for everybody to see
+                if (hands.openUntil == 0)
+                    hands.openUntil = std::max<uint32_t>(now + BotMgr::getLootTime(), 1);
+
+                if (!isReached(now, hands.openUntil))
+                    return true;
+
+                hands.openUntil = 0;
                 hands.stage = HandStage::Looting;
                 hands.until = now + LootTime;
                 queueTask(bot, state.quest, Task::TakeLoot, 0, now);

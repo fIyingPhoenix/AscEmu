@@ -100,6 +100,7 @@ namespace
     constexpr uint32_t ComboCount = static_cast<uint32_t>(sizeof(Combos) / sizeof(Combos[0]));
 
     constexpr float HomeRange = 50.0f;
+    constexpr float LootReach = 4.5f;               // yards to a corpse
 
     constexpr uint32_t MoveIdChase = 0xB071;
     constexpr uint32_t MoveIdWander = 0xB072;
@@ -2116,6 +2117,7 @@ void BotMgr::updateSimple(Player& bot, BotState& state, uint32_t thinkTime)
             ++m_deathsByRole[static_cast<size_t>(state.plan.role)];
             bot.eventAttackStop();
             state.targetGuid = 0;
+            closeLoot(bot, state);
             state.lootGuid = 0;
         }
 
@@ -2376,6 +2378,7 @@ void BotMgr::updateRealistic(Player& bot, BotState& state, uint32_t thinkTime)
         setSitting(bot, state, false);
     }
     else if (!bot.isInCombat() && state.targetGuid == 0
+        && (!isAlone || state.lootGuid == 0)    // what it has killed first, then the meal
         && (bot.getHealthPct() < restHealth || (bot.getPowerType() == POWER_TYPE_MANA && bot.getPowerPct(POWER_TYPE_MANA) < restMana))
         && (!state.food.restOver || bot.getHealthPct() < restHealth / 2 || (bot.getPowerType() == POWER_TYPE_MANA && bot.getPowerPct(POWER_TYPE_MANA) < restMana / 2)))
     {
@@ -2585,6 +2588,7 @@ bool BotMgr::handleDeath(Player& bot, BotState& state, uint32_t thinkTime)
 
         bot.eventAttackStop();
         state.targetGuid = 0;
+        closeLoot(bot, state);
         state.lootGuid = 0;
         state.travelling = false;
         state.errand = 0;
@@ -2743,6 +2747,10 @@ bool BotMgr::handleDeath(Player& bot, BotState& state, uint32_t thinkTime)
 
 bool BotMgr::grindStep(Player& bot, BotState& state, bool searchNew, bool elitesToo)
 {
+    // attacked while it looted: the corpse is closed, it comes back to it after the fight
+    if (bot.isInCombat())
+        closeLoot(bot, state);
+
     if (state.spellLevel != bot.getLevel())
         rebuildSpells(bot, state);
 
@@ -8006,13 +8014,16 @@ void BotMgr::updateCombatRole(Player& bot, BotState& state)
 bool BotMgr::tryLoot(Player& bot, BotState& state)
 {
     Creature* corpse = bot.getWorldMapCreature(state.lootGuid);
-    if (corpse == nullptr || corpse->isAlive() || state.lootTimer == 0 || !corpse->HasLootForPlayer(&bot))
+    if (corpse == nullptr || corpse->isAlive() || (state.lootTimer == 0 && state.lootOpenUntil == 0) || !corpse->HasLootForPlayer(&bot))
     {
+        closeLoot(bot, state);
         state.lootGuid = 0;
         return false;
     }
 
-    if (bot.CalcDistance(corpse) > 4.5f)
+    // (not on the run: to the corpse, and then it stands)
+    const float distance = bot.CalcDistance(corpse);
+    if (state.lootOpenUntil == 0 && (distance > LootReach || (distance > LootReach / 2.0f && !bot.movespline->Finalized())))
     {
         if (moveNear(bot, state, *corpse, 1.5f))
             return true;
@@ -8025,8 +8036,24 @@ bool BotMgr::tryLoot(Player& bot, BotState& state)
     WorldSession* session = bot.getSession();
     const uint64_t corpseGuid = corpse->getGuid();
 
-    // what a client does with its loot window: open, take the money, take every item, close
-    bot.sendLoot(corpseGuid, LOOT_CORPSE, bot.GetMapId());
+    // What a client does with its loot window: open, take the money, take every item, close. As
+    // long as it is open everybody around sees the bot kneel: not all in the same moment.
+    const uint32_t now = Util::getMSTime();
+    if (state.lootOpenUntil == 0)
+    {
+        if (!bot.movespline->Finalized())
+            bot.stopMoving();
+
+        setSitting(bot, state, false);
+        setMounted(bot, state, false);
+        bot.setFacing(bot.getAbsoluteAngle(corpse->GetPosition()));
+        bot.sendLoot(corpseGuid, LOOT_CORPSE, bot.GetMapId());
+        state.lootOpenUntil = std::max<uint32_t>(now + getLootTime(), 1);
+        return true;
+    }
+
+    if (static_cast<int32_t>(now - state.lootOpenUntil) < 0)
+        return true;
 
     Loot& loot = corpse->loot;
     if (loot.gold != 0)
@@ -8073,10 +8100,23 @@ bool BotMgr::tryLoot(Player& bot, BotState& state)
     if (lootedEquipment)
         state.gearTimer = 0;
 
-    session->doLootRelease(WoWGuid(corpseGuid));
-
+    closeLoot(bot, state);
     state.lootGuid = 0;
     return true;
+}
+
+void BotMgr::closeLoot(Player& bot, BotState& state) const
+{
+    if (state.lootOpenUntil == 0)
+        return;
+
+    state.lootOpenUntil = 0;
+    releaseLoot(bot, state.lootGuid);
+}
+
+uint32_t BotMgr::getLootTime()
+{
+    return 800 + Util::getRandomUInt(700);
 }
 
 void BotMgr::releaseLoot(Player& bot, uint64_t lootGuid) const

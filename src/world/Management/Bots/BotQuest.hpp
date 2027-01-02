@@ -98,6 +98,7 @@ namespace Bots
         uint32_t emote = 0;             // an emote in place of a spell
         bool isTalk = false;            // a talk in place of a spell
         uint32_t until = 0;             // the stage is given up
+        uint32_t openUntil = 0;         // it kneels at the open crate until then, 0: not open
         uint32_t usedAt = 0;
         uint32_t nextAt = 0;            // the next look for something to use
         std::array<uint64_t, 8> doneGuids{};    // what it has used or did not get to

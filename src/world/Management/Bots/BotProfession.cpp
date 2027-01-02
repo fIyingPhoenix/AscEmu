@@ -1154,6 +1154,7 @@ void BotProfession::resetGather(ProfessionState& profession, bool skipTarget) co
     }
 
     profession.stage = GatherStage::None;
+    profession.openUntil = 0;
     profession.targetGuid = 0;
     profession.targetIsCorpse = false;
     profession.walking = false;
@@ -1242,6 +1243,13 @@ bool BotProfession::gatherStep(Player& bot, BotState& state)
                 // the spell has opened the loot of the node or the corpse
                 if (bot.getLootGuid() == profession.targetGuid)
                 {
+                    // it kneels there for a moment, for everybody to see
+                    if (profession.openUntil == 0)
+                        profession.openUntil = std::max<uint32_t>(now + BotMgr::getLootTime(), 1);
+
+                    if (!isReached(now, profession.openUntil))
+                        return true;
+
                     profession.stage = GatherStage::TakeLoot;
                     profession.stageUntil = now + TaskTime;
                     queueGatherTask(bot, GatherStage::TakeLoot);

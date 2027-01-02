@@ -134,6 +134,7 @@ namespace Bots
         uint32_t healTimer = 0;             // ms until the bot may heal itself again
         uint64_t targetGuid = 0;
         uint64_t lootGuid = 0;
+        uint32_t lootOpenUntil = 0;         // ms time until which it kneels at the open corpse, 0: not open
         uint32_t spellCursor = 0;
         uint32_t spellLevel = 0;            // level the spell lists were made for
 
@@ -572,6 +573,10 @@ public:
 
     /// closes the loot window of a bot the way its client does (map thread)
     void releaseLoot(Player& bot, uint64_t lootGuid) const;
+    void closeLoot(Player& bot, Bots::BotState& state) const;
+
+    /// ms a bot stays at what it has opened, before it has taken everything
+    static uint32_t getLootTime();
 
     /// no bot is touched after this (server shutdown)
     void shutdown();
