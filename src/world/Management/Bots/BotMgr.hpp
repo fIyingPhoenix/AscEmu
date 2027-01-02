@@ -400,6 +400,7 @@ namespace Bots
         uint64_t bgEntries = 0;
         uint64_t pvpKills = 0;
         uint64_t flights = 0;               // flights with a flight master
+        uint64_t learnedFlights = 0;        // flight masters they came to for the first time
         uint64_t transportRides = 0;        // boats and zeppelins boarded
         uint64_t portals = 0;               // walks through a portal between two continents
         uint64_t teleportFallbacks = 0;     // journeys that ended with a teleport

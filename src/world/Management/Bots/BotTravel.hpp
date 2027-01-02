@@ -5,11 +5,13 @@ This file is released under the MIT license. See README-MIT for more information
 
 #pragma once
 
+#include "BotNavigation.hpp"
 #include "Utilities/LocationVector.hpp"
 
 #include <atomic>
 #include <cstdint>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 class Player;
@@ -19,8 +21,11 @@ class WorldMap;
 // How a test bot gets to a far place, the way a player does:
 //
 // - a short way on its continent: on foot or on its mount
-// - a long way on its continent: on foot to the nearest flight master of its side, a flight
-//   over the flight paths of the game, the rest on foot
+// - a long way on its continent: what gets it there soonest from door to door. On the ground,
+//   or to a flight master, a flight over the flight paths of the game and the rest on the
+//   ground, or with its hearthstone when its home is near the place
+// - a flight master it passes and does not know yet: it goes there and learns the node. It
+//   flies only to nodes it knows
 // - to another continent: to the dock, onto the boat or zeppelin when it lies there, along
 //   with it over the change of map, off at the other dock
 // - between continents that a portal joins (the Dark Portal): on foot into its area trigger
@@ -48,6 +53,9 @@ namespace Bots
         Riding,
         Leaving,        // the step off the ship was asked for
         WalkToPortal,
+        AskLearn,       // at a flight master it did not know
+        WalkToLearn,
+        AskHearth,      // uses its hearthstone
         AskPortal       // the step into the portal was asked for
     };
 
@@ -57,9 +65,18 @@ namespace Bots
         Arrived,        // the bot is there
         Walk,           // walk or ride on to TravelState::walkTarget
         Busy,           // stand still: it waits, flies or is on a ship
+        Hearth,         // use the hearthstone
         Portal,         // walk into the area trigger TravelState::triggerId
         Teleport,       // no way: the old teleport
         Stuck           // no way and no teleport allowed
+    };
+
+    /// what a bot can travel with right now
+    struct TravelMeans
+    {
+        TravelClock clock;
+        bool canHearth = false;             // the hearthstone is ready and its home is on this map
+        LocationVector hearthPlace;
     };
 
     /// the journey of a bot, part of its state
@@ -68,6 +85,8 @@ namespace Bots
         TravelStage stage = TravelStage::None;
         bool isWayClosed = false;           // the walk to walkTarget was given up, see BotWalk
         bool walkOnly = false;              // a flight did not work: this journey goes on foot
+        bool noLearning = false;            // ... and it does not look for new flight masters
+        bool noHearth = false;              // the hearthstone did not work
         uint8_t tries = 0;
         uint16_t nodeFrom = 0;              // flight: indexes of the nodes
         uint16_t nodeTo = 0;
@@ -75,6 +94,9 @@ namespace Bots
         uint32_t triggerId = 0;
         uint32_t walkMap = 0;               // the map walkTarget is on
         LocationVector walkTarget;
+        uint32_t expectedTime = 0;          // ms, for the way it has chosen
+        uint32_t groundTime = 0;            // ... and all the way on the ground
+        uint32_t learnTime = 0;             // ms since the last look for new flight masters
         uint32_t stageTime = 0;             // ms in this stage
         uint32_t waitTime = 0;              // ms at the dock
         uint32_t pollTime = 0;              // ms since the last look for the ship
@@ -89,13 +111,14 @@ namespace Bots
 
         /// One step of the journey of a bot to a place (map thread, with the decisions of the
         /// bot). elapsed: ms since the last step.
-        TravelStep step(Player& bot, TravelState& travel, uint32_t teamBit, uint32_t destMap, LocationVector const& dest, uint32_t elapsed);
+        TravelStep step(Player& bot, TravelState& travel, uint32_t teamBit, uint32_t destMap, LocationVector const& dest, TravelMeans const& means, uint32_t elapsed);
 
         [[nodiscard]] static std::string_view nameOf(TravelStage stage);
 
         [[nodiscard]] bool isActive(TravelState const& travel) const { return travel.stage != TravelStage::None; }
 
         [[nodiscard]] uint64_t flights() const { return m_flights.load(std::memory_order_relaxed); }
+        [[nodiscard]] uint64_t learned() const { return m_learned.load(std::memory_order_relaxed); }
         [[nodiscard]] uint64_t rides() const { return m_rides.load(std::memory_order_relaxed); }
         [[nodiscard]] uint64_t portals() const { return m_portals.load(std::memory_order_relaxed); }
         [[nodiscard]] uint64_t fallbacks() const { return m_fallbacks.load(std::memory_order_relaxed); }
@@ -142,13 +165,16 @@ namespace Bots
         void buildShips(BotWorld const& world);
         void buildPortals(BotWorld const& world);
 
-        TravelStep decide(Player& bot, TravelState& travel, uint32_t teamBit, uint32_t destMap, LocationVector const& dest);
-        TravelStep approach(Player& bot, TravelState& travel, uint32_t teamBit, LocationVector const& target, float range, TravelStage walkStage);
+        TravelStep decide(Player& bot, TravelState& travel, uint32_t teamBit, uint32_t destMap, LocationVector const& dest, TravelMeans const& means);
+        TravelStep approach(Player& bot, TravelState& travel, uint32_t teamBit, TravelMeans const& means, LocationVector const& target, float range, TravelStage walkStage);
         TravelStep giveUp(TravelState& travel);
         void setStage(TravelState& travel, TravelStage stage) const;
 
-        [[nodiscard]] bool findFlight(uint32_t mapId, LocationVector const& from, LocationVector const& to, uint32_t team, uint64_t money, uint16_t& nodeFrom, uint16_t& nodeTo) const;
-        [[nodiscard]] Link const* pickLink(uint32_t mapId, LocationVector const& pos, uint32_t destMap, LocationVector const& dest, uint32_t teamBit, uint32_t level, bool shipsRun) const;
+        [[nodiscard]] FlightChoice findFlight(Player& bot, TravelClock const& clock, LocationVector const& to, uint32_t team) const;
+        [[nodiscard]] uint32_t flightTime(Player& bot, uint32_t team, uint16_t from, uint16_t to) const;
+        bool findNewMaster(Player& bot, TravelState& travel, uint32_t team, LocationVector const& target) const;
+        void queueLearning(Player& bot, uint16_t node);
+        [[nodiscard]] Link const* pickLink(TravelClock const& clock, uint32_t mapId, LocationVector const& pos, uint32_t destMap, LocationVector const& dest, uint32_t teamBit, uint32_t level, bool shipsRun) const;
         [[nodiscard]] uint16_t nextNode(uint32_t team, uint16_t from, uint16_t to) const;
 
         void queueFlight(Player& bot, uint16_t nodeFrom, uint16_t nodeTo);
@@ -157,11 +183,13 @@ namespace Bots
 
         bool m_built = false;
         std::vector<Node> m_nodes;
+        std::unordered_map<uint32_t, float> m_flightLengths;    // yards of a flight path, by both nodes
         std::vector<uint16_t> m_next[2];    // by team: the next node on the way from one node to another
         std::vector<Link> m_links;
         std::vector<Ship> m_ships;
 
         std::atomic<uint64_t> m_flights = 0;
+        std::atomic<uint64_t> m_learned = 0;    // flight masters
         std::atomic<uint64_t> m_rides = 0;
         std::atomic<uint64_t> m_portals = 0;
         std::atomic<uint64_t> m_fallbacks = 0;

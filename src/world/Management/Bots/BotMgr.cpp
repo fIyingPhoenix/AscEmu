@@ -1532,9 +1532,9 @@ void BotMgr::update(uint32_t diff)
                 totals.walk.routes, totals.walk.noWay, totals.walk.rides, totals.walk.planMicroseconds / std::max<uint64_t>(1, totals.walk.routes + totals.walk.noWay), totals.walk.slowestPlan);
 
         if (m_realistic)
-            sLogger.info("TestBots : walks: begun {}, arrived {} in {} s (expected {} s) | did not get ahead: to the side {}, way again {}, other way {}, back {} | given up: stood {}, walked around {}, took too long {}",
+            sLogger.info("TestBots : walks: begun {}, arrived {} in {} s (expected {} s) | did not get ahead: to the side {}, way again {}, other way {}, back {} | given up: stood {}, walked around {}, took too long {} | flight masters learned {}",
                 totals.walk.walks, totals.walk.arrived, totals.walk.actualSeconds, totals.walk.expectedSeconds, totals.walk.steered, totals.walk.replanned, totals.walk.avoided, totals.walk.retreated,
-                totals.walk.standing, totals.walk.circling, totals.walk.tooLong);
+                totals.walk.standing, totals.walk.circling, totals.walk.tooLong, totals.learnedFlights);
 
         if (m_realistic && worldConfig.bots.auctionEnabled)
             sLogger.info("TestBots : auction house: auctions posted {}, auctions bought {}, mails taken {}", totals.auctionsPosted, totals.auctionsBought, totals.mailsTaken);
@@ -1809,6 +1809,7 @@ Totals BotMgr::getTotals() const
     totals.bgEntries = m_bgEntries.load();
     totals.pvpKills = m_pvpKills.load();
     totals.flights = s_travel.flights();
+    totals.learnedFlights = s_travel.learned();
     totals.transportRides = s_travel.rides();
     totals.portals = s_travel.portals();
     totals.teleportFallbacks = s_travel.fallbacks() + m_rescues.load();
@@ -6038,7 +6039,15 @@ void BotMgr::goHome(Player& bot, BotState& state, uint32_t thinkTime)
     if (bot.isInCombat() && !bot.isOnTaxi() && !bot.isInFlight() && bot.GetTransport() == nullptr && grindStep(bot, state, false, false))
         return;
 
-    switch (s_travel.step(bot, state.travel, plan.teamBit, plan.homeMap, plan.home, thinkTime))
+    TravelMeans means;
+    if (state.travel.stage == TravelStage::None)
+    {
+        means.clock = getClock(bot, state);
+        means.canHearth = worldConfig.bots.hearthBelowPercent != 0 && BotUpkeep::canGoHome(bot);
+        means.hearthPlace = bot.getBindPosition();
+    }
+
+    switch (s_travel.step(bot, state.travel, plan.teamBit, plan.homeMap, plan.home, means, thinkTime))
     {
         case TravelStep::Arrived:
         {
@@ -6053,6 +6062,12 @@ void BotMgr::goHome(Player& bot, BotState& state, uint32_t thinkTime)
             rideTo(bot, state, state.travel.walkTarget);
             travelStep(bot, state, state.travel.walkTarget);
             state.travel.isWayClosed = !worldConfig.bots.teleportFallback && BotWalk::isClosed(state.walk, bot.GetMapId(), state.travel.walkTarget);
+            break;
+        }
+        case TravelStep::Hearth:
+        {
+            setMounted(bot, state, false);
+            sBotUpkeep.goHome(bot);
             break;
         }
         case TravelStep::Portal:

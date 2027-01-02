@@ -414,6 +414,7 @@ public:
         // how they get to a far place
         bool publicTransport;           // flight masters, boats, zeppelins and portals; off: a teleport
         bool roads;                     // long ways on foot follow the ground, with elevators; off: straight on
+        bool knownFlightsOnly;          // flies only to nodes it has been at, as a player
         float walkRange;                // yards up to which a bot goes on foot or on its mount
         uint32_t mountMinGain;          // ms the mount has to save, with the time to get on it
         uint32_t transportWaitSeconds;  // seconds a bot waits at a dock before it gives up

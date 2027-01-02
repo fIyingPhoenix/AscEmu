@@ -305,14 +305,22 @@ bool BotUpkeep::needsRepair(Player& bot)
 
 bool BotUpkeep::useHearthstone(Player& bot)
 {
-    if (worldConfig.bots.hearthBelowPercent == 0 || lowestDurability(bot) >= worldConfig.bots.hearthBelowPercent)
-        return false;
+    return worldConfig.bots.hearthBelowPercent != 0 && lowestDurability(bot) < worldConfig.bots.hearthBelowPercent && goHome(bot);
+}
 
+bool BotUpkeep::canGoHome(Player& bot)
+{
+    return findHearthstone(bot) != nullptr;
+}
+
+// The stone, when it can be used now.
+Item* BotUpkeep::findHearthstone(Player& bot)
+{
     // Only on its own map: a change of map must not happen in the update of the bot.
     if (bot.getBindMapId() != bot.GetMapId() || bot.isInCombat() || bot.isCastingSpell()
         || bot.GetPosition().getExactDist2dSq(bot.getBindPosition()) < HearthMin * HearthMin)
     {
-        return false;
+        return nullptr;
     }
 
     ItemInterface* items = bot.getItemInterface();
@@ -324,6 +332,15 @@ bool BotUpkeep::useHearthstone(Player& bot)
             stone = item;
     }
     if (stone == nullptr || stone->getItemProperties() == nullptr || !bot.cooldownCanCast(stone->getItemProperties(), 0))
+        return nullptr;
+
+    return stone;
+}
+
+bool BotUpkeep::goHome(Player& bot)
+{
+    Item* stone = findHearthstone(bot);
+    if (stone == nullptr)
         return false;
 
     const int32_t spellId = stone->getItemProperties()->Spells[0].Id;

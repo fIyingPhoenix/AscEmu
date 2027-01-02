@@ -57,10 +57,21 @@ namespace Bots
         constexpr float DockedRange = 15.0f;        // the ship lies at its stop
         constexpr float PortalRange = 9.0f;
         constexpr float DockTownRange = 500.0f;     // a town this near decides who may use a dock
-        constexpr float FlightGain = 0.75f;         // a flight has to save a quarter of the way on foot
+        constexpr float RoadFactor = 1.25f;         // a way on the ground is that much longer than the line
+        constexpr float FlightSpeed = 32.0f;        // yards a second, as the core flies a player
+        constexpr uint32_t FlightTalkTime = 5000;   // ms at the flight master, and to get going after it
+        constexpr uint32_t FlightMinGain = 20000;   // ms a flight has to save: it costs money
+        constexpr size_t NearMasters = 3;           // flight masters around the bot that are looked at
+        constexpr size_t NearNodes = 8;             // ... and nodes around the place
+        constexpr float LearnRange = 300.0f;        // yards to a flight master it does not know
+        constexpr float LearnDetour = 120.0f;       // yards it goes out of its way for it
+        constexpr uint32_t LearnPause = 10000;      // ms between two looks for one
+        constexpr uint32_t HearthTime = 12000;      // ms for the hearthstone
+        constexpr uint32_t HearthMinGain = 180000;  // ms it has to save: it is not ready again for long
 
         constexpr uint32_t JourneyLimit = 40 * 60 * 1000;   // ms after which a journey is given up
         constexpr uint32_t WalkLimit = 15 * 60 * 1000;      // ms on foot to a flight master, a dock or a portal
+        constexpr uint32_t LearnLimit = 3 * 60 * 1000;      // ms to a flight master on the way
         constexpr uint32_t AnswerTime = 4000;               // ms the thread of the map has to do what was asked
         constexpr uint32_t ShipPollTime = 1000;
         constexpr uint8_t MaxTries = 3;
@@ -94,6 +105,28 @@ namespace Bots
                 return false;
 
             return (mask[(nodeId - 1) / 8] & static_cast<uint8_t>(1u << ((nodeId - 1) % 8))) != 0;
+        }
+
+        // the living flight master next to a player
+        Creature* findMaster(WorldMap& map, Player& player)
+        {
+            std::vector<Creature*> around;
+            map.getSpatialIndex().collectObjectsInRange<Creature>(player.GetPosition(), MasterSearchRange, around);
+
+            for (Creature* creature : around)
+            {
+                if (creature != nullptr && creature->IsInWorld() && creature->isAlive() && creature->isTaxi() && !creature->isHostileTo(&player))
+                    return creature;
+            }
+
+            return nullptr;
+        }
+
+        // A player has to have been at a node to fly to it.
+        bool knowsNode(Player& player, uint32_t nodeId)
+        {
+            TaxiPath const* taxi = player.getTaxiData();
+            return !worldConfig.bots.knownFlightsOnly || (taxi != nullptr && taxi->isTaximaskNodeKnown(nodeId));
         }
 
         // Dry ground next to the stop of a ship: the pier or the platform of the tower. Looked for
@@ -251,7 +284,12 @@ namespace Bots
                 if (!std::all_of(points.begin(), points.end(), [mapId](WDB::Structures::TaxiPathNodeEntry const* point) { return point != nullptr && point->mapId == mapId; }))
                     continue;
 
-                edges[sourceItr->second].push_back({ destinationItr->second, std::max(1.0f, distance2d(source.pos, destination.pos)) });
+                float length = 0.0f;
+                for (size_t i = 1; i < points.size(); ++i)
+                    length += LocationVector(points[i - 1]->x, points[i - 1]->y, points[i - 1]->z, 0.0f).getExactDist(LocationVector(points[i]->x, points[i]->y, points[i]->z, 0.0f));
+
+                edges[sourceItr->second].push_back({ destinationItr->second, std::max(1.0f, length) });
+                m_flightLengths[static_cast<uint32_t>(sourceItr->second) << 16 | destinationItr->second] = length;
             }
         }
 
@@ -444,79 +482,102 @@ namespace Bots
         return m_next[team][static_cast<size_t>(from) * count + to];
     }
 
-    bool BotTravel::findFlight(uint32_t mapId, LocationVector const& from, LocationVector const& to, uint32_t team, uint64_t money, uint16_t& nodeFrom, uint16_t& nodeTo) const
+    // ms in the air, NoFlight: there is none, the bot does not know a node of it or cannot pay
+    uint32_t BotTravel::flightTime(Player& bot, uint32_t team, uint16_t from, uint16_t to) const
     {
-        if (team > 1 || m_nodes.empty())
-            return false;
-
-        // the nearest flight master of its side
-        uint16_t start = NoNode;
-        float startDistance = std::numeric_limits<float>::max();
-        for (size_t i = 0; i < m_nodes.size(); ++i)
-        {
-            Node const& node = m_nodes[i];
-            if (node.mapId != mapId || !node.hasMaster[team])
-                continue;
-
-            const float distance = distance2d(node.master[team], from);
-            if (distance < startDistance)
-            {
-                startDistance = distance;
-                start = static_cast<uint16_t>(i);
-            }
-        }
-
-        if (start == NoNode)
-            return false;
-
-        // the node it can fly to from there that is nearest to the place
-        uint16_t end = NoNode;
-        float endDistance = std::numeric_limits<float>::max();
-        for (size_t i = 0; i < m_nodes.size(); ++i)
-        {
-            Node const& node = m_nodes[i];
-            if (node.mapId != mapId || i == start || nextNode(team, start, static_cast<uint16_t>(i)) == NoNode)
-                continue;
-
-            const float distance = distance2d(node.pos, to);
-            if (distance < endDistance)
-            {
-                endDistance = distance;
-                end = static_cast<uint16_t>(i);
-            }
-        }
-
-        if (end == NoNode || startDistance + endDistance > distance2d(from, to) * FlightGain)
-            return false;
-
-        // what the flight costs: a bot that cannot pay goes on foot
         uint64_t fare = 0;
-        uint16_t current = start;
-        for (uint32_t hops = 0; current != end; ++hops)
+        float length = 0.0f;
+        uint16_t current = from;
+        for (uint32_t hops = 0; current != to; ++hops)
         {
-            const uint16_t next = nextNode(team, current, end);
-            if (next == NoNode || hops >= MaxHops)
-                return false;
+            const uint16_t next = nextNode(team, current, to);
+            if (next == NoNode || hops >= MaxHops || !knowsNode(bot, m_nodes[next].id))
+                return NoFlight;
 
             uint32_t path = 0;
             uint32_t cost = 0;
             sTaxiMgr.getTaxiPath(m_nodes[current].id, m_nodes[next].id, path, cost);
-            if (path == 0)
-                return false;
+            const auto flight = m_flightLengths.find(static_cast<uint32_t>(current) << 16 | next);
+            if (path == 0 || flight == m_flightLengths.end())
+                return NoFlight;
 
             fare += cost;
+            length += flight->second;
             current = next;
         }
 
-        if (money < fare)
+        return bot.getCoinage() >= fare ? static_cast<uint32_t>(length / FlightSpeed * 1000.0f) : NoFlight;
+    }
+
+    FlightChoice BotTravel::findFlight(Player& bot, TravelClock const& clock, LocationVector const& to, uint32_t team) const
+    {
+        const uint32_t mapId = bot.GetMapId();
+        const LocationVector from = bot.GetPosition();
+
+        // (the node of the flight master it starts at is learned there)
+        std::vector<FlightStop> starts;
+        std::vector<FlightStop> ends;
+        for (size_t i = 0; team <= 1 && i < m_nodes.size(); ++i)
+        {
+            Node const& node = m_nodes[i];
+            if (node.mapId != mapId)
+                continue;
+
+            if (node.hasMaster[team])
+                starts.push_back({ static_cast<uint16_t>(i), distance2d(node.master[team], from) * RoadFactor });
+            if (node.usable[team] && knowsNode(bot, node.id))
+                ends.push_back({ static_cast<uint16_t>(i), distance2d(node.pos, to) * RoadFactor });
+        }
+
+        const auto keepNearest = [](std::vector<FlightStop>& stops, size_t count)
+        {
+            const size_t kept = std::min(count, stops.size());
+            std::partial_sort(stops.begin(), stops.begin() + static_cast<std::ptrdiff_t>(kept), stops.end(), [](FlightStop const& left, FlightStop const& right) { return left.distance < right.distance; });
+            stops.resize(kept);
+        };
+        keepNearest(starts, NearMasters);
+        keepNearest(ends, NearNodes);
+
+        TravelClock flightClock = clock;
+        flightClock.minGain = std::max(clock.minGain, FlightMinGain);
+        return chooseFlight(flightClock, distance2d(from, to) * RoadFactor, starts, ends, FlightTalkTime, [&](uint16_t start, uint16_t end) { return flightTime(bot, team, start, end); });
+    }
+
+    // A flight master near its way whose node it does not know: there first.
+    bool BotTravel::findNewMaster(Player& bot, TravelState& travel, uint32_t team, LocationVector const& target) const
+    {
+        if (!worldConfig.bots.knownFlightsOnly || team > 1)
             return false;
 
-        nodeFrom = start;
-        nodeTo = end;
+        const LocationVector own = bot.GetPosition();
+        const float direct = distance2d(own, target);
+
+        size_t best = NoNode;
+        float bestDistance = LearnRange;
+        for (size_t i = 0; i < m_nodes.size(); ++i)
+        {
+            Node const& node = m_nodes[i];
+            if (node.mapId != bot.GetMapId() || !node.hasMaster[team] || knowsNode(bot, node.id))
+                continue;
+
+            const float distance = distance2d(own, node.master[team]);
+            if (distance < bestDistance && distance + distance2d(node.master[team], target) - direct <= LearnDetour)
+            {
+                bestDistance = distance;
+                best = i;
+            }
+        }
+
+        if (best == NoNode)
+            return false;
+
+        travel.nodeFrom = static_cast<uint16_t>(best);
+        travel.walkTarget = m_nodes[best].master[team];
+        setStage(travel, TravelStage::WalkToLearn);
         return true;
     }
 
-    BotTravel::Link const* BotTravel::pickLink(uint32_t mapId, LocationVector const& pos, uint32_t destMap, LocationVector const& dest, uint32_t teamBit, uint32_t level, bool shipsRun) const
+    BotTravel::Link const* BotTravel::pickLink(TravelClock const& clock, uint32_t mapId, LocationVector const& pos, uint32_t destMap, LocationVector const& dest, uint32_t teamBit, uint32_t level, bool shipsRun) const
     {
         const size_t fromIndex = continentIndex(mapId);
         const size_t destIndex = continentIndex(destMap);
@@ -547,9 +608,10 @@ namespace Bots
         if (hops[fromIndex] == NoWay || hops[fromIndex] == 0)
             return nullptr;
 
-        // of the links that bring it one continent nearer: the one with the shortest way on foot
+        // of the links that bring it one continent nearer: the one that takes the
+        // least time. A ship is waited for half of its round, and takes the other half.
         Link const* best = nullptr;
-        float bestDistance = std::numeric_limits<float>::max();
+        uint64_t bestTime = std::numeric_limits<uint64_t>::max();
         for (Link const& link : m_links)
         {
             if (link.fromMap != mapId || !isOpen(link) || (!shipsRun && link.kind == LinkKind::Ship))
@@ -558,13 +620,13 @@ namespace Bots
             if (hops[continentIndex(link.toMap)] + 1 != hops[fromIndex])
                 continue;
 
-            float distance = distance2d(pos, link.from);
+            uint64_t time = static_cast<uint64_t>(clock.travelTime(distance2d(pos, link.from) * RoadFactor)) + (link.kind == LinkKind::Ship ? link.roundTrip : 0);
             if (link.toMap == destMap)
-                distance += distance2d(link.to, dest);
+                time += clock.travelTime(distance2d(link.to, dest) * RoadFactor);
 
-            if (distance < bestDistance)
+            if (time < bestTime)
             {
-                bestDistance = distance;
+                bestTime = time;
                 best = &link;
             }
         }
@@ -597,6 +659,12 @@ namespace Bots
                 return "on a ship";
             case TravelStage::Leaving:
                 return "leaves the ship";
+            case TravelStage::WalkToLearn:
+                return "on the way to a flight master it does not know";
+            case TravelStage::AskLearn:
+                return "talks to a flight master";
+            case TravelStage::AskHearth:
+                return "uses its hearthstone";
             case TravelStage::WalkToPortal:
                 return "on the way to a portal";
             case TravelStage::AskPortal:
@@ -624,25 +692,44 @@ namespace Bots
         return TravelStep::Teleport;
     }
 
-    TravelStep BotTravel::approach(Player& bot, TravelState& travel, uint32_t teamBit, LocationVector const& target, float range, TravelStage walkStage)
+    TravelStep BotTravel::approach(Player& bot, TravelState& travel, uint32_t teamBit, TravelMeans const& means, LocationVector const& target, float range, TravelStage walkStage)
     {
         const uint32_t mapId = bot.GetMapId();
         const LocationVector own = bot.GetPosition();
 
         travel.walkMap = mapId;
 
-        // a long way: by flight master, when its side has one that helps and it can pay
-        if (!travel.walkOnly && distance2d(own, target) > std::max(worldConfig.bots.walkRange, range))
+        // a long way: what gets it there soonest from door to door
+        const float distance = distance2d(own, target);
+        travel.groundTime = means.clock.travelTime(distance * RoadFactor);
+        travel.expectedTime = travel.groundTime;
+        if (distance > std::max(worldConfig.bots.walkRange, range))
         {
-            uint16_t nodeFrom = NoNode;
-            uint16_t nodeTo = NoNode;
             const uint32_t team = teamOf(teamBit);
-            if (findFlight(mapId, own, target, team, bot.getCoinage(), nodeFrom, nodeTo))
+            FlightChoice flight;
+            if (!travel.walkOnly)
+                flight = findFlight(bot, means.clock, target, team);
+
+            if (flight.isFaster)
+                travel.expectedTime = flight.time;
+
+            if (means.canHearth && !travel.noHearth)
             {
-                travel.nodeFrom = nodeFrom;
-                travel.nodeTo = nodeTo;
+                const uint32_t hearthTime = HearthTime + means.clock.travelTime(distance2d(means.hearthPlace, target) * RoadFactor);
+                if (hearthTime + HearthMinGain < travel.expectedTime)
+                {
+                    travel.expectedTime = hearthTime;
+                    setStage(travel, TravelStage::AskHearth);
+                    return TravelStep::Hearth;
+                }
+            }
+
+            if (flight.isFaster)
+            {
+                travel.nodeFrom = flight.from;
+                travel.nodeTo = flight.to;
                 travel.tries = 0;
-                travel.walkTarget = m_nodes[nodeFrom].master[team];
+                travel.walkTarget = m_nodes[flight.from].master[team];
                 setStage(travel, TravelStage::WalkToMaster);
                 return TravelStep::Walk;
             }
@@ -653,7 +740,7 @@ namespace Bots
         return TravelStep::Walk;
     }
 
-    TravelStep BotTravel::decide(Player& bot, TravelState& travel, uint32_t teamBit, uint32_t destMap, LocationVector const& dest)
+    TravelStep BotTravel::decide(Player& bot, TravelState& travel, uint32_t teamBit, uint32_t destMap, LocationVector const& dest, TravelMeans const& means)
     {
         // it is carried already: a flight that went on after a login, a ship it did not leave
         if (bot.isOnTaxi() || bot.isInFlight())
@@ -680,7 +767,7 @@ namespace Bots
                 return TravelStep::Arrived;
             }
 
-            return approach(bot, travel, teamBit, dest, ArriveRange, TravelStage::WalkToDest);
+            return approach(bot, travel, teamBit, means, dest, ArriveRange, TravelStage::WalkToDest);
         }
 
         // Another continent: the boat, zeppelin or portal that brings it nearer. A ship between
@@ -688,7 +775,7 @@ namespace Bots
         WorldMap* map = bot.getWorldMap();
         const bool shipsRun = map != nullptr && !map->isLayer();
 
-        Link const* link = pickLink(mapId, own, destMap, dest, teamBit, bot.getLevel(), shipsRun);
+        Link const* link = pickLink(means.clock, mapId, own, destMap, dest, teamBit, bot.getLevel(), shipsRun);
         if (link == nullptr)
             return giveUp(travel);
 
@@ -697,12 +784,12 @@ namespace Bots
         travel.tries = 0;
 
         if (link->kind == LinkKind::Ship)
-            return approach(bot, travel, teamBit, link->from, DockRange, TravelStage::WalkToDock);
+            return approach(bot, travel, teamBit, means, link->from, DockRange, TravelStage::WalkToDock);
 
-        return approach(bot, travel, teamBit, link->from, PortalRange, TravelStage::WalkToPortal);
+        return approach(bot, travel, teamBit, means, link->from, PortalRange, TravelStage::WalkToPortal);
     }
 
-    TravelStep BotTravel::step(Player& bot, TravelState& travel, uint32_t teamBit, uint32_t destMap, LocationVector const& dest, uint32_t elapsed)
+    TravelStep BotTravel::step(Player& bot, TravelState& travel, uint32_t teamBit, uint32_t destMap, LocationVector const& dest, TravelMeans const& means, uint32_t elapsed)
     {
         if (!m_built)
             return giveUp(travel);
@@ -721,10 +808,10 @@ namespace Bots
         if (travel.isWayClosed)
         {
             travel.isWayClosed = false;
-            if (travel.stage != TravelStage::WalkToMaster)
+            if (travel.stage != TravelStage::WalkToMaster && travel.stage != TravelStage::WalkToLearn)
                 return giveUp(travel);
 
-            travel.walkOnly = true;
+            (travel.stage == TravelStage::WalkToMaster ? travel.walkOnly : travel.noLearning) = true;
             setStage(travel, TravelStage::None);
             return TravelStep::Busy;
         }
@@ -732,10 +819,23 @@ namespace Bots
         Link const* link = travel.link < m_links.size() ? &m_links[travel.link] : nullptr;
         const LocationVector own = bot.GetPosition();
 
+        // on foot past a flight master it does not know
+        const bool isWalking = travel.stage == TravelStage::WalkToDest || travel.stage == TravelStage::WalkToMaster || travel.stage == TravelStage::WalkToDock || travel.stage == TravelStage::WalkToPortal;
+        if (isWalking && !travel.noLearning && bot.GetMapId() == travel.walkMap)
+        {
+            travel.learnTime += elapsed;
+            if (travel.learnTime >= LearnPause)
+            {
+                travel.learnTime = 0;
+                if (findNewMaster(bot, travel, teamOf(teamBit), travel.walkTarget))
+                    return TravelStep::Walk;
+            }
+        }
+
         switch (travel.stage)
         {
             case TravelStage::None:
-                return decide(bot, travel, teamBit, destMap, dest);
+                return decide(bot, travel, teamBit, destMap, dest, means);
 
             case TravelStage::WalkToDest:
             {
@@ -753,6 +853,56 @@ namespace Bots
 
                 travel.walkTarget = dest;
                 return TravelStep::Walk;
+            }
+
+            case TravelStage::WalkToLearn:
+            {
+                if (bot.GetMapId() != travel.walkMap || travel.nodeFrom >= m_nodes.size())
+                {
+                    setStage(travel, TravelStage::None);
+                    return TravelStep::Busy;
+                }
+
+                if (distance2d(own, travel.walkTarget) < TalkRange)
+                {
+                    queueLearning(bot, travel.nodeFrom);
+                    setStage(travel, TravelStage::AskLearn);
+                    return TravelStep::Busy;
+                }
+
+                if (travel.stageTime > LearnLimit)
+                {
+                    travel.noLearning = true;
+                    setStage(travel, TravelStage::None);
+                    return TravelStep::Busy;
+                }
+
+                return TravelStep::Walk;
+            }
+
+            case TravelStage::AskLearn:
+            {
+                const bool isKnown = travel.nodeFrom < m_nodes.size() && knowsNode(bot, m_nodes[travel.nodeFrom].id);
+                if (!isKnown && travel.stageTime <= AnswerTime)
+                    return TravelStep::Busy;
+
+                // (nobody there: it does not come back for it)
+                if (!isKnown)
+                    travel.noLearning = true;
+
+                setStage(travel, TravelStage::None);
+                return TravelStep::Busy;
+            }
+
+            case TravelStage::AskHearth:
+            {
+                // (the teleport comes a moment after the cast)
+                if (bot.isCastingSpell() || travel.stageTime <= AnswerTime)
+                    return TravelStep::Busy;
+
+                travel.noHearth = true;
+                setStage(travel, TravelStage::None);
+                return TravelStep::Busy;
             }
 
             case TravelStage::WalkToMaster:
@@ -971,19 +1121,7 @@ namespace Bots
                 return;
 
             // the flight master the bot stands at
-            std::vector<Creature*> around;
-            map->getSpatialIndex().collectObjectsInRange<Creature>(player->GetPosition(), MasterSearchRange, around);
-
-            Creature* master = nullptr;
-            for (Creature* creature : around)
-            {
-                if (creature != nullptr && creature->IsInWorld() && creature->isAlive() && creature->isTaxi() && !creature->isHostileTo(player))
-                {
-                    master = creature;
-                    break;
-                }
-            }
-
+            Creature* master = findMaster(*map, *player);
             if (master == nullptr)
                 return;
 
@@ -1006,13 +1144,18 @@ namespace Bots
                 nodes.push_back(m_nodes[current].id);
             }
 
-            // A player has to have been at a node to fly to it. A bot has no past: the node it
-            // stands at is learned from the flight master, the others count as visited from the
-            // first flight to them on.
+            // The node it stands at is learned from the flight master, the others it has to know.
             TaxiPath* taxi = player->getTaxiData();
             if (taxi == nullptr)
                 return;
 
+            if (taxi->setTaximaskNode(source))
+                m_learned.fetch_add(1, std::memory_order_relaxed);
+
+            if (!std::all_of(nodes.begin(), nodes.end(), [player](uint32_t nodeId) { return knowsNode(*player, nodeId); }))
+                return;
+
+            // (a server that lets the bots fly everywhere)
             for (const uint32_t nodeId : nodes)
                 taxi->setTaximaskNode(nodeId);
 
@@ -1025,6 +1168,28 @@ namespace Bots
 
             if (player->activateTaxiPathTo(nodes, master))
                 m_flights.fetch_add(1, std::memory_order_relaxed);
+        });
+    }
+
+    // What the flight master does for a player that talks to it for the first time.
+    void BotTravel::queueLearning(Player& bot, uint16_t node)
+    {
+        WorldMap* map = bot.getWorldMap();
+        if (map == nullptr || node >= m_nodes.size())
+            return;
+
+        map->queueMapTask([this, map, guidLow = bot.getGuidLow(), nodeId = m_nodes[node].id]()
+        {
+            Player* player = sObjectMgr.getPlayer(guidLow);
+            if (player == nullptr || !player->IsInWorld() || player->getWorldMap() != map || !player->isAlive())
+                return;
+
+            Creature* master = findMaster(*map, *player);
+            if (master == nullptr || sTaxiMgr.getNearestTaxiNode(master->GetPosition(), master->GetMapId(), player->GetTeam()) != nodeId)
+                return;
+
+            if (TaxiPath* taxi = player->getTaxiData(); taxi != nullptr && taxi->setTaximaskNode(nodeId))
+                m_learned.fetch_add(1, std::memory_order_relaxed);
         });
     }
 

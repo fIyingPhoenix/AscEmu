@@ -359,6 +359,14 @@
 #        a cliff, as before.
 #        Default: 1
 #
+#    KnownFlightsOnly
+#        1: a bot flies only to flight masters it has been at, like a player.
+#        It knows those a new character of its race knows and learns the
+#        others when it comes by on a journey, for up to 120 yards out of its
+#        way.
+#        0: it flies to every flight master of its side.
+#        Default: 1
+#
 #    WalkRange
 #        Yards up to which a bot goes on foot or on its mount and does not
 #        look for a flight master. Range 50 - 2000.
@@ -405,6 +413,7 @@
 
 <BotTravel PublicTransport      = "1"
            Roads                = "1"
+           KnownFlightsOnly     = "1"
            WalkRange            = "300"
            MountMinGain         = "2000"
            TransportWaitSeconds = "420"

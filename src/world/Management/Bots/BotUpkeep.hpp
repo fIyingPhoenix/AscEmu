@@ -86,6 +86,12 @@ namespace Bots
         /// Hardly anything left to wear: begins to use the hearthstone. True: it does.
         bool useHearthstone(Player& bot);
 
+        /// Its hearthstone is ready, and its home is far away on this map.
+        [[nodiscard]] static bool canGoHome(Player& bot);
+
+        /// Begins to use its hearthstone. True: it does.
+        bool goHome(Player& bot);
+
         /// The bot has arrived in a town: bags, and a word with the innkeeper.
         void visitTown(Player& bot);
 
@@ -110,6 +116,7 @@ namespace Bots
             uint16_t step = 0;
         };
 
+        [[nodiscard]] static Item* findHearthstone(Player& bot);
         void wearLootedBags(Player& bot);
         void buyBags(Player& bot);
         [[nodiscard]] uint32_t ridingLevel(uint32_t skillValue) const;

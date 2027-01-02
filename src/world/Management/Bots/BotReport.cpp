@@ -141,7 +141,7 @@ std::vector<std::string> BotMgr::describeBotFully(Player& bot, BotState const& s
             BotWalk::getRemaining(bot, walk, walk.goal), walk.leg, walk.legs.size(), walk.isOnRoad ? "on a known road" : "no road known", walk.watch.getStall(), walk.watch.getRecoveries()));
     }
     if (state.travel.stage != TravelStage::None)
-        lines.push_back(fmt::format("journey: {} for {} s, {} s in all", BotTravel::nameOf(state.travel.stage), state.travel.stageTime / 1000, state.travel.journeyTime / 1000));
+        lines.push_back(fmt::format("journey: {} for {} s, {} s in all, expected {} s from the last choice, {} s on the ground", BotTravel::nameOf(state.travel.stage), state.travel.stageTime / 1000, state.travel.journeyTime / 1000, state.travel.expectedTime / 1000, state.travel.groundTime / 1000));
     if (walk.failed.size() != 0)
         lines.push_back(fmt::format("places given up {}, the last one: {}", walk.failed.size(), BotWalk::nameOf(walk.failed.getLastFailure())));
 
