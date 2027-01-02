@@ -7797,6 +7797,17 @@ WDB::Structures::MountCapabilityEntry const* Unit::getMountCapability(uint32_t m
                 continue;
         }
 
+        // the core refuses the speed of a flying mount where flying is not allowed: the one for the ground is left
+        if (mountCapability->speedModSpell != 0)
+        {
+            auto const* speedSpell = sSpellMgr.getSpellInfo(mountCapability->speedModSpell);
+            if (speedSpell != nullptr && speedSpell->hasEffectApplyAuraName(SPELL_AURA_ENABLE_FLIGHT2))
+            {
+                if (auto* thisPlayer = ToPlayer(); thisPlayer != nullptr && !thisPlayer->canUseFlyingMountHere())
+                    continue;
+            }
+        }
+
         return mountCapability;
     }
 
