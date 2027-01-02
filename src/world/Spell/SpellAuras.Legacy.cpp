@@ -2331,13 +2331,19 @@ void Aura::SpellAuraMounted(AuraEffectModifier* aurEff, bool apply)
     if (WoW::isServerExpansionAtLeast(WoW::Expansion::_Cata))
     {
         const auto capabilityType = static_cast<uint32_t>(spellInfo->getEffectMiscValueB(aurEff->getEffectIndex()));
-        if (const auto* mountCapability = m_target->getMountCapability(capabilityType))
+        if (apply)
         {
-            if (mountCapability->speedModSpell != 0)
+            const auto* mountCapability = m_target->getMountCapability(capabilityType);
+            if (mountCapability != nullptr && mountCapability->speedModSpell != 0)
+                p_target->castSpell(p_target, mountCapability->speedModSpell, true);
+        }
+        else if (const auto* mountType = sMountTypeStore.lookupEntry(capabilityType))
+        {
+            // the place, the water or the skill may be another one than when it was mounted
+            for (const uint32_t capabilityId : mountType->capabilities)
             {
-                if (apply)
-                    p_target->castSpell(p_target, mountCapability->speedModSpell, true);
-                else
+                const auto* mountCapability = sMountCapabilityStore.lookupEntry(capabilityId);
+                if (mountCapability != nullptr && mountCapability->speedModSpell != 0)
                     p_target->removeAllAurasById(mountCapability->speedModSpell);
             }
         }
