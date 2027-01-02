@@ -525,6 +525,7 @@ public:
 
     void handleBreathing(MovementInfo const& movement_info, WorldSession* session);
     void initialiseNoseLevel();
+    float getNoseLevel() const { return m_noseLevel; }
 
     bool m_isWaterBreathingEnabled = false;
     uint32_t m_underwaterTime = 180000;

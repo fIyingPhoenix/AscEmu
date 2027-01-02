@@ -52,6 +52,12 @@ namespace Bots
         [[nodiscard]] uint32_t travelTime(float distance) const;
     };
 
+    /// Under water: time to come up. `breathLeft`: ms until it drowns. `swimSpeed`: yards a second.
+    [[nodiscard]] bool mustSurface(uint32_t breathLeft, float depth, float swimSpeed);
+
+    /// Its breath is enough for the way down to a place, something to do there and the way up.
+    [[nodiscard]] bool canDive(uint32_t breathLeft, float way, float depth, float swimSpeed);
+
     /// one flight master a bot can start at, and one it can land at
     struct FlightStop
     {

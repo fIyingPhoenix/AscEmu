@@ -1542,9 +1542,9 @@ void BotMgr::update(uint32_t diff)
                 totals.walk.routes, totals.walk.noWay, totals.walk.rides, totals.walk.planMicroseconds / std::max<uint64_t>(1, totals.walk.searches), totals.walk.slowestPlan);
 
         if (m_realistic)
-            sLogger.info("TestBots : walks: begun {}, arrived {} in {} s (expected {} s) | did not get ahead: to the side {}, way again {}, other way {}, back {} | given up: stood {}, walked around {}, took too long {}, short walks {}, catch-ups {} | flight masters learned {}",
+            sLogger.info("TestBots : walks: begun {}, arrived {} in {} s (expected {} s) | did not get ahead: to the side {}, way again {}, other way {}, back {} | given up: stood {}, walked around {}, took too long {}, short walks {}, catch-ups {}, swims {}, dives {}, up for air {} | flight masters learned {}",
                 totals.walk.walks, totals.walk.arrived, totals.walk.actualSeconds, totals.walk.expectedSeconds, totals.walk.steered, totals.walk.replanned, totals.walk.avoided, totals.walk.retreated,
-                totals.walk.standing, totals.walk.circling, totals.walk.tooLong, totals.walk.shortClosed, totals.catchUps, totals.learnedFlights);
+                totals.walk.standing, totals.walk.circling, totals.walk.tooLong, totals.walk.shortClosed, totals.catchUps, totals.swim.swims, totals.swim.dives, totals.swim.surfaced, totals.learnedFlights);
 
         if (m_realistic && worldConfig.bots.auctionEnabled)
             sLogger.info("TestBots : auction house: auctions posted {}, auctions bought {}, mails taken {}", totals.auctionsPosted, totals.auctionsBought, totals.mailsTaken);
@@ -1857,6 +1857,7 @@ Totals BotMgr::getTotals() const
     totals.human = sBotHuman.getTotals();
     totals.duels = sBotDuel.getTotals();
     totals.walk = sBotWalk.getTotals();
+    totals.swim = sBotSwim.getTotals();
     totals.fishCaught = sBotFishing.getCaught();
     totals.upkeep = sBotUpkeep.getTotals();
     totals.battle = sBotBattle.getTotals();
@@ -2036,6 +2037,10 @@ void BotMgr::updateBot(Player& bot, BotState& state, uint32_t diff)
         state.gearTimer = worldConfig.bots.bagCheckSeconds * 1000 + Util::getRandomUInt(5000);
         Bots::upgradeGear(bot, state.combatRole);
     }
+
+    // in the water, and up for air
+    if (sBotSwim.step(bot, state))
+        return;
 
     if (state.plan.role == Role::Simple)
         updateSimple(bot, state, thinkTime);
@@ -6766,6 +6771,12 @@ TravelClock BotMgr::getClock(Player& bot, BotState const& state) const
 
     TravelClock clock;
     clock.minGain = worldConfig.bots.mountMinGain;
+    if (BotSwim::isSwimming(bot))
+    {
+        clock.walkSpeed = bot.getSpeedRate(TYPE_SWIM, true);
+        return clock;
+    }
+
     if (state.mounted || bot.isMounted())
     {
         clock.walkSpeed = plainSpeed;

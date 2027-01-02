@@ -4,6 +4,7 @@ This file is released under the MIT license. See README-MIT for more information
 */
 
 #include "BotWalk.hpp"
+#include "BotSwim.hpp"
 
 #include "Logging/Logger.hpp"
 #include "Management/TransporterHandler.hpp"
@@ -590,6 +591,10 @@ bool BotWalk::walkToward(Player& bot, LocationVector const& place, uint32_t move
     const LocationVector own = bot.GetPosition();
     LocationVector aim = place;
 
+    // (around what stands in the water, and not along the bottom)
+    if (BotSwim::isSwimming(bot))
+        return BotSwim::swimToward(bot, place, moveId);
+
     // No navigation tiles on this server: a short step over the ground, as far as it is none
     // of a cliff
     if (!worldConfig.terrainCollision.isPathfindingEnabled)
@@ -644,12 +649,12 @@ bool BotWalk::walkToward(Player& bot, LocationVector const& place, uint32_t move
         }
     }
 
-    // The core walks straight on where its path finder has no answer. In the water that is how
-    // one swims, everywhere else it leads through walls.
+    // The core walks straight on where its path finder has no answer. Through shallow water
+    // that is fine as long as nothing stands in it, everywhere else it leads through walls.
     PathGenerator path(&bot);
     path.calculatePath(aim.x, aim.y, aim.z, false);
     const uint32_t type = path.getPathType();
-    if ((type & (PATHFIND_NOPATH | PATHFIND_SHORTCUT)) != 0 || ((type & PATHFIND_NOT_USING_PATH) != 0 && !bot.isInWater()))
+    if ((type & (PATHFIND_NOPATH | PATHFIND_SHORTCUT)) != 0 || ((type & PATHFIND_NOT_USING_PATH) != 0 && (!bot.isInWater() || !BotSwim::isWayClear(bot, aim))))
         return false;
 
     bot.getMovementManager()->movePoint(moveId, aim.x, aim.y, aim.z, true);

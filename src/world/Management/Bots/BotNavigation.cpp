@@ -75,6 +75,31 @@ uint32_t TravelClock::travelTime(float length) const
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////
+// The breath
+
+namespace
+{
+    constexpr uint32_t BreathReserve = 15000;   // ms of breath a bot still has when it is up
+    constexpr uint32_t DiveTime = 20000;        // ms for what it does down there
+
+    uint32_t swimTime(float way, float swimSpeed)
+    {
+        return static_cast<uint32_t>(std::max(way, 0.0f) / std::max(swimSpeed, 0.5f) * 1000.0f);
+    }
+}
+
+bool Bots::mustSurface(uint32_t breathLeft, float depth, float swimSpeed)
+{
+    // (twice: it may have to go around something)
+    return breathLeft < swimTime(depth, swimSpeed) * 2 + BreathReserve;
+}
+
+bool Bots::canDive(uint32_t breathLeft, float way, float depth, float swimSpeed)
+{
+    return breathLeft >= swimTime(way, swimSpeed) + DiveTime + swimTime(depth, swimSpeed) * 2 + BreathReserve;
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////
 // Getting ahead
 
 void ProgressWatch::start(float remaining, uint32_t expectedTime)

@@ -18,6 +18,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "BotHuman.hpp"
 #include "BotSocial.hpp"
 #include "BotSurvival.hpp"
+#include "BotSwim.hpp"
 #include "BotTravel.hpp"
 #include "BotUpkeep.hpp"
 #include "BotWalk.hpp"
@@ -182,6 +183,7 @@ namespace Bots
 
         // the way on foot, see BotWalk.hpp
         WalkState walk;
+        SwimState swim;
         ShortWalk shortWalk;                // ... to what it fights, loots, gathers or follows
 
         // class play, see BotCombat.hpp
@@ -407,6 +409,7 @@ namespace Bots
         uint64_t learnedFlights = 0;        // flight masters they came to for the first time
         uint64_t transportRides = 0;        // boats and zeppelins boarded
         uint64_t portals = 0;               // walks through a portal between two continents
+        SwimTotals swim;
         uint64_t catchUps = 0;              // times a bot went after its group from far behind
         uint64_t teleportFallbacks = 0;     // journeys that ended with a teleport
         uint64_t finderJoins = 0;           // times a bot joined the queue of the dungeon finder
@@ -497,6 +500,7 @@ class SERVER_DECL BotMgr
     friend class Bots::BotDuel;
     friend class Bots::BotFishing;
     friend class Bots::BotUpkeep;
+    friend class Bots::BotSwim;
     friend class Bots::BotBattle;
     friend class Bots::BotQuest;
 

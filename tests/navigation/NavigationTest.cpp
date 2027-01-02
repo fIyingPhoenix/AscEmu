@@ -233,6 +233,32 @@ namespace
         CHECK(outcome.time <= 143000 * 4 + 120000);
     }
 
+    void testBreath()
+    {
+        // 3 minutes of breath, 4.7 yards a second
+        CHECK(!mustSurface(180000, 50.0f, 4.7f));
+        CHECK(canDive(180000, 60.0f, 50.0f, 4.7f));
+        CHECK(!canDive(180000, 60.0f, 400.0f, 4.7f));
+        CHECK(mustSurface(15000, 1.0f, 4.7f));
+
+        // one that dives because it may is not sent up again at once, and is up before it drowns
+        for (float depth = 5.0f; depth < 300.0f; depth += 5.0f)
+        {
+            uint32_t breath = 180000;
+            if (!canDive(breath, depth, depth, 4.7f))
+                continue;
+
+            breath -= static_cast<uint32_t>(depth / 4.7f * 1000.0f);
+            CHECK(!mustSurface(breath, depth, 4.7f));
+            while (!mustSurface(breath, depth, 4.7f))
+                breath -= Look;
+            CHECK(breath > static_cast<uint32_t>(depth / 4.7f * 1000.0f) + 10000);
+        }
+
+        // slowed down to nothing: up, not a division by zero
+        CHECK(mustSurface(60000, 30.0f, 0.0f));
+    }
+
     void testMovingGoal()
     {
         // ten minutes behind a leader that is as fast as the bot: nothing is wrong
@@ -364,6 +390,7 @@ int main()
     testFlight();
     testWalking();
     testStuck();
+    testBreath();
     testMovingGoal();
     testRecovery();
     testFailedPlaces();
