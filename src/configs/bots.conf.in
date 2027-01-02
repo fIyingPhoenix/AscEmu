@@ -355,8 +355,8 @@
 #        start on a thread of their own, which takes about 15 seconds and
 #        keeps about 120 MB. Needs Pathfinding in world.conf. When no way on
 #        foot leads to a place, see TeleportFallback.
-#        0: a bot walks straight on and is teleported when it stands before
-#        a cliff, as before.
+#        0: a bot walks in the direction of its place, as far as the path
+#        finder knows the ground, and gives the place up at a cliff.
 #        Default: 1
 #
 #    KnownFlightsOnly
@@ -399,15 +399,16 @@
 #
 #    TeleportFallback
 #        What a bot does when there is no way to its place for its side and
-#        level, when its ship does not come or when a journey takes longer
-#        than 40 minutes:
+#        level, when it gives up the way on foot, when its ship does not come
+#        or when a journey takes longer than 40 minutes:
 #        1: it is teleported there. The log line of the bots counts these
 #        as teleport fallbacks.
 #        0: a bot that hunts alone takes a hunting ground on the continent it
 #        is on and gets the level of that ground. Any other bot stays where
-#        it is.
-#        Counts only with PublicTransport = 1.
-#        Default: 1
+#        it is. A ghost that finds no way to its corpse comes back to life
+#        where it is.
+#        A bot that cannot reach its group is still put next to it.
+#        Default: 0
 #
 ################################################################################
 
@@ -422,7 +423,7 @@
            AvoidAfter           = "10000"
            RetreatAfter         = "20000"
            MaxRecoveries        = "5"
-           TeleportFallback     = "1">
+           TeleportFallback     = "0">
 
 ################################################################################
 # The dungeon finder

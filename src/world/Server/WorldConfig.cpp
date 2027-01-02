@@ -650,7 +650,7 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.walkAvoidAfter = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotTravel", "AvoidAfter", 10000), 500, 120000));
         bots.walkRetreatAfter = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotTravel", "RetreatAfter", 20000), 500, 300000));
         bots.walkMaxRecoveries = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotTravel", "MaxRecoveries", 5), 1, 50));
-        bots.teleportFallback = file.getBoolDefault("BotTravel", "TeleportFallback", true);
+        bots.teleportFallback = file.getBoolDefault("BotTravel", "TeleportFallback", false);
 
         bots.finderEnabled = file.getBoolDefault("BotDungeonFinder", "Enabled", true);
         bots.finderQueuePercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotDungeonFinder", "QueuePercent", 10), 0, 100));
