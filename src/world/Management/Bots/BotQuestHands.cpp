@@ -8,6 +8,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "BotQuest.hpp"
 #include "BotMgr.hpp"
+#include "BotWorld.hpp"
 
 #include "Management/ItemInterface.h"
 #include "Management/ItemProperties.hpp"
@@ -64,24 +65,6 @@ namespace
     bool isReached(uint32_t now, uint32_t time)
     {
         return static_cast<int32_t>(now - time) >= 0;
-    }
-
-    /// what everybody can open, without a trade and without a tool
-    bool isCommonLock(uint32_t lockType)
-    {
-        switch (lockType)
-        {
-            case LOCKTYPE_OPEN:
-            case LOCKTYPE_TREASURE:
-            case LOCKTYPE_QUICK_OPEN:
-            case LOCKTYPE_OPEN_TINKERING:
-            case LOCKTYPE_OPEN_KNEELING:
-            case LOCKTYPE_OPEN_ATTACKING:
-            case LOCKTYPE_SLOW_OPEN:
-                return true;
-            default:
-                return false;
-        }
     }
 
     /// in the backpack or in one of the bags

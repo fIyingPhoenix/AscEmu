@@ -15,6 +15,31 @@ This file is released under the MIT license. See README-MIT for more information
 struct QuestProperties;
 class Player;
 
+/// Notes what a player could choose in the last menu that was sent, for as long as it lives and
+/// for its own thread. For somebody without a client, who has no window to click in.
+class GossipRecorder
+{
+public:
+    GossipRecorder();
+    ~GossipRecorder();
+
+    GossipRecorder(GossipRecorder const&) = delete;
+    GossipRecorder& operator=(GossipRecorder const&) = delete;
+
+    /// The first option of the last menu that is free and asks for no text. Each menu is
+    /// answered once: false until the next one is sent.
+    bool takeChoice(uint32_t& option, uint32_t& gossipId);
+
+    /// a menu is sent
+    static void note(uint32_t gossipId, std::map<uint32_t, GossipItem> const& items);
+
+private:
+    GossipRecorder* m_previous = nullptr;
+    bool m_hasChoice = false;
+    uint32_t m_option = 0;
+    uint32_t m_gossipId = 0;
+};
+
 class SERVER_DECL GossipMenu
 {
 public:

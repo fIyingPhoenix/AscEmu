@@ -394,6 +394,7 @@ public:
         uint32_t threatSeconds;         // seconds after the pull in which nobody but the tank does area damage
         uint32_t maxWipes;              // wipes at the same place after which the group gives the dungeon up
         float groupRange;               // yards everybody is within the tank before it pulls
+        uint32_t dungeonEvents;         // levers and talks a group tries in a dungeon that does not go on, 0: none
 
         // how they behave
         float searchRange;              // yards in which a bot looks for something to hunt

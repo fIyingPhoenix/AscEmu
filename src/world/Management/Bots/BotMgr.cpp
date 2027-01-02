@@ -1576,6 +1576,9 @@ void BotMgr::update(uint32_t diff)
             }
         }
 
+        if (m_realistic && worldConfig.bots.dungeonEvents != 0)
+            sLogger.info("TestBots : dungeon events: pressed {}, talked {}, creatures followed {}", totals.dungeonEvents.pressed, totals.dungeonEvents.talked, totals.dungeonEvents.escorts);
+
         if (m_realistic && worldConfig.bots.questsEnabled)
             sLogger.info("TestBots : quests: accepted {}, completed {}, abandoned {}, crates and plants emptied {}",
                 totals.questsAccepted, totals.questsCompleted, totals.questsAbandoned, totals.questObjects);
@@ -1850,6 +1853,7 @@ Totals BotMgr::getTotals() const
     totals.questsCompleted = quest.completed;
     totals.questsAbandoned = quest.abandoned;
     totals.questObjects = quest.handsUsed;
+    totals.dungeonEvents = sBotDungeonEvent.getTotals();
 
     const SocialTotals social = sBotSocial.getTotals();
     totals.invitesAccepted = social.invitesAccepted;
@@ -3404,6 +3408,7 @@ void BotMgr::clearDungeonVisit(BotState& state)
     state.pullFought = false;
     state.pullSize = 0;
     state.routeDone.fill(0);
+    state.dungeonEvent = {};
     state.routeTarget = 0xFFFF;
     state.routeTimer = 0;
     state.routeBest = 0.0f;
@@ -4552,11 +4557,15 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
     // of dead its visit is done, as with the last one of the dungeon.
     state.restedPull = false;
     state.routeAims = false;
+    bool needsEvent = false;
     if (Bots::DungeonRoute const* route = s_world.routeOf(bot.GetMapId()))
     {
         bool isBossLeft = false;
         state.routeAims = chooseAim(bot, state, *route, isBossLeft);
-        if (!isBossLeft && route->bosses != 0 && state.bossKills != 0)
+
+        // (a boss that was not at its place can come with something the group does)
+        needsEvent = !isBossLeft && route->bosses != 0 && sBotDungeonEvent.hasWork(state, *route);
+        if (!isBossLeft && !needsEvent && route->bosses != 0 && state.bossKills != 0)
             state.lastBossKilled = true;
     }
 
@@ -4749,6 +4758,18 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         return;
     }
 
+    // A creature the group has talked to is on its way, or there is a lever to pull.
+    Bots::DungeonRoute const* eventRoute = s_world.routeOf(bot.GetMapId());
+    if (sBotDungeonEvent.follow(bot, state, eventRoute) || (needsEvent && eventRoute != nullptr && sBotDungeonEvent.step(bot, state, *eventRoute)))
+    {
+        state.leadWalking = true;
+        state.timeKind = TimeWalk;
+        state.clearTimer = 0;
+        state.stuckTimer = 0;
+        state.finderIdle = 0;
+        return;
+    }
+
     // Nothing alive around: on to the next place where the creatures of this instance stand.
     // They come into the world as the group gets near.
     if (Bots::DungeonRoute const* route = s_world.routeOf(bot.GetMapId()); route != nullptr && walkRoute(bot, state, *route))
@@ -4762,12 +4783,27 @@ void BotMgr::leadDungeon(Player& bot, BotState& state, uint32_t thinkTime)
         // Place after place without a way to it, for minutes: the group is stuck. (A run that
         // goes on has no time limit.)
         state.progressTimer += GroupLookTime;
+        if (state.progressTimer >= ProgressLimit && sBotDungeonEvent.step(bot, state, *route))
+        {
+            // (a door may be in the way: what opens it is looked for before the group gives up)
+            return;
+        }
+
         if (state.progressTimer >= ProgressLimit)
         {
             countGiveUp(GiveUp::Stuck);
             noteDungeonOutcome(bot, state, state.bossKills != 0 ? DungeonOutcome::BossesLeft : DungeonOutcome::GivenUp);
             state.dungeonQuit = true;
         }
+        return;
+    }
+
+    if (eventRoute != nullptr && sBotDungeonEvent.step(bot, state, *eventRoute))
+    {
+        state.leadWalking = true;
+        state.timeKind = TimeWalk;
+        state.clearTimer = 0;
+        state.finderIdle = 0;
         return;
     }
 

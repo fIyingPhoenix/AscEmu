@@ -220,13 +220,21 @@
 #        tank. Range 10 - 60.
 #        Default: 25
 #
+#    EventTries
+#        When a boss is left and the group has nowhere to go, it presses the
+#        levers and talks to the creatures of the dungeon, one after the
+#        other, and looks again for the boss. This many of them in one visit.
+#        0: the group leaves instead. Range 0 - 50.
+#        Default: 6
+#
 ################################################################################
 
 <BotDungeons PullHealthPercent = "80"
              PullManaPercent   = "60"
              ThreatSeconds     = "3"
              MaxWipes          = "3"
-             GroupRange        = "25">
+             GroupRange        = "25"
+             EventTries        = "6">
 
 ################################################################################
 # How the bots behave

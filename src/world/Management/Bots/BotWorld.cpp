@@ -21,6 +21,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Objects/ItemDefines.hpp"
 #include "Objects/Units/Creatures/CreatureDefines.hpp"
 #include "Objects/Units/Players/Player.hpp"
+#include "Spell/Definitions/LockTypes.hpp"
 #include "Spell/SpellInfo.hpp"
 #include "Storage/MySQLDataStore.hpp"
 #include "Storage/MySQLStructures.h"
@@ -560,6 +561,9 @@ namespace Bots
                     noBossMaps += std::to_string(mapId) + ' ';
                 }
 
+                if (route.bosses != 0)
+                    collectEvents(mapId, route.events);
+
                 if (!route.points.empty())
                     m_routes[mapId] = std::move(route);
             }
@@ -775,6 +779,64 @@ namespace Bots
             ++last;
 
         return std::span<SpawnRef const>(first, last);
+    }
+
+    bool isCommonLock(uint32_t lockType)
+    {
+        switch (lockType)
+        {
+            case LOCKTYPE_OPEN:
+            case LOCKTYPE_TREASURE:
+            case LOCKTYPE_QUICK_OPEN:
+            case LOCKTYPE_OPEN_TINKERING:
+            case LOCKTYPE_OPEN_KNEELING:
+            case LOCKTYPE_OPEN_ATTACKING:
+            case LOCKTYPE_SLOW_OPEN:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // What somebody has to talk to or to press in an instance. Not who sells, teaches or heals,
+    // not what belongs to a quest or is only read, and nothing that asks for a key or a trade.
+    void BotWorld::collectEvents(uint32_t mapId, std::vector<EventPoint>& events) const
+    {
+        constexpr uint32_t Services = UNIT_NPC_FLAG_VENDOR | UNIT_NPC_FLAG_TRAINER | UNIT_NPC_FLAG_TAXI | UNIT_NPC_FLAG_SPIRITHEALER
+            | UNIT_NPC_FLAG_SPIRITGUIDE | UNIT_NPC_FLAG_INNKEEPER | UNIT_NPC_FLAG_BANKER | UNIT_NPC_FLAG_AUCTIONEER;
+
+        for (const auto* spawn : sMySQLStore._creatureSpawnsStore[mapId])
+        {
+            CreatureProperties const* properties = spawn != nullptr ? sMySQLStore.getCreatureProperties(spawn->entry) : nullptr;
+            if (properties == nullptr || (properties->NPCFLags & UNIT_NPC_FLAG_GOSSIP) == 0 || (properties->NPCFLags & Services) != 0)
+                continue;
+
+            if (events.size() < DungeonRoute::EventLimit)
+                events.push_back({ spawn->entry, false, spawn->spawnPoint });
+        }
+
+        if (mapId >= sMySQLStore._gameobjectSpawnsStore.size())
+            return;
+
+        for (const auto* spawn : sMySQLStore._gameobjectSpawnsStore[mapId])
+        {
+            GameObjectProperties const* properties = spawn != nullptr ? sMySQLStore.getGameObjectProperties(spawn->entry) : nullptr;
+            if (properties == nullptr || (properties->type != GAMEOBJECT_TYPE_BUTTON && properties->type != GAMEOBJECT_TYPE_GOOBER))
+                continue;
+
+            if (properties->type == GAMEOBJECT_TYPE_GOOBER && (properties->goober.quest_id != 0 || properties->goober.page_id != 0))
+                continue;
+
+            bool isOpen = true;
+            if (const auto* lock = properties->getLockId() != 0 ? sLockStore.lookupEntry(properties->getLockId()) : nullptr; lock != nullptr)
+            {
+                for (uint8_t i = 0; i < LOCK_NUM_CASES; ++i)
+                    isOpen &= lock->locktype[i] == 0 || (lock->locktype[i] == LOCK_KEY_SKILL && isCommonLock(lock->lockmisc[i]));
+            }
+
+            if (isOpen && events.size() < DungeonRoute::EventLimit)
+                events.push_back({ spawn->entry, true, spawn->spawnPoint });
+        }
     }
 
     void BotWorld::releaseSpawnLists()

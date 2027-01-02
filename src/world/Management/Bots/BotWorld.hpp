@@ -84,16 +84,29 @@ namespace Bots
         uint32_t entry = 0;     // ... this one
     };
 
+    /// a lever to press, or a creature to talk to, when an instance does not go on by itself
+    struct EventPoint
+    {
+        uint32_t entry = 0;
+        bool isObject = false;
+        LocationVector pos;
+    };
+
     /// The places of an instance where creatures stand, from its spawns. A group walks from
     /// one to the next: the creatures of an instance are only in the world around players,
     /// so what is far away cannot be looked for among the creatures that are there.
     struct DungeonRoute
     {
         static constexpr size_t Limit = 256;    // a group keeps one bit for every place
+        static constexpr size_t EventLimit = 128;   // ... and for every lever and talker
 
         std::vector<RoutePoint> points;
+        std::vector<EventPoint> events;
         uint32_t bosses = 0;
     };
+
+    /// what everybody can open, without a trade and without a tool (the kind of a skill lock)
+    bool isCommonLock(uint32_t lockType);
 
     struct FlightMasterSpot
     {
@@ -196,6 +209,8 @@ namespace Bots
         void equip(Player& player, CombatRole role, GearTier tier) const;
 
     private:
+        void collectEvents(uint32_t mapId, std::vector<EventPoint>& events) const;
+
         struct ClassSpell
         {
             uint32_t level;

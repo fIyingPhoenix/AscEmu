@@ -7,6 +7,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "BotAuction.hpp"
 #include "BotBattle.hpp"
+#include "BotDungeonEvent.hpp"
 #include "BotCombat.hpp"
 #include "BotFood.hpp"
 #include "BotMemory.hpp"
@@ -319,6 +320,9 @@ namespace Bots
         // its fishing, see BotFishing.hpp
         FishingState fishing;
 
+        // what it uses when a dungeon does not go on, see BotDungeonEvent.hpp
+        DungeonEventState dungeonEvent;
+
         // what it does in a battleground, see BotBattle.hpp
         BattleState battle;
 
@@ -467,6 +471,7 @@ namespace Bots
         uint64_t questsAccepted = 0;        // quests the bots took from a giver
         uint64_t questsCompleted = 0;       // quests the bots handed in
         uint64_t questObjects = 0;          // crates and plants the bots emptied for a quest
+        DungeonEventTotals dungeonEvents;
         uint64_t questsAbandoned = 0;       // quests the bots gave up
         uint64_t invitesAccepted = 0;       // group invitations of players the bots accepted
         uint64_t invitesDeclined = 0;       // ... and declined

@@ -624,6 +624,7 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.threatSeconds = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotDungeons", "ThreatSeconds", 3), 0, 10));
         bots.maxWipes = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotDungeons", "MaxWipes", 3), 1, 10));
         bots.groupRange = std::clamp(file.getFloatDefault("BotDungeons", "GroupRange", 25.0f), 10.0f, 60.0f);
+        bots.dungeonEvents = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotDungeons", "EventTries", 6), 0, 50));
 
         bots.searchRange = std::clamp(file.getFloatDefault("BotBehaviour", "SearchRange", 30.0f), 10.0f, 80.0f);
         bots.leashRange = std::clamp(file.getFloatDefault("BotBehaviour", "LeashRange", 60.0f), 20.0f, 150.0f);

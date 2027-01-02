@@ -13,6 +13,50 @@ This file is released under the MIT license. See README-MIT for more information
 
 using namespace AscEmu::Packets;
 
+namespace
+{
+    thread_local GossipRecorder* s_recorder = nullptr;
+}
+
+GossipRecorder::GossipRecorder() : m_previous(s_recorder)
+{
+    s_recorder = this;
+}
+
+GossipRecorder::~GossipRecorder()
+{
+    s_recorder = m_previous;
+}
+
+void GossipRecorder::note(uint32_t gossipId, std::map<uint32_t, GossipItem> const& items)
+{
+    if (s_recorder == nullptr)
+        return;
+
+    s_recorder->m_hasChoice = false;
+    for (const auto& [id, item] : items)
+    {
+        if (item.isCoded || item.boxMoney != 0)
+            continue;
+
+        s_recorder->m_hasChoice = true;
+        s_recorder->m_option = id;
+        s_recorder->m_gossipId = gossipId;
+        return;
+    }
+}
+
+bool GossipRecorder::takeChoice(uint32_t& option, uint32_t& gossipId)
+{
+    if (!m_hasChoice)
+        return false;
+
+    m_hasChoice = false;
+    option = m_option;
+    gossipId = m_gossipId;
+    return true;
+}
+
 GossipMenu::GossipMenu(uint64_t senderGuid, uint32_t textId, uint32_t sessionLanguage, uint32_t gossipId) : 
 m_textId(textId), m_sessionLanguage(sessionLanguage), m_gossipId(gossipId), m_senderGuid(senderGuid)
 {}
@@ -46,6 +90,8 @@ void GossipMenu::removeQuest(uint32_t questId)
 
 void GossipMenu::sendGossipPacket(Player* player) const
 {
+    GossipRecorder::note(m_gossipId, _gossipItemMap);
+
     SmsgGossipMessage managedPacket(m_senderGuid, m_gossipId, m_textId, m_sessionLanguage, _gossipItemMap, _gossipQuestMap);
     player->getSession()->sendManagedPacket(managedPacket);
 }
@@ -61,6 +107,8 @@ void GossipMenu::sendQuickMenu(uint64_t guid, uint32_t textId, Player* player, u
     std::map<uint32_t, GossipItem> tempItemList;
     const GossipItem tempItem(itemIcon, itemText, 0, extra, requiredMoney, moneyText);
     tempItemList.insert(std::make_pair(itemId, tempItem));
+
+    GossipRecorder::note(0, tempItemList);
 
     SmsgGossipMessage managedPacket(guid, 0, textId, 0, tempItemList, {});
     player->getSession()->sendManagedPacket(managedPacket);
