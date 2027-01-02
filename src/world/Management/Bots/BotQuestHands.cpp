@@ -41,6 +41,7 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Spell/SpellMgr.hpp"
 #include "Storage/MySQLDataStore.hpp"
 #include "Storage/WDB/WDBStores.hpp"
+#include "Storage/WDB/WDBStructures.hpp"
 #include "Utilities/Util.hpp"
 
 #include <algorithm>
@@ -55,6 +56,7 @@ namespace
     constexpr float SearchRange = 80.0f;        // yards around the bot in which it sees what it can use
     constexpr float HandRange = 3.5f;           // ... at which it uses an object
     constexpr float LootRange = 10.0f;
+    constexpr float EmoteRange = 5.0f;
     constexpr float CastRange = 20.0f;          // ... at most, for an item that reaches further
     constexpr float MaxClimb = 12.0f;           // on another floor
 
@@ -303,8 +305,8 @@ bool BotQuest::reachFor(Player& bot, BotState& state, Goal const& goal, uint32_t
     hands.range = HandRange;
     if (goal.kind == GoalKind::Cast)
     {
-        SpellInfo const* spell = sSpellMgr.getSpellInfo(goal.spell);
-        if (spell == nullptr)
+        SpellInfo const* spell = goal.spell != 0 ? sSpellMgr.getSpellInfo(goal.spell) : nullptr;
+        if (spell == nullptr && goal.emote == 0)
             return false;
 
         // on nobody, or on the bot itself: where it stands
@@ -314,7 +316,7 @@ bool BotQuest::reachFor(Player& bot, BotState& state, Goal const& goal, uint32_t
         }
         else
         {
-            hands.range = std::clamp(spell->getMaxRange(false, &bot) * 0.7f, HandRange, CastRange);
+            hands.range = spell != nullptr ? std::clamp(spell->getMaxRange(false, &bot) * 0.7f, HandRange, CastRange) : EmoteRange;
 
             thread_local std::vector<Creature*> s_creatures;
             s_creatures.clear();
@@ -344,6 +346,7 @@ bool BotQuest::reachFor(Player& bot, BotState& state, Goal const& goal, uint32_t
     hands.guid = nearest->getGuid();
     hands.spell = goal.spell;
     hands.item = goal.item;
+    hands.emote = goal.emote;
     hands.stage = HandStage::Walking;
     hands.until = now + WalkTime;
     return true;
@@ -359,6 +362,26 @@ void BotQuest::useTarget(Player& bot, BotState& state)
     hands.usedAt = Util::getMSTime();
     if (bot.isInCombat() || bot.isCastingSpell())
         return;
+
+    // what the handler of the emote of a client does
+    if (hands.emote != 0)
+    {
+        Unit* target = bot.getWorldMapUnit(hands.guid);
+        const auto* entry = sEmotesTextStore.lookupEntry(hands.emote);
+        if (target == nullptr || entry == nullptr)
+            return;
+
+        Creature* creature = target->isCreature() ? static_cast<Creature*>(target) : nullptr;
+        bot.setTargetGuid(creature != nullptr ? hands.guid : 0);
+        BotHuman::showEmote(bot, creature != nullptr && creature->GetCreatureProperties() != nullptr ? creature->GetCreatureProperties()->Name : std::string(), hands.guid, hands.emote);
+
+        if (creature != nullptr && creature->GetScript() != nullptr)
+            creature->GetScript()->OnEmote(&bot, static_cast<EmoteType>(entry->textId[0]));
+
+        uint64_t guid = hands.guid;
+        sQuestMgr.OnPlayerEmote(&bot, hands.emote, guid);
+        return;
+    }
 
     // what the giver handed out, or a spell the bot knows
     if (hands.spell != 0)

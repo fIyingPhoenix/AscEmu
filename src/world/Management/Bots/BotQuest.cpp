@@ -201,15 +201,13 @@ namespace
 
         for (uint8_t i = 0; i < 4; ++i)
         {
-            if (quest.required_emote[i] != 0)
-                return Skip::Objective;
-
-            // a spell on a game object
-            if (quest.required_spell[i] != 0 && quest.required_mob_or_go[i] != 0 && quest.required_mobtype[i] != QUEST_MOB_TYPE_CREATURE)
+            // a spell or an emote on a game object
+            const bool isAct = quest.required_spell[i] != 0 || quest.required_emote[i] != 0;
+            if (isAct && quest.required_mob_or_go[i] != 0 && quest.required_mobtype[i] != QUEST_MOB_TYPE_CREATURE)
                 return Skip::Objective;
 
             // a text without a creature to count: a script counts it
-            if (quest.required_mob_or_go[i] == 0 && quest.required_spell[i] == 0 && !quest.objectivetexts[i].empty())
+            if (quest.required_mob_or_go[i] == 0 && !isAct && !quest.objectivetexts[i].empty())
                 return Skip::Scripted;
         }
 
@@ -564,8 +562,8 @@ bool BotQuest::resolveGoals(QuestPlan& plan, Giver const& giver, Sources const& 
 
     for (uint8_t i = 0; i < 4; ++i)
     {
-        // a spell on a creature, or just a spell
-        if (quest.required_spell[i] != 0)
+        // a spell or an emote on a creature, or just for itself
+        if (quest.required_spell[i] != 0 || quest.required_emote[i] != 0)
         {
             Goal goal;
             goal.kind = GoalKind::Cast;
@@ -573,13 +571,14 @@ bool BotQuest::resolveGoals(QuestPlan& plan, Giver const& giver, Sources const& 
             goal.id = quest.required_mob_or_go[i] > 0 ? static_cast<uint32_t>(quest.required_mob_or_go[i]) : 0;
             goal.count = std::max<uint32_t>(1, quest.required_mob_or_go_count[i]);
             goal.spell = quest.required_spell[i];
-            goal.item = itemWithSpell(quest, goal.spell);
+            goal.item = goal.spell != 0 ? itemWithSpell(quest, goal.spell) : 0;
+            goal.emote = goal.spell == 0 ? quest.required_emote[i] : 0;
 
             entries.clear();
             if (goal.id != 0)
                 entries.push_back(goal.id);
 
-            if (sSpellMgr.getSpellInfo(goal.spell) == nullptr || !addPlaceGoal(plan, goal, giver, creatures, entries))
+            if ((goal.spell != 0 && sSpellMgr.getSpellInfo(goal.spell) == nullptr) || !addPlaceGoal(plan, goal, giver, creatures, entries))
                 return false;
             continue;
         }
@@ -1056,7 +1055,7 @@ bool BotQuest::canTake(Player& bot, BotState const& state, QuestPlan const& plan
     for (uint32_t i = 0; i < plan.goalCount; ++i)
     {
         Goal const& goal = m_goals[plan.firstGoal + i];
-        if (goal.kind == GoalKind::Cast && goal.item == 0 && !bot.hasSpell(goal.spell))
+        if (goal.kind == GoalKind::Cast && goal.spell != 0 && goal.item == 0 && !bot.hasSpell(goal.spell))
             return false;
     }
 

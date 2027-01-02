@@ -39,13 +39,14 @@ struct QuestProperties;
 // - collect items that creatures drop (the item the giver hands out counts as collected)
 // - collect items that lie in a crate, a barrel or a plant (a game object it can open)
 // - use a game object that the quest counts
-// - use an item the giver handed out, or a spell of its own, on a creature the quest names
+// - use an item the giver handed out, a spell of its own or an emote on a creature the quest
+//   names
 // - walk into an area (an area trigger of the quest)
 // - bring word from one npc to another: no objective, who gives and who takes the quest differ
 // The giver and the taker are creatures or game objects that stand on a continent, and what
 // is hunted lives on the map of the giver, not too far from it. Everything else is left
 // out: quests for a group, dungeons, raids, pvp, the holidays, repeatable and timed quests,
-// quests with a script, with an emote or an item that comes from somewhere else.
+// quests with a script or with an item that comes from somewhere else.
 //
 // Threads:
 // - the table is made by the world thread before the first bot is in the world, and only
@@ -93,6 +94,7 @@ namespace Bots
         float range = 0.0f;             // yards at which it can be used
         uint32_t spell = 0;             // 0: what opens the lock
         uint32_t item = 0;              // the spell belongs to this item
+        uint32_t emote = 0;             // an emote in place of a spell
         uint32_t until = 0;             // the stage is given up
         uint32_t usedAt = 0;
         uint32_t nextAt = 0;            // the next look for something to use
@@ -205,6 +207,7 @@ namespace Bots
             uint32_t siteCount = 0;
             uint32_t spell = 0;         // Cast: the spell
             uint32_t item = 0;          // ... and the item it belongs to, 0: the bot knows it
+            uint32_t emote = 0;         // Cast: an emote in place of a spell
         };
 
         /// a quest a bot can do

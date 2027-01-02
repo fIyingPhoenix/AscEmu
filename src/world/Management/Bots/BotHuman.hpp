@@ -69,6 +69,9 @@ namespace Bots
         /// Answers the emote of a player: turns to the player and does `textEmote`.
         void emoteBack(Player& bot, BotState& state, Player& player, uint32_t textEmote);
 
+        /// What others see of an emote of a player. False: this client does not have it.
+        static bool showEmote(Player& bot, std::string const& targetName, uint64_t targetGuid, uint32_t textEmote);
+
         /// A line in the group of the bot, said at once. Only when a player is there to read it
         /// and with a chance of `percent`.
         void say(Player& bot, BotState& state, PartyLine line, uint32_t percent);

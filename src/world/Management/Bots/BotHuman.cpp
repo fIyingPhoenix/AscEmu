@@ -41,6 +41,25 @@ namespace
     constexpr uint32_t QuietTime = 20000;           // ms between two lines of a bot in its group
     constexpr uint32_t BreakHealth = 80;            // percent of health a bot has before it takes a break
 
+    void showAnimation(Player& bot, uint32_t animation)
+    {
+        if (!WoW::isServerExpansionAtLeast(WoW::Expansion::_Cata))
+        {
+            SmsgEmote emotePacket(animation, bot.getGuid());
+            PacketBroadcast::sendToSet(bot, emotePacket, true);
+        }
+        else if (animation != 0)
+        {
+            bot.emote(static_cast<EmoteType>(animation));
+        }
+    }
+
+    void showText(Player& bot, std::string const& targetName, uint64_t targetGuid, uint32_t textEmote)
+    {
+        SmsgTextEmote textPacket(static_cast<uint32_t>(targetName.length()) + 1, targetName, textEmote, bot.getGuid(), 0, targetGuid);
+        PacketBroadcast::sendToSet(bot, textPacket, true);
+    }
+
     // emotes by the number the client has for them (EmotesText)
     enum TextEmote : uint32_t
     {
@@ -245,6 +264,20 @@ uint32_t BotHuman::answerTo(uint32_t textEmote)
     }
 }
 
+bool BotHuman::showEmote(Player& bot, std::string const& targetName, uint64_t targetGuid, uint32_t textEmote)
+{
+    const auto* entry = sEmotesTextStore.lookupEntry(textEmote);
+    if (entry == nullptr)
+        return false;
+
+    // (not one that lasts: nobody would end it)
+    if (entry->textId[0] != EMOTE_STATE_DANCE)
+        showAnimation(bot, entry->textId[0]);
+
+    showText(bot, targetName, targetGuid, textEmote);
+    return true;
+}
+
 void BotHuman::emoteBack(Player& bot, BotState& state, Player& player, uint32_t textEmote)
 {
     // not with a sword in the hand
@@ -272,19 +305,12 @@ void BotHuman::emoteBack(Player& bot, BotState& state, Player& player, uint32_t 
             state.human.pauseUntil = stamp(Util::getMSTime() + DanceTime);
         }
     }
-    else if (!WoW::isServerExpansionAtLeast(WoW::Expansion::_Cata))
+    else
     {
-        SmsgEmote emotePacket(animation, bot.getGuid());
-        PacketBroadcast::sendToSet(bot, emotePacket, true);
-    }
-    else if (animation != 0)
-    {
-        bot.emote(static_cast<EmoteType>(animation));
+        showAnimation(bot, animation);
     }
 
-    const std::string name = player.getName();
-    SmsgTextEmote textPacket(static_cast<uint32_t>(name.length()) + 1, name, textEmote, bot.getGuid(), 0, player.getGuid());
-    PacketBroadcast::sendToSet(bot, textPacket, true);
+    showText(bot, player.getName(), player.getGuid(), textEmote);
     ++m_emotes;
 }
 
