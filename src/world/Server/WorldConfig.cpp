@@ -674,6 +674,7 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
         bots.professionSecondaryPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotProfessions", "SecondaryPercent", 70), 0, 100));
 
         bots.battleObjectives = file.getBoolDefault("BotBattle", "Objectives", true);
+        bots.battleHealerPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotBattle", "HealerPercent", 50), 0, 100));
         bots.battleFollowPlayers = file.getBoolDefault("BotBattle", "FollowPlayers", true);
 
         bots.realMounts = file.getBoolDefault("BotUpkeep", "RealMounts", true);

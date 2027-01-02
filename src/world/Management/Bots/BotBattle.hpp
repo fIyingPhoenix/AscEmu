@@ -62,6 +62,7 @@ namespace Bots
         bool isOnMark = false;              // stands on one that was reported
         uint32_t reportAt = 0;              // ... and when that is done again
         uint32_t queuedType = 0;            // the battleground it waits for
+        uint32_t teamAt = 0;                // healer: the next look at who is around it
     };
 
     struct BattleTotals
@@ -78,6 +79,12 @@ namespace Bots
 
         /// World thread, once, after the client files are read.
         void build();
+
+        /// This player heals its side in a battleground: a share of those whose class can.
+        [[nodiscard]] static bool isHealer(Player const& bot);
+
+        /// Who is around a healer, in the place of the members of a party.
+        static void gatherTeam(Player& bot, BotState& state);
 
         /// The battleground a bot queues for: the one a player of its levels waits for, else one
         /// that changes every twenty minutes. 0: this build has none.

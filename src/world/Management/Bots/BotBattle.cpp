@@ -39,6 +39,8 @@ using namespace Bots;
 
 namespace
 {
+    constexpr float TeamRange = 50.0f;              // yards around a healer in which it knows its side
+    constexpr uint32_t TeamTime = 2500;             // ms between two looks at who is there
     constexpr uint32_t MoveIdBattle = 0xB079;
 
     constexpr uint32_t LookTime = 1000;         // ms between two looks at the battleground
@@ -234,11 +236,44 @@ bool BotBattle::isWatched(Player& bot)
     });
 }
 
+bool BotBattle::isHealer(Player const& bot)
+{
+    // (other bits than the ones that choose its work)
+    return Bots::canHeal(bot.getClass()) && ((bot.getGuidLow() * 2246822519u) >> 16) % 100 < worldConfig.bots.battleHealerPercent;
+}
+
+void BotBattle::gatherTeam(Player& bot, BotState& state)
+{
+    thread_local std::vector<Player*> s_players;
+    s_players.clear();
+    bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Player>(bot.GetPosition(), TeamRange, s_players);
+
+    state.partyGuids.clear();
+    state.healerGuids.clear();
+    for (Player const* player : s_players)
+    {
+        if (player == nullptr || player == &bot || !player->IsInWorld() || player->getTeam() != bot.getTeam())
+            continue;
+
+        state.partyGuids.push_back(player->getGuid());
+
+        // what the healers share among them; a player heals whom it likes
+        if (player->getSession() != nullptr && player->getSession()->getBotState() != nullptr && isHealer(*player))
+            state.healerGuids.push_back(player->getGuid());
+    }
+}
+
 void BotBattle::step(Player& bot, BotState& state, Battleground& battleground)
 {
     BattleState& battle = state.battle;
     const uint32_t now = Util::getMSTime();
     const LocationVector own = bot.GetPosition();
+
+    if (state.combatRole == CombatRole::Healer && !BotSocial::isWithPlayer(state) && (battle.teamAt == 0 || isReached(now, battle.teamAt)))
+    {
+        battle.teamAt = std::max<uint32_t>(now + TeamTime, 1);
+        gatherTeam(bot, state);
+    }
 
     const bool isCarrier = bot.hasBgFlag() || battleground.GetFlagHolderGUID(bot.getTeam()) == bot.getGuid();
     reportMarks(bot, battle, isCarrier);

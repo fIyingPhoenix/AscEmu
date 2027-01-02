@@ -448,6 +448,7 @@ public:
 
         // block BotBattle
         bool battleObjectives;          // flags and bases, off: the bots only fight each other
+        uint32_t battleHealerPercent;   // share of the bots that can heal and do so in a battleground
         bool battleFollowPlayers;       // queue for what a player of their levels waits for
 
         // block BotUpkeep

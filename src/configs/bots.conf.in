@@ -1176,7 +1176,14 @@
 #        0: they play Warsong Gulch, Arathi Basin and Eye of the Storm in turn.
 #        Default: 1
 #
+#    HealerPercent
+#        Of the battleground bots whose class can heal, this share heals
+#        everybody of its side within 50 yards, players included. The others
+#        fight. Range 0 - 100.
+#        Default: 50
+#
 ################################################################################
 
 <BotBattle Objectives    = "1"
-           FollowPlayers = "1">
+           FollowPlayers = "1"
+           HealerPercent = "50">

@@ -7436,6 +7436,16 @@ void BotMgr::updateCombatRole(Player& bot, BotState& state)
     state.countsForGroup = false;
     state.combatRole = CombatRole::Damage;
 
+    // Who heals in a battleground is a healer in the city too: with the role its equipment
+    // would change at every gate.
+    if (state.plan.role == Role::Pvp && BotBattle::isHealer(bot))
+    {
+        state.combatRole = CombatRole::Healer;
+        if (bot.getBattleground() != nullptr)
+            BotBattle::gatherTeam(bot, state);
+        return;
+    }
+
     Group* group = bot.getGroup();
     if (group == nullptr || state.plan.partyKey == 0)
         return;
