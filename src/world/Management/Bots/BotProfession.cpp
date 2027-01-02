@@ -728,7 +728,7 @@ void BotProfession::updateMissing(Player& bot, BotState& state) const
 
                 // enough for a visit to a town
                 const auto item = static_cast<uint32_t>(recipe.spell->getReagent(i));
-                if (bot.getItemInterface()->GetItemCount(item) < recipe.spell->getReagentCount(i) * std::max(1u, worldConfig.bots.professionCraftsPerVisit))
+                if (bot.getItemInterface()->GetItemCount(item, true) < recipe.spell->getReagentCount(i) * std::max(1u, worldConfig.bots.professionCraftsPerVisit))
                     profession.missing.push_back(item);
             }
 
@@ -777,6 +777,41 @@ BotProfession::Profession const* BotProfession::professionOf(uint16_t skill) con
 
     const auto itr = m_professions.find(skill);
     return itr != m_professions.end() ? &itr->second : nullptr;
+}
+
+StockList BotProfession::wantedMaterials(Player const& bot, BotState const& state) const
+{
+    StockList stock;
+    ProfessionState const& profession = state.profession;
+    if (!m_built.load() || !worldConfig.bots.professionKeepMaterials || (profession.craftSkill == 0 && !profession.hasSecondary))
+        return stock;
+
+    for (const uint16_t skill : { profession.craftSkill, static_cast<uint16_t>(SKILL_FIRST_AID), static_cast<uint16_t>(SKILL_COOKING) })
+    {
+        Profession const* known = skill != 0 && bot.hasSkillLine(skill) ? professionOf(skill) : nullptr;
+        if (known == nullptr)
+            continue;
+
+        // (the ones with the highest skill first, as in updateMissing())
+        const uint32_t value = bot.getSkillLineCurrent(skill, false);
+        uint32_t looked = 0;
+        for (Recipe const& recipe : known->recipes)
+        {
+            if (recipe.requiredSkill > value || value >= recipe.grey || !bot.hasSpell(recipe.spell->getId()))
+                continue;
+
+            for (uint8_t i = 0; i < MAX_SPELL_REAGENTS; ++i)
+            {
+                if (recipe.spell->getReagent(i) > 0)
+                    stock.want(static_cast<uint32_t>(recipe.spell->getReagent(i)), recipe.spell->getReagentCount(i) * std::max(1u, worldConfig.bots.professionCraftsPerVisit));
+            }
+
+            if (++looked >= RecipesAhead)
+                break;
+        }
+    }
+
+    return stock;
 }
 
 bool BotProfession::isKeptTool(BotState const& state, uint32_t itemEntry) const

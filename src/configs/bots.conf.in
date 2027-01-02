@@ -651,6 +651,12 @@
 #        they looted. Without a fire nearby they light one. Range 0 - 100.
 #        Default: 70
 #
+#    KeepMaterials
+#        1: a bot keeps what its next recipes need, up to 6 stacks, and sells it
+#        neither to a vendor nor in the auction house. When its bags are nearly
+#        full and a banker is near, it goes to the bank.
+#        0: everything is sold. Default: 1
+#
 #    CraftsPerVisit
 #        Most casts of a recipe a bot makes in one visit to a town, smelting
 #        ore included. It takes the recipe with the highest required skill
@@ -680,6 +686,7 @@
                 GatherPercent  = "60"
                 CraftPercent   = "40"
                 SecondaryPercent = "70"
+                KeepMaterials  = "1"
                 CraftsPerVisit = "5"
                 HuntReagents   = "1"
                 Skinning       = "1">

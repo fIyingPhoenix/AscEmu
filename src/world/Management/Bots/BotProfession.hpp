@@ -5,6 +5,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #pragma once
 
+#include "BotStock.hpp"
 #include "Utilities/LocationVector.hpp"
 
 #include <array>
@@ -155,6 +156,9 @@ namespace Bots
         /// Map thread, once per session of a bot when it is set up for its level: teaches
         /// the professions of the bot and finds out what it can do with them.
         void prepare(Player& bot, BotState& state) const;
+
+        /// The materials the next recipes of the bot need, for one visit to a town.
+        [[nodiscard]] StockList wantedMaterials(Player const& bot, BotState const& state) const;
 
         /// the professions this bot is to learn, 0: none
         [[nodiscard]] std::array<uint16_t, 5> wantedSkills(Player const& bot) const;

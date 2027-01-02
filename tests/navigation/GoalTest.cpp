@@ -3,9 +3,10 @@ Copyright (c) 2014-2026 AscEmu Team <http://www.ascemu.org>
 This file is released under the MIT license. See README-MIT for more information.
 */
 
-// Tests of the rules in BotGoals: no server, no data, no clock.
+// Tests of the rules in BotGoals and BotStock: no server, no data, no clock.
 
 #include "BotGoals.hpp"
+#include "BotStock.hpp"
 
 #include <array>
 #include <cstdio>
@@ -118,6 +119,37 @@ namespace
         CHECK(full.isClosed(GoalKind::Train, 99, Level, 200) && !full.isClosed(GoalKind::Train, 0, Level, 200));
     }
 
+    void testStock()
+    {
+        StockList stock;
+        CHECK(stock.isEmpty() && !stock.keep(5, 20));
+
+        // two recipes with the same material: the larger need, not the sum
+        stock.want(5, 10);
+        stock.want(5, 30);
+        stock.want(5, 20);
+        stock.want(0, 20);
+        stock.want(6, 0);
+        CHECK(stock.getOpen(5) == 30 && stock.getOpen(6) == 0 && stock.getOpen(0) == 0);
+
+        // stacks are kept whole until there is enough, the next one is for sale
+        CHECK(stock.keep(5, 20) && stock.getOpen(5) == 10);
+        CHECK(stock.keep(5, 20) && stock.getOpen(5) == 0);
+        CHECK(!stock.keep(5, 20) && !stock.keep(7, 1));
+
+        // never more than so many of one item, and so many stacks
+        StockList large;
+        large.want(1, 1000);
+        CHECK(large.getOpen(1) == StockList::MaxCount);
+        for (uint32_t item = 2; item < 20; ++item)
+            large.want(item, 20);
+
+        uint32_t kept = 0;
+        for (uint32_t item = 1; item < 20; ++item)
+            kept += large.keep(item, 5);
+        CHECK(kept == StockList::MaxStacks);
+    }
+
     void testWatch()
     {
         ActivityWatch watch;
@@ -150,6 +182,7 @@ int main()
     testChoice();
     testMemory();
     testWatch();
+    testStock();
 
     std::printf("%d checks, %d failed\n", checked, failed);
     return failed == 0 ? 0 : 1;

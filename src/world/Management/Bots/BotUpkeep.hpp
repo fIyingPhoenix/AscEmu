@@ -60,6 +60,8 @@ namespace Bots
         uint64_t mounted = 0;
         uint64_t bags = 0;              // bags put on
         uint64_t repairTrips = 0;       // trips to a town for broken equipment
+        uint64_t banked = 0;            // stacks brought to a bank
+        uint64_t unbanked = 0;          // ... and taken from it
         uint64_t hearthstones = 0;
     };
 
@@ -86,6 +88,12 @@ namespace Bots
 
         /// Buys one of them from the vendor and learns it. False: it has none for the bot.
         bool buyMount(Player& bot, BotState& state, Creature& vendor, uint64_t budget) const;
+
+        /// The materials its recipes need and its bags lack, from its bank. Only with a banker around.
+        void takeFromBank(Player& bot, BotState const& state);
+
+        /// ... and there, when its bags have little room left.
+        void bringToBank(Player& bot, BotState const& state);
 
         /// Arrows or bullets for what the bot shoots with, from a vendor around it.
         void buyAmmo(Player& bot);
@@ -173,6 +181,8 @@ namespace Bots
         std::atomic<uint64_t> m_bagsWorn = 0;
         std::atomic<uint64_t> m_repairTrips = 0;
         std::atomic<uint64_t> m_hearthstones = 0;
+        std::atomic<uint64_t> m_banked = 0;
+        std::atomic<uint64_t> m_unbanked = 0;
     };
 }
 

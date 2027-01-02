@@ -454,6 +454,7 @@ public:
         float professionGatherRange;    // yards a bot leaves its way for a herb or an ore vein
         uint32_t professionGatherPercent;   // share of the bots with a gathering profession
         uint32_t professionCraftPercent;    // share of the bots with a crafting profession
+        bool professionKeepMaterials;       // what its recipes need is not sold
         uint32_t professionCraftsPerVisit;  // most items a bot makes in one visit to a town
         bool professionHuntReagents;        // a crafter hunts first what drops what it needs
         uint32_t professionSecondaryPercent;    // share of the bots with cooking, first aid and fishing

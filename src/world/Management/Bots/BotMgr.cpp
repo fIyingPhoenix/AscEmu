@@ -1557,8 +1557,8 @@ void BotMgr::update(uint32_t diff)
                 totals.battle.banners, totals.battle.flags, totals.battle.brought);
 
         if (m_realistic)
-            sLogger.info("TestBots : upkeep: mount spells {}, bags put on {}, trips for a repair {}, hearthstones {}",
-                totals.upkeep.mounted, totals.upkeep.bags, totals.upkeep.repairTrips, totals.upkeep.hearthstones);
+            sLogger.info("TestBots : upkeep: mount spells {}, bags put on {}, trips for a repair {}, hearthstones {}, stacks to the bank {} and from it {}",
+                totals.upkeep.mounted, totals.upkeep.bags, totals.upkeep.repairTrips, totals.upkeep.hearthstones, totals.upkeep.banked, totals.upkeep.unbanked);
 
         if (m_realistic && worldConfig.bots.trainerTrips)
             sLogger.info("TestBots : training: trips to a trainer {}, lessons {} for {} copper, mounts bought {} | errands that failed {}, bots that got nothing done {}",
@@ -3000,6 +3000,9 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t thinkTime, bool e
             const bool wantedLesson = state.goals.current == GoalKind::Train || state.goals.current == GoalKind::BuyMount;
             endGoal(bot, state, !wantedLesson || hasLearned);
 
+            // its materials from the bank, when there is a banker
+            sBotUpkeep.takeFromBank(bot, state);
+
             // in the town: a crafter works first, what it makes is sold with the rest
             state.errand = 4;
             sBotProfession.beginVisit(bot, state);
@@ -3047,6 +3050,7 @@ void BotMgr::updateSolo(Player& bot, BotState& state, uint32_t thinkTime, bool e
         // with the money of what it sold: food and drink from a vendor here, then a bag
         sBotFood.buyNear(bot, state);
         sBotUpkeep.visitTown(bot);
+        sBotUpkeep.bringToBank(bot, state);
 
         state.errand = 3;
         state.travelling = true;
@@ -7220,6 +7224,10 @@ void BotMgr::sellAndRepair(Player& bot)
     uint32_t foodHave = sBotFood.countOf(bot, 1);
     uint32_t drinkHave = sBotFood.countOf(bot, 2);
 
+    // ... and what its recipes need
+    BotState const* ownState = bot.getSession() != nullptr ? bot.getSession()->getBotState() : nullptr;
+    StockList stock = ownState != nullptr ? sBotProfession.wantedMaterials(bot, *ownState) : StockList{};
+
     // ... and some of the potions, scrolls and elixirs it may use (see BotSurvival.KeepStacks)
     uint32_t keptPotions = 0;
 
@@ -7265,6 +7273,9 @@ void BotMgr::sellAndRepair(Player& bot)
             continue;
 
         if (sBotSurvival.keepsItem(bot, *item, keptPotions))
+            continue;
+
+        if (stock.keep(item->getEntry(), std::max<uint32_t>(1, item->getStackCount())))
             continue;
 
         if (const uint8_t kind = sBotFood.kindFor(bot, item->getEntry()); kind != 0)

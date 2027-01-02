@@ -5,6 +5,7 @@ This file is released under the MIT license. See README-MIT for more information
 
 #include "BotUpkeep.hpp"
 #include "BotMgr.hpp"
+#include "BotProfession.hpp"
 
 #include "Logging/Logger.hpp"
 #include "Management/ItemInterface.h"
@@ -48,11 +49,42 @@ namespace
     constexpr uint32_t FlyingLicences[] = { 54197, 90267, 115913 };
 
     constexpr uint32_t MountRetry = 15000;      // ms after a mount spell that did not work
+    constexpr uint32_t RoomWanted = 8;          // free slots below which it brings materials to the bank
     constexpr uint32_t AmmoLow = 200;           // shots below which the bot buys more
     constexpr uint32_t AmmoWanted = 600;
     constexpr float TownRange = 60.0f;          // yards around the bot in which it talks to somebody
     constexpr float HomeNear = 300.0f;          // its home is here already
     constexpr float HearthMin = 600.0f;         // yards below which it walks home
+
+    bool hasBanker(Player& bot)
+    {
+        thread_local std::vector<Creature*> s_around;
+        s_around.clear();
+        bot.getWorldMap()->getSpatialIndex().collectObjectsInRange<Creature>(bot.GetPosition(), TownRange, s_around);
+
+        return std::any_of(s_around.begin(), s_around.end(), [&bot](Creature* creature)
+        {
+            return creature != nullptr && creature->IsInWorld() && creature->isAlive() && creature->isBanker() && !creature->isHostileTo(&bot);
+        });
+    }
+
+    /// From one slot to another, as the bank does it for a player. What finds no place goes back.
+    bool moveStack(ItemInterface& items, int16_t container, int16_t slot, SlotResult const& target)
+    {
+        if (!target.Result)
+            return false;
+
+        auto holder = items.SafeRemoveAndRetreiveItemFromSlot(container, slot, false);
+        if (holder == nullptr)
+            return false;
+
+        auto [result, returned] = items.SafeAddItem(std::move(holder), target.ContainerSlot, target.Slot);
+        if (result)
+            return true;
+
+        items.SafeAddItem(std::move(returned), container, slot);
+        return false;
+    }
 
     /// wrap-safe: `now` has reached or passed `time`
     bool isReached(uint32_t now, uint32_t time)
@@ -783,6 +815,45 @@ void BotUpkeep::buyBags(Player& bot)
     }
 }
 
+void BotUpkeep::takeFromBank(Player& bot, BotState const& state)
+{
+    ItemInterface* items = bot.getItemInterface();
+    const StockList stock = sBotProfession.wantedMaterials(bot, state);
+    if (items == nullptr || stock.isEmpty() || !hasBanker(bot))
+        return;
+
+    for (int16_t slot = BANK_SLOT_ITEM_START; slot < BANK_SLOT_ITEM_END; ++slot)
+    {
+        Item* item = items->GetInventoryItem(slot);
+        if (item == nullptr || stock.getOpen(item->getEntry()) <= items->GetItemCount(item->getEntry()))
+            continue;
+
+        if (moveStack(*items, INVENTORY_SLOT_NOT_SET, slot, items->FindFreeInventorySlot(item->getItemProperties())))
+            m_unbanked.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+void BotUpkeep::bringToBank(Player& bot, BotState const& state)
+{
+    ItemInterface* items = bot.getItemInterface();
+    if (items == nullptr || items->CalculateFreeSlots(nullptr) >= RoomWanted)
+        return;
+
+    StockList stock = sBotProfession.wantedMaterials(bot, state);
+    if (stock.isEmpty() || !hasBanker(bot))
+        return;
+
+    for (int16_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    {
+        Item* item = items->GetInventoryItem(slot);
+        if (item == nullptr || !stock.keep(item->getEntry(), std::max<uint32_t>(1, item->getStackCount())))
+            continue;
+
+        if (moveStack(*items, INVENTORY_SLOT_NOT_SET, slot, items->FindFreeBankSlot(item->getItemProperties())))
+            m_banked.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
 void BotUpkeep::buyAmmo(Player& bot)
 {
     ItemInterface* items = bot.getItemInterface();
@@ -844,5 +915,7 @@ UpkeepTotals BotUpkeep::getTotals() const
     totals.bags = m_bagsWorn.load();
     totals.repairTrips = m_repairTrips.load();
     totals.hearthstones = m_hearthstones.load();
+    totals.banked = m_banked.load();
+    totals.unbanked = m_unbanked.load();
     return totals;
 }

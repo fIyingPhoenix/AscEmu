@@ -679,6 +679,9 @@ void BotAuction::postAuctions(Player& bot, BotState const& state, ItemInterface&
     const double cut = std::clamp(static_cast<double>(house.cutPercent), 0.0, 0.9);
     const float spread = static_cast<float>(settings.auctionPriceSpreadPercent);
 
+    // what its recipes need is not for sale
+    StockList stock = sBotProfession.wantedMaterials(bot, state);
+
     for (int16_t slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
     {
         if (ownAuctions >= settings.auctionMaxPerBot || botAuctions >= settings.auctionMaxPerHouse)
@@ -693,6 +696,9 @@ void BotAuction::postAuctions(Player& bot, BotState const& state, ItemInterface&
             continue;
 
         const uint32_t stackCount = std::max<uint32_t>(1, item->getStackCount());
+
+        if (stock.keep(item->getEntry(), stackCount))
+            continue;
 
         if (isTradeGood(*properties))
         {
