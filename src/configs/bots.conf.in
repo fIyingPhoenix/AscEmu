@@ -234,8 +234,8 @@
 #
 #    GroupRange
 #        Yards every member has to be within the tank before it pulls. A
-#        member that stays further away for 20 seconds is put next to the
-#        tank. Range 10 - 60.
+#        member that stays further away goes after the group, which waits for
+#        it unless there is no way. Range 10 - 60.
 #        Default: 25
 #
 #    EventTries
@@ -413,7 +413,8 @@
 #        is on and gets the level of that ground. Any other bot stays where
 #        it is. A ghost that finds no way to its corpse comes back to life
 #        where it is.
-#        A bot that cannot reach its group is still put next to it.
+#        A bot that is far behind its group goes after it on foot and on its
+#        mount. When it finds no way the others go on without it.
 #        Default: 0
 #
 ################################################################################

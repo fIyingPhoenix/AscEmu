@@ -60,8 +60,6 @@ namespace
     constexpr uint32_t FollowRetry = 10000;         // ms after which the way to the player is asked for again
     constexpr uint32_t ExitRetry = 15000;           // ms after which the way out of a dungeon is asked for again
     constexpr float FarRange = 40.0f;               // yards from which the bot counts as left behind
-    constexpr float CatchUpRange = 150.0f;          // yards from which it is put next to the player at once
-    constexpr uint32_t ApartLimit = 20000;          // ms left behind after which it is put next to the player
     constexpr float CorpseRange = 30.0f;            // yards in which it loots when told to
     constexpr uint32_t LootOrderTime = 30000;       // ms an order to loot lasts
     constexpr uint32_t ReleaseWait = 60000;         // ms a dead bot waits next to the player before it releases
@@ -1330,30 +1328,26 @@ bool BotSocial::step(Player& bot, BotState& state, uint32_t thinkTime)
     if (player->isOnTaxi() || player->IsFlying() || player->GetTransport() != nullptr)
         return true;
 
-    // rides when the player rides
-    sBotMgr.setMounted(bot, state, player->isMounted());
-
-    // (the spell of the mount ends when it walks)
-    if (player->isMounted() && bot.isCastingSpell())
-        return true;
 
     const float distance = bot.CalcDistance(player);
-    if (distance > FarRange)
+    if (distance > FarRange || BotWalk::isClosed(state.shortWalk, player->getGuid()))
     {
-        // it does not get there on foot: put next to the player
-        social.apartTime += thinkTime;
-        if (distance > CatchUpRange || social.apartTime >= ApartLimit)
-        {
-            social.apartTime = 0;
-            if (player->isAlive())
-                bot.teleport(player->GetPosition(), bot.getWorldMap());
-            return true;
-        }
+        // behind it on foot or on the mount; with no way for too long back to its own life
+        social.apartTime = state.isLeftBehind ? social.apartTime + thinkTime : 0;
+        if (social.apartTime >= worldConfig.bots.socialLeaveAfterMinutes * 60000)
+            leave(bot, state);
+        else if (player->isAlive())
+            sBotMgr.catchUp(bot, state, *player);
+        return true;
     }
-    else
-    {
-        social.apartTime = 0;
-    }
+    social.apartTime = 0;
+    state.isCatchingUp = false;
+    state.isLeftBehind = false;
+
+    // rides when the player rides (the spell of the mount ends when it walks)
+    sBotMgr.setMounted(bot, state, player->isMounted());
+    if (player->isMounted() && bot.isCastingSpell())
+        return true;
 
     const float followDistance = worldConfig.bots.socialFollowDistance;
     if (distance > followDistance + 3.0f)

@@ -218,7 +218,10 @@ namespace Bots
         std::array<uint64_t, 4> skipGuids = {};     // creatures the group found no way to
         uint8_t skipNext = 0;
         uint32_t groundTimer = 0;           // ms until the next look at the ground under its feet
-        uint32_t apartTimer = 0;            // ms it has been too far from the one it follows
+        bool isCatchingUp = false;          // goes after the one it follows from far away
+        bool isLeftBehind = false;          // ... and has found no way to it
+        uint32_t catchUpMap = 0;
+        LocationVector catchUpGoal;         // ... its aim: where that one was
         bool guideSeen = false;             // the one it follows was in the dungeon with it
         uint32_t guideAway = 0;             // ... ms since it is not
         uint32_t wipeSeen = 0;              // dead: ms in which nobody of the group was alive next to it
@@ -404,6 +407,7 @@ namespace Bots
         uint64_t learnedFlights = 0;        // flight masters they came to for the first time
         uint64_t transportRides = 0;        // boats and zeppelins boarded
         uint64_t portals = 0;               // walks through a portal between two continents
+        uint64_t catchUps = 0;              // times a bot went after its group from far behind
         uint64_t teleportFallbacks = 0;     // journeys that ended with a teleport
         uint64_t finderJoins = 0;           // times a bot joined the queue of the dungeon finder
         uint64_t finderGroups = 0;          // groups with bots that the dungeon finder made
@@ -679,6 +683,7 @@ private:
     [[nodiscard]] Bots::TravelClock getClock(Player& bot, Bots::BotState const& state) const;
     void rideTo(Player& bot, Bots::BotState& state, LocationVector const& target);
     void bringPet(Player& bot, const LocationVector& to) const;
+    void catchUp(Player& bot, Bots::BotState& state, Player& leader);
     void updatePet(Player& bot, Bots::BotState const& state, Unit* victim) const;
     void noteUnplannedFight(Player& bot, Bots::BotState const& state);
     [[nodiscard]] uint32_t countGroupFight(Player& bot, Bots::BotState const& state) const;
@@ -745,6 +750,7 @@ private:
     std::atomic<uint64_t> m_walks = 0;
     std::atomic<uint64_t> m_journeys = 0;
     std::atomic<uint64_t> m_corpseRuns = 0;
+    std::atomic<uint64_t> m_catchUps = 0;       // went after its group from far behind
     std::atomic<uint64_t> m_rescues = 0;        // put at a place it found no way to (TeleportFallback)
     std::atomic<uint64_t> m_townVisits = 0;
     std::atomic<uint64_t> m_chats = 0;

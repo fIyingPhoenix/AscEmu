@@ -162,7 +162,6 @@ namespace
     constexpr uint32_t GuideAwayLimit = 8000;       // ms after which a member follows the one who went out
     constexpr uint32_t GuideGoneLimit = 120000;     // ms a member waits for one who is not in the world
     constexpr uint32_t GuideWaitLimit = 300000;     // ms a member waits for the one who goes first to come in
-    constexpr uint32_t ApartLimit = 20000;          // ms after which a member that does not get to the others is put there
     constexpr float FollowDistance = 8.0f;          // yards a member stays behind the one it follows
     constexpr float DeadNearRange = 60.0f;          // a dead bot looks this far for the living of its group
     constexpr uint32_t DeadInFightLimit = 180000;   // ms a dead bot waits for the end of the fight
@@ -189,7 +188,9 @@ namespace
     constexpr uint32_t RaidPartyKeyBase = 3000000;      // ... and of the raid groups
     constexpr uint32_t WipeRestTime = 15000;        // ms a wiped group lies: what killed it goes home in that time
     constexpr float GatherRange = 60.0f;            // yards around the leader in which a member is at the door
-    constexpr float FarBehind = 60.0f;              // yards behind the one it follows from which a member is put next to it
+    constexpr float FarBehind = 60.0f;              // yards behind the one it follows from which a member takes the long way, by road and on its mount
+    constexpr float CatchUpNear = 25.0f;            // yards from its aim at which it looks where the other one is by now
+    constexpr float CatchUpMoved = 60.0f;           // yards the other one has gone on until a way that was given up is tried again
     constexpr float PullMargin = 8.0f;              // yards before a creature sees the group at which it is pulled
     constexpr float RestMargin = 10.0f;             // yards outside of what a creature sees at which the group rests
     constexpr float CrumbStep = 15.0f;              // yards between two places a bot remembers of its way
@@ -525,6 +526,14 @@ namespace
 
         // (next to it is as good as behind it; behind is a wide cone, not a line)
         return length > 4.0f && dirX * ownX + dirY * ownY < 0.5f * length;
+    }
+
+    /// A member that found no way to its group: the others go on without it, but not without
+    /// their healer. Read only, of a member on the map of the one who asks.
+    bool isGivenUp(Player& member, bool isHealer)
+    {
+        BotState const* memberState = member.getSession() != nullptr ? member.getSession()->getBotState() : nullptr;
+        return !isHealer && memberState != nullptr && memberState->isLeftBehind;
     }
 
     // ... and walks behind it, the bots next to each other and not on one spot.
@@ -1533,9 +1542,9 @@ void BotMgr::update(uint32_t diff)
                 totals.walk.routes, totals.walk.noWay, totals.walk.rides, totals.walk.planMicroseconds / std::max<uint64_t>(1, totals.walk.searches), totals.walk.slowestPlan);
 
         if (m_realistic)
-            sLogger.info("TestBots : walks: begun {}, arrived {} in {} s (expected {} s) | did not get ahead: to the side {}, way again {}, other way {}, back {} | given up: stood {}, walked around {}, took too long {}, short walks {} | flight masters learned {}",
+            sLogger.info("TestBots : walks: begun {}, arrived {} in {} s (expected {} s) | did not get ahead: to the side {}, way again {}, other way {}, back {} | given up: stood {}, walked around {}, took too long {}, short walks {}, catch-ups {} | flight masters learned {}",
                 totals.walk.walks, totals.walk.arrived, totals.walk.actualSeconds, totals.walk.expectedSeconds, totals.walk.steered, totals.walk.replanned, totals.walk.avoided, totals.walk.retreated,
-                totals.walk.standing, totals.walk.circling, totals.walk.tooLong, totals.walk.shortClosed, totals.learnedFlights);
+                totals.walk.standing, totals.walk.circling, totals.walk.tooLong, totals.walk.shortClosed, totals.catchUps, totals.learnedFlights);
 
         if (m_realistic && worldConfig.bots.auctionEnabled)
             sLogger.info("TestBots : auction house: auctions posted {}, auctions bought {}, mails taken {}", totals.auctionsPosted, totals.auctionsBought, totals.mailsTaken);
@@ -1813,6 +1822,7 @@ Totals BotMgr::getTotals() const
     totals.learnedFlights = s_travel.learned();
     totals.transportRides = s_travel.rides();
     totals.portals = s_travel.portals();
+    totals.catchUps = m_catchUps.load();
     totals.teleportFallbacks = s_travel.fallbacks() + m_rescues.load();
 
     const FinderTotals finder = sBotDungeonFinder.getTotals();
@@ -3083,6 +3093,13 @@ void BotMgr::updateMember(Player& bot, BotState& state, Player& leader)
         return;
 
     const float distance = bot.CalcDistance(&leader);
+    if (distance > FarBehind || BotWalk::isClosed(state.shortWalk, leader.getGuid()))
+    {
+        catchUp(bot, state, leader);
+        return;
+    }
+    state.isCatchingUp = false;
+    state.isLeftBehind = false;
 
     // rides when the leader rides, and stays on the mount beside it
     setMounted(bot, state, leader.isMounted() && (distance > 8.0f || state.mounted));
@@ -3091,17 +3108,49 @@ void BotMgr::updateMember(Player& bot, BotState& state, Player& leader)
     if (bot.isCastingSpell())
         return;
 
-    if (distance > 250.0f)
-    {
-        bot.teleport(leader.GetPosition(), bot.getWorldMap());
-        bringPet(bot, leader.GetPosition());
-        return;
-    }
-
     if (distance > 9.0f)
         moveNear(bot, state, leader, 4.0f);
     else
         chatter(bot, state);
+}
+
+// Far behind the one it follows, or the short way to it does not work: it goes after it like a
+// player, by road, on its mount and around what is in the way. It is not put there, unless the
+// owner of the server wants that (BotTravel, TeleportFallback).
+void BotMgr::catchUp(Player& bot, BotState& state, Player& leader)
+{
+    LocationVector there = leader.GetPosition();
+    const LocationVector own = bot.GetPosition();
+
+    // over its head: to the ground below it
+    if (leader.IsFlying() || leader.isOnTaxi())
+    {
+        const float ground = leader.getMapHeight(there, true, 500.0f);
+        if (ground > -5000.0f)
+            there.z = ground;
+    }
+
+    // The aim stays where it is while the other one goes on: with a new one at every look
+    // nothing would notice that the bot does not get ahead.
+    const float moved = distance2d(state.catchUpGoal, there);
+    const bool isClosed = BotWalk::isClosed(state.walk, bot.GetMapId(), state.catchUpGoal);
+    if (!state.isCatchingUp || state.catchUpMap != bot.GetMapId() || (isClosed && moved > CatchUpMoved)
+        || (!isClosed && (distance2d(own, state.catchUpGoal) < CatchUpNear || moved > own.getExactDist(state.catchUpGoal) / 2.0f)))
+    {
+        if (!state.isCatchingUp)
+            ++m_catchUps;
+
+        state.isCatchingUp = true;
+        state.catchUpMap = bot.GetMapId();
+        state.catchUpGoal = there;
+    }
+
+    state.isLeftBehind = BotWalk::isClosed(state.walk, bot.GetMapId(), state.catchUpGoal);
+    if (state.isLeftBehind)
+        return;
+
+    rideTo(bot, state, state.catchUpGoal);
+    travelStep(bot, state, state.catchUpGoal);
 }
 
 void BotMgr::updateDungeonLeader(Player& bot, BotState& state, uint32_t thinkTime)
@@ -3423,7 +3472,8 @@ void BotMgr::clearDungeonVisit(BotState& state)
     state.walkTimer = 0;
     state.skipGuids.fill(0);
     state.skipNext = 0;
-    state.apartTimer = 0;
+    state.isCatchingUp = false;
+    state.isLeftBehind = false;
     state.guideSeen = false;
     state.guideAway = 0;
     state.wipeSeen = 0;
@@ -3719,7 +3769,7 @@ BotMgr::GroupNeed BotMgr::checkGroup(Player& bot, BotState const& state, bool re
             memberNeed = GroupNeed::Fight;
         else if (member->getStandState() != STANDSTATE_STAND)
             memberNeed = GroupNeed::Rest;       // it sits and eats, wherever it does
-        else if (bot.CalcDistance(member) > std::max(groupRange, BehindWaitRange))
+        else if (bot.CalcDistance(member) > std::max(groupRange, BehindWaitRange) && !isGivenUp(*member, containsGuid(state.healerGuids, guid)))
             memberNeed = GroupNeed::Apart;      // (a few yards behind on the same way it catches up while the pack is pulled)
         else if (member->getHealthPct() < pullHealth)
             memberNeed = GroupNeed::Rest;
@@ -5360,7 +5410,7 @@ bool BotMgr::walkRoute(Player& bot, BotState& state, Bots::DungeonRoute const& r
     return true;
 }
 
-void BotMgr::followInDungeon(Player& bot, BotState& state, Player& guide, uint32_t thinkTime)
+void BotMgr::followInDungeon(Player& bot, BotState& state, Player& guide, uint32_t /*thinkTime*/)
 {
     // One victim at a time: the one that the member it follows fights. A creature that does
     // not fight yet is left alone, the bot does not start a fight. A tank picks its own.
@@ -5412,10 +5462,7 @@ void BotMgr::followInDungeon(Player& bot, BotState& state, Player& guide, uint32
     }
 
     if (grindStep(bot, state, false, true))
-    {
-        state.apartTimer = 0;
         return;
-    }
 
     // The one it follows goes for a pack: the others wait where they stand, it brings the
     // pack to them. (A player looks at many things it does not pull.)
@@ -5424,7 +5471,6 @@ void BotMgr::followInDungeon(Player& bot, BotState& state, Player& guide, uint32
         Unit* pulled = bot.getWorldMapUnit(guide.getTargetGuid());
         if (pulled != nullptr && pulled->isCreature() && pulled->isAlive() && !pulled->isInCombat() && bot.CalcDistance(&guide) < worldConfig.bots.leashRange)
         {
-            state.apartTimer = 0;
             if (!bot.movespline->Finalized())
                 bot.stopMoving();
             return;
@@ -5433,25 +5479,16 @@ void BotMgr::followInDungeon(Player& bot, BotState& state, Player& guide, uint32
 
     // behind the one it follows, never ahead of it
     const float distance = bot.CalcDistance(&guide);
-    if (distance > worldConfig.bots.groupRange)
+    if (distance > FarBehind || (distance > worldConfig.bots.groupRange && BotWalk::isClosed(state.shortWalk, guide.getGuid())))
     {
-        // it does not get there on foot: put next to it, the group waits for it
-        // (far behind, after it came in late or came back to life: it does not run through
-        // the dungeon alone, which is what kills it)
-        state.apartTimer += thinkTime;
-        // not next to a dead one: where it lies is where the group died
-        if (guide.isAlive() && (state.apartTimer >= ApartLimit || distance > 250.0f || (distance > FarBehind && !bot.isInCombat())))
-        {
-            state.apartTimer = 0;
-            bot.teleport(guide.GetPosition(), bot.getWorldMap());
-            bringPet(bot, guide.GetPosition());
-            return;
-        }
+        // It came in late or came back to life: after the others, through what they have
+        // cleared. The group waits for it. Not to a dead one: there the group died.
+        if (guide.isAlive())
+            catchUp(bot, state, guide);
+        return;
     }
-    else
-    {
-        state.apartTimer = 0;
-    }
+    state.isCatchingUp = false;
+    state.isLeftBehind = false;
 
     // Behind it, seen from where it goes or from what it fights: beside it or ahead of it a
     // member stands where the next pack sees it before it sees the tank.
@@ -6163,6 +6200,7 @@ bool BotMgr::travelStep(Player& bot, BotState& state, LocationVector const& targ
         ++m_rescues;
         setMounted(bot, state, false);
         bot.teleport(target, bot.getWorldMap());
+        bringPet(bot, target);
     }
 
     return false;
