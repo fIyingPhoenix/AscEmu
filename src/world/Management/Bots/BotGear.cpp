@@ -12,6 +12,11 @@ This file is released under the MIT license. See README-MIT for more information
 #include "Objects/ItemDefines.hpp"
 #include "Objects/Units/Players/Player.hpp"
 #include "Objects/Units/Players/PlayerDefines.hpp"
+#include "Server/World.h"
+#include "Server/WorldConfig.h"
+#include "Storage/MySQLDataStore.hpp"
+#include "Storage/WDB/WDBStores.hpp"
+#include "Storage/WDB/WDBStructures.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -356,6 +361,44 @@ namespace
         return item != nullptr && item->getItemProperties() != nullptr && item->getItemProperties()->InventoryType == INVTYPE_2HWEAPON;
     }
 
+    /// the set an item belongs to, 0: none
+    uint32_t setOf(Item const* item)
+    {
+        ItemProperties const* properties = item != nullptr ? item->getItemProperties() : nullptr;
+        if (properties == nullptr || properties->ItemSet == 0)
+            return 0;
+
+        return static_cast<uint32_t>(properties->ItemSet > 0 ? properties->ItemSet : sMySQLStore.getItemSetLinkedBonus(properties->ItemSet));
+    }
+
+    // The item in the slot is one of just as many pieces as a bonus of its set asks for: without
+    // it the bonus is gone. Not when the new item is of the same set.
+    bool holdsSetBonus(Wearer const& wearer, int8_t slot, ItemProperties const& replacement)
+    {
+        const uint32_t setId = setOf(wearer.items.GetInventoryItem(slot));
+        if (setId == 0 || replacement.ItemSet == wearer.items.GetInventoryItem(slot)->getItemProperties()->ItemSet)
+            return false;
+
+        const auto* itemSet = sItemSetStore.lookupEntry(setId);
+        if (itemSet == nullptr)
+            return false;
+
+        uint32_t pieces = 0;
+        for (int16_t other = EQUIPMENT_SLOT_START; other < EQUIPMENT_SLOT_END; ++other)
+        {
+            if (setOf(wearer.items.GetInventoryItem(other)) == setId)
+                ++pieces;
+        }
+
+        for (size_t i = 0; i < itemSet->spellId.size(); ++i)
+        {
+            if (itemSet->spellId[i] != 0 && itemSet->itemsCount[i] == pieces)
+                return true;
+        }
+
+        return false;
+    }
+
     // where an item would go and what the bot wins by it
     struct Placement
     {
@@ -403,6 +446,13 @@ namespace
 
         const float gain = score - worn;
         if (gain < MinimumGain || gain <= best.gain)
+            return;
+
+        // two items of about the same worth are not changed to and fro, and a bonus of a set is
+        // only given up for something much better
+        const bool breaksSet = holdsSetBonus(wearer, slot, properties) || (clearsOffHand && holdsSetBonus(wearer, EQUIPMENT_SLOT_OFFHAND, properties));
+        const uint32_t percent = std::max(worldConfig.bots.gearMinGainPercent, breaksSet ? worldConfig.bots.gearSetKeepPercent : 0u);
+        if (gain < worn * static_cast<float>(percent) / 100.0f)
             return;
 
         // the rules of the core for that slot: class, race, level, proficiency, skill, reputation, unique

@@ -633,6 +633,8 @@ void WorldConfig::loadWorldConfigValues(bool reload /*false*/)
 
         bots.upgradeGear = file.getBoolDefault("BotGear", "UpgradeGear", true);
         bots.needOnUpgrades = file.getBoolDefault("BotGear", "NeedOnUpgrades", true);
+        bots.gearMinGainPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotGear", "MinGainPercent", 2), 0, 100));
+        bots.gearSetKeepPercent = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotGear", "SetKeepPercent", 15), 0, 200));
         bots.bagCheckSeconds = static_cast<uint32_t>(std::clamp(file.getIntDefault("BotGear", "BagCheckSeconds", 45), 10, 600));
 
         bots.publicTransport = file.getBoolDefault("BotTravel", "PublicTransport", true);

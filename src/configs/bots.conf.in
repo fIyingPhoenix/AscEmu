@@ -285,6 +285,16 @@
 #        Counts only with UpgradeGear = 1.
 #        Default: 1
 #
+#    MinGainPercent
+#        An item has to be this much better than the worn one, in percent, or
+#        it is not put on. Range 0 - 100.
+#        Default: 2
+#
+#    SetKeepPercent
+#        ... when the worn one holds a bonus of an item set that would be lost
+#        without it. Range 0 - 200.
+#        Default: 15
+#
 #    BagCheckSeconds
 #        Seconds between two looks of a bot through its backpack for better
 #        equipment. It also looks right after it has looted something to wear,
@@ -295,6 +305,8 @@
 
 <BotGear UpgradeGear     = "1"
          NeedOnUpgrades  = "1"
+         MinGainPercent  = "2"
+         SetKeepPercent  = "15"
          BagCheckSeconds = "45">
 
 ################################################################################

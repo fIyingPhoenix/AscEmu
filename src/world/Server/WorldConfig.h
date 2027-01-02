@@ -405,6 +405,8 @@ public:
         // what they wear
         bool upgradeGear;               // puts on what is better than its equipment and keeps it when it sells
         bool needOnUpgrades;            // rolls need in a party for what is better, else always greed
+        uint32_t gearMinGainPercent;    // an item has to be that much better than the worn one
+        uint32_t gearSetKeepPercent;    // ... when the worn one holds a bonus of its set
         uint32_t bagCheckSeconds;       // seconds between two looks through the backpack for better equipment
 
         // how they get to a far place
